@@ -11,6 +11,10 @@ cần cài jinsb (iOS 27.0 – 27.2.1, arm64e) rồi thêm source này vào app.
 
 **Tác giả:** Trần Hữu Long.
 
+> Repo này có **hai tweak jinsb** trong cùng một source: **ChatHeads** (bong bóng chat nổi cho mọi
+> app) và **Delta FFVN** (menu nổi cho Free Fire VN — xem mục
+> [Delta FFVN](#delta-ffvn--menu-nổi-cho-free-fire-vn) bên dưới).
+
 ## Có gì trong bong bóng
 
 - **Một bong bóng Ứng dụng duy nhất** (bật/tắt trong cài đặt), dùng **logo Δ Delta Store**.
@@ -66,6 +70,29 @@ cần cài jinsb (iOS 27.0 – 27.2.1, arm64e) rồi thêm source này vào app.
 - Khi app đang mở trong cửa sổ nổi, bong bóng của app đó tạm ẩn; đóng cửa sổ thì bong bóng hiện lại.
 - Muốn dùng app khác trong lúc đang mở một cửa sổ: chạm một bong bóng khác (cửa sổ cũ đóng, cửa
   sổ mới mở).
+
+## Delta FFVN — menu nổi cho Free Fire VN
+
+Tweak thứ hai trong cùng repo, chạy **trong app Free Fire VN** (`com.garena.ffvn`), không phải
+SpringBoard.
+
+- **Nút Δ nổi** trên game: kéo để dời, thả thì bám mép trái/phải, chạm để mở/đóng bảng menu.
+- **Bảng menu** tối kiểu mod menu: tên `Δ DELTA FFVN`, nút ✕, các hàng switch; kéo đầu bảng để dời.
+- Hiện có ba mục điều khiển giao diện: **Bám mép khi thả**, **Rung khi chạm**, **Khóa nút Δ**.
+  Tính năng game (ESP, aim…) sẽ được thêm sau — mỗi mục là một phần tử trong `FEATURES` ở đầu
+  `tweak.js`; thêm `apply(on)` là nối xong.
+- Nút và bảng là **UIView thường thêm vào cửa sổ của chính app**, nên nằm trên giao diện game, tự
+  xoay theo app, và chỉ chặn cảm ứng đúng trong vùng của chúng: chạm ra ngoài vẫn xuống game.
+- Cảm ứng dùng gesture recognizer với target là cửa sổ app, action `addGestureRecognizer:`; hook
+  `-[UIWindow addGestureRecognizer:]` bắt lời gọi đó (cùng cách ChatHeads làm trong SpringBoard).
+- Cài đặt trong tab **Apps → Delta FFVN**: kích thước nút, độ đậm nút.
+
+**Cài đặt:** mở jinsb → tab **Apps** → chọn **Free Fire VN** → **Inject**. Tweak chạy đến khi app
+đóng; mở lại game thì Inject lại.
+
+**Giới hạn:** tweak không tạo cửa sổ riêng nên chỉ hoạt động khi app có cửa sổ đang hiện; nếu game
+dựng lại cửa sổ, tweak tự gắn lại trong vòng 0,5 giây. Đây là bản khung menu — chưa có tính năng
+game nào được nối.
 
 ## Cài đặt
 
@@ -178,8 +205,8 @@ tự ẩn (`whenGone`).
 
 ## Gỡ rối
 
-- Xem **tab Log** của jinsb, tìm các dòng `[JS com.tweakhay.chatheads]` (ví dụ “ChatHeads 1.8.13 on
-  iPhone… floatPref=true…”). Nếu vẫn thấy bản cũ (1.0–1.8.12) thì máy **đang chạy bản cũ**: cài bản
+- Xem **tab Log** của jinsb, tìm các dòng `[JS com.tweakhay.chatheads]` (ví dụ “ChatHeads 1.8.14 on
+  iPhone… floatPref=true…”). Nếu vẫn thấy bản cũ (1.0–1.8.13) thì máy **đang chạy bản cũ**: cài bản
   mới xong phải **Respring** rồi Inject lại mới nạp script mới (jinsb không tự nạp lại script đang
   chạy khi cài bản cập nhật).
 - Chạm bong bóng mà **không thấy cửa sổ nổi nào**: xem Log. Nếu thiếu dòng `ChatHeads: tap …` thì
@@ -190,7 +217,7 @@ tự ẩn (`whenGone`).
     thức lại. Nếu vẫn `no scene layer was drawn`, chạm vào ô “không hiện được” để mở app.
   - `woke, going home=false`: SpringBoard không bấm được Home trên bản iOS này; cửa sổ nổi vẫn được
     dựng nhưng app vẫn ở foreground phía sau.
-- **Bản 1.8/1.8.1/1.8.2/1.8.3/1.8.4/1.8.5/1.8.6/1.8.7/1.8.8/1.8.9/1.8.10/1.8.11/1.8.12/1.8.13:** chỉ còn **một bong bóng Ứng dụng**, dùng logo Δ Delta Store (nhúng base64,
+- **Bản 1.8/1.8.1/1.8.2/1.8.3/1.8.4/1.8.5/1.8.6/1.8.7/1.8.8/1.8.9/1.8.10/1.8.11/1.8.12/1.8.13/1.8.14:** chỉ còn **một bong bóng Ứng dụng**, dùng logo Δ Delta Store (nhúng base64,
   giải mã theo từng khúc để qua giới hạn truyền chuỗi của jinsb). 1.8.2 sửa cửa sổ chọn ứng dụng bị
   lộn ngược khi xoay ngang; 1.8.3 bo tròn cả 4 góc cửa sổ nổi/cửa sổ chọn app và đổi tác giả thành
   Trần Hữu Long; 1.8.4 đổi mặc định bong bóng 52 pt, độ đậm 65% và sửa lỗi cửa sổ trống chặn cảm
@@ -203,8 +230,9 @@ tự ẩn (`whenGone`).
   thước); 1.8.11 dùng `convertPoint:toWindow:` để kéo đúng hướng cả khi máy ngang, và tôn trọng
   `supportedInterfaceOrientations` của app để cửa sổ khớp tỉ lệ nội dung; 1.8.12 giữ đúng tâm màn
   hình khi app đổi hướng nội dung hoặc khi xoay máy, không còn nhảy về chỗ cũ sau khi kéo; 1.8.13
-  co giãn cửa sổ đã kéo theo đúng tỉ lệ khi xoay máy và cho phép cửa sổ sát mép thay vì bị ép về giữa.
-  Chạm bong bóng mở cửa sổ nổi liệt kê tất cả app
+  co giãn cửa sổ đã kéo theo đúng tỉ lệ khi xoay máy và cho phép cửa sổ sát mép thay vì bị ép về giữa;
+  1.8.14 tự bù góc nội dung khi game ngang chạy trên máy dọc (Zing Speed, Free Fire...), kể cả khi
+  game đổi landscapeLeft/Right. Chạm bong bóng mở cửa sổ nổi liệt kê tất cả app
   trong máy (icon + tên, cuộn được); chọn app nào thì mở cửa sổ nổi của app đó. Cửa sổ chọn app cũng
   kéo được, kéo góc ◢ để đổi kích thước, bấm ✕ hoặc chạm bong bóng lần nữa để đóng.
 - **Bản 1.7/1.7.1 sửa:** tên app trong đầu thẻ không còn đè lên icon; đường kẻ dưới đầu thẻ không
@@ -231,11 +259,11 @@ tự ẩn (`whenGone`).
 - **Đóng cửa sổ rồi ra màn hình chính mà có vùng không chạm được:** 1.8.4 sửa lỗi cửa sổ chọn app
   (và cửa sổ bàn phím) bị hiện lại dạng rỗng khi khoá/mở máy. Nếu còn gặp, gửi Log các dòng
   `geometry …` và mô tả vùng không chạm được.
-- **Cửa sổ nổi bị đen sau khi cập nhật 1.8.13:** 1.6 chuyển sang view scene thật của SpringBoard để có
+- **Cửa sổ nổi bị đen sau khi cập nhật 1.8.14:** 1.6 chuyển sang view scene thật của SpringBoard để có
   bàn phím; nếu view đó không vẽ, Log sẽ có `view=sceneVC` và `float layers N in scene`. Tắt mục
   **“Dùng view thật của SpringBoard để bàn phím hoạt động”** để quay lại container cũ (bàn phím có
   thể không lên), hoặc gửi Log để mình thêm đường lùi.
-- **Không kéo được góc / không xoay ngang đúng:** kiểm tra đã cài 1.8.13 và Respring+Inject; gửi Log các
+- **Không kéo được góc / không xoay ngang đúng:** kiểm tra đã cài 1.8.14 và Respring+Inject; gửi Log các
   dòng `geometry … windowFollows=…`, `placed at …` và `keyboard … frame=…` để mình biết máy đang ở
   kiểu cửa sổ quay theo giao diện hay không.
 - Bong bóng không hiện: kiểm tra (1) jinsb đã Inject, (2) tweak đã bật ở tab Tweaks, (3) app đó
@@ -262,11 +290,12 @@ tự ẩn (`whenGone`).
 ## Kiểm tra logic (không cần iPhone)
 
 ```sh
-node tests/mock-jinsb.js
+node tests/mock-jinsb.js       # ChatHeads
+node tests/mock-deltaffvn.js   # Delta FFVN
 ```
 
 Bộ giả lập nhỏ mô phỏng API jinsb (`cls`, `hook`, `pref`, `every`, wrapper) và các lớp UIKit/
-SpringBoard tối thiểu; chạy 53 kiểm tra: tạo bong bóng, tap mở cửa sổ nổi/app, đánh thức app 0
+SpringBoard tối thiểu; chạy 54 kiểm tra: tạo bong bóng, tap mở cửa sổ nổi/app, đánh thức app 0
 layer (đưa ra trước → dựng cửa sổ → về Home), đánh thức bằng SIGCONT, `layers` là NSOrderedSet bọc
 (giống jinsb 2.4), lớp phủ chờ, scene vào container host, dùng view scene thật + gắn bàn phím, kéo
 góc đổi kích thước, xoay ngang (cả khi cửa sổ quay theo giao diện lẫn không), tắt view thật thì lùi
@@ -274,8 +303,8 @@ về container, bàn phím hiện thì cửa sổ né, tên app không đè icon
 trong danh sách mở cửa sổ nổi, chuyển sang app khác, bấm ✕ đóng cửa sổ chọn ứng dụng, cửa sổ chọn
 ứng dụng xoay ngang, cửa sổ app xoay đúng chiều, nút xoay thủ công, cửa sổ tự khớp tỉ lệ nội dung,
 kéo góc giữ tỉ lệ, kéo cửa sổ xoay ngang không bị giật về, kéo vật lý xuống-trái đúng hướng, đổi hướng
-nội dung sau khi kéo không nhảy chỗ, app chỉ hỗ trợ dọc, logo nhúng sẵn, bo tròn 4 góc, đóng cửa sổ rồi
-khoá/mở không hiện lại
+nội dung sau khi kéo không nhảy chỗ, game ngang trên máy dọc tự xoay đúng, app chỉ hỗ trợ dọc, logo
+nhúng sẵn, bo tròn 4 góc, đóng cửa sổ rồi khoá/mở không hiện lại
 cửa sổ trống, kéo + bám
 mép, kéo thanh tiêu đề, nút
 đóng, khởi động app chờ scene, đổi cài đặt, app chưa cài, khoá/mở máy, huy hiệu, bật/tắt tweak,
@@ -292,9 +321,14 @@ ChatHeads/
 │   ├── package.json             # id, tên, cài đặt
 │   ├── tweak.js                 # code tweak
 │   └── icon.png                 # icon tweak
+├── tweaks/DeltaFFVN/            # tweak 2: menu nổi cho Free Fire VN (app com.garena.ffvn)
+│   ├── package.json
+│   ├── tweak.js
+│   └── icon.png
 ├── docs/                        # (sinh ra khi build) repo.json + packages/ + icons/
 │                              #   — đã build sẵn trong thư mục này, có thể đem đi serve ngay
-├── tests/mock-jinsb.js          # giả lập API jinsb + test logic
+├── tests/mock-jinsb.js          # giả lập API jinsb + test logic ChatHeads
+├── tests/mock-deltaffvn.js      # test logic Delta FFVN
 └── README.md
 ```
 

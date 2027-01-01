@@ -1926,7 +1926,8 @@
     if (contentLandscape === refLandscape) { nW = ref[0]; nH = ref[1]; }
     else { nW = ref[1]; nH = ref[0]; }
     var baseW = nW, baseH = nH;
-    var angle = ((f.manualRotation || 0) % 360) * Math.PI / 180;
+    var autoAngle = (co >= 3) ? (angleFor(st.orientation) - angleFor(co)) : 0;
+    var angle = autoAngle + ((f.manualRotation || 0) % 360) * Math.PI / 180;
     var c = Math.cos(angle), s = Math.sin(angle);
     var boxW = Math.abs(c) > 0.5 ? baseW : baseH;
     var boxH = Math.abs(c) > 0.5 ? baseH : baseW;
@@ -3634,7 +3635,7 @@
 
   // ---------------- bắt đầu ----------------
   try {
-    log("ChatHeads 1.8.13 on " + device.model + " (iOS " + device.system + ") floatPref=" + floatEnabled() +
+    log("ChatHeads 1.8.14 on " + device.model + " (iOS " + device.system + ") floatPref=" + floatEnabled() +
         " sceneManager=" + (sceneManager() ? "yes" : "none") +
         " hostContainer=" + (cls("_UISceneLayerHostContainerView") ? "yes" : "none") +
         " assertClass=" + (cls("RBSAssertion") ? "yes" : "none") +

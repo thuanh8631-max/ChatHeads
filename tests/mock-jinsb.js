@@ -1644,6 +1644,24 @@ if (require.main === module) {
     assert.ok(Math.abs(c2[0] - c1[0]) < 3 && Math.abs(c2[1] - c1[1]) < 3, "giữ đúng tâm sau khi đổi hướng nội dung");
   });
 
+  test("game ngang trên máy dọc: nội dung tự xoay đúng, không bị nghiêng", () => {
+    load();
+    const sc = newScene("vn.com.vng.zingalo");
+    openApp("vn.com.vng.zingalo");
+    rt.orientation = 1;
+    rt.windowLandscape = false;
+    rt.sceneOrientation = 1;
+    sc._settings._o = 3;
+    advance(700);
+    const fw = rt.windows.find(w => w._tag === 0x43484162);
+    const holder = panelOf(fw).subviews[1];
+    const cont = holder.subviews.find(v => v._cls === "_UISceneLayerHostContainerView");
+    assert.ok(Math.abs(cont._transform[0]) < 1e-6 && cont._transform[1] < 0, "nội dung xoay -90 khi game landscapeLeft");
+    sc._settings._o = 4;
+    advance(700);
+    assert.ok(Math.abs(cont._transform[0]) < 1e-6 && cont._transform[1] > 0, "nội dung xoay +90 khi game landscapeRight");
+  });
+
   test("bong bóng có animation khi dựng và khi chạm", () => {
     load();
     assert.ok(rt.animated.length > 0, "bong bóng có hiệu ứng vào");

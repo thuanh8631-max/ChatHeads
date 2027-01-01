@@ -1,0 +1,14 @@
+{
+  "id": "com.tweakhay.deltaffvn",
+  "name": "Delta FFVN",
+  "version": "1.0",
+  "author": "Trần Hữu Long",
+  "section": "Free Fire",
+  "app": "com.garena.ffvn",
+  "description": "Menu nổi Delta FFVN cho Free Fire VN: nút Δ kéo được, bảng menu tối kiểu mod menu với các switch. Tính năng game sẽ được thêm sau.",
+  "prefs": [
+    { "key": "size",    "title": "Kích thước nút Δ (pt)", "kind": "slider", "default": 52, "min": 40, "max": 84, "step": 4 },
+    { "key": "opacity", "title": "Độ đậm nút Δ (%)",      "kind": "slider", "default": 92, "min": 40, "max": 100, "step": 5 },
+    { "kind": "note",   "title": "Tweak chạy trong app Free Fire VN (com.garena.ffvn). Mở jinsb → tab Apps → chọn Free Fire VN → Inject. Nút Δ nổi trên game: kéo để dời, chạm để mở/đóng menu. Các mục trong menu hiện là điều khiển giao diện; tính năng game sẽ thêm sau." }
+  ]
+}

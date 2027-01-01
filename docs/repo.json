@@ -16,13 +16,13 @@
   {
    "id": "com.tweakhay.deltaffvn",
    "name": "Delta FFVN",
-   "version": "4.29",
+   "version": "4.30",
    "author": "Trần Hữu Long",
-   "description": "4.29: đổi tab AIMBOT lên kế bên ESP (ESP, AIMBOT, GIAO DIỆN, MÀU, HỆ THỐNG), cập nhật icon rail và index MÀU; 4.28: giảm script từ 197523 xuống 178485 byte (dưới giới hạn 0x30000 của jinsb resident engine) bằng cách bỏ comment lines, sửa lỗi ESP thiếu __jinsb.tools; 4.27: quay lại IsFiring() cho KHI BAN nhưng chỉ đọc 33Hz sau khi xác nhận match/local mới + grace, clear state khi rời trận, guard aimTick theo CurrentGame/match/local để hết crash; 4.26: fix crash KHI BAN do Player.IsFiring() -> GetWeaponOnHand, dùng get_IsFiringFromPRI(); 4.25: nhận diện địch knock bằng GetPhysXPose()==8 (EPHYSXPOSE_KNOCKDOWN), fallback field/PRI/timer, HP<200 chỉ khi pose không đọc được; Delta Client FFVN — menu nổi cho Free Fire VN: giao diện Delta Client, font Tektur nhúng, ESP bật/tắt từng phần (BOX, Tên, Số thứ tự, Máu, Khoảng cách, Line, Đếm địch). 4.24: bỏ chế độ BẮN+SCOPE, card BẬT FOV còn 3 chế độ bắn/scope/always; 4.23 nhận diện knock bằng field Player + timer; 4.19: aimbot lead/ForceUpdateRotation, card BẬT FOV, vòng FOV; 4.18 tab AIMBOT; 4.17 thêm bảng màu Xương/Khoảng cách; 4.16 ESP Xương vẽ mỗi khung 60Hz + đầu co đúng khi xa; 4.15 ESP Xương tay/chân 2 đoạn; 4.14 ESP Xương kiểu người que; 4.13 thêm ESP Xương (12 bone Player, 1 CAShapeLayer/path, mặc định tắt); 4.12 giữ lại nội dung tab khi đóng/mở menu — hết tụt FPS do mở/đóng nhiều lần; 4.11: tab MÀU 63 màu (7×9), lưới CALayer + 1 gesture/bảng, bỏ shadow panel; 4.10 thêm tab MÀU; 4.9 ESP Line có select vị trí TRÊN/GIỮA/DƯỚI (mặc định TRÊN); 4.8 sửa ESP mất trong training do so khớp exact class m_Match quá chặt; 4.7 thêm ESP Line (mặc định tắt) + bảng ĐỊCH top-center (mặc định bật); vẫn tắt log mặc định, cache UIColor/CGColor và chống crash il2cpp.",
+   "description": "Mô Hình Sáng Tạo Thiết Kế Phần Mềm Hỗ Trợ Kéo Tâm Cho Free Fire VN :3",
    "section": "Free Fire",
    "app": "com.garena.ffvn",
-   "file": "packages/com.tweakhay.deltaffvn-4.29.json",
-   "sha256": "4fcb3fa84ddc1124345441820dce710f29556e4295ab615270ee000d8a10bf3c",
+   "file": "packages/com.tweakhay.deltaffvn-4.30.json",
+   "sha256": "56bc41080fff00de14b42010a24188b73226b41bb0c46d9396a38d092527f246",
    "icon": "icons/com.tweakhay.deltaffvn.png"
   }
  ],

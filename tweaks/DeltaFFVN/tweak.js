@@ -17,7 +17,7 @@
 (function () {
   "use strict";
 
-  var VERSION = "1.2";
+  var VERSION = "1.5";
   var TAG = 0x444C5441;                 // "DLTA"
   var ACCENT = [1.0, 0.32, 0.16];       // cam đỏ
   var ROW_H = 44;

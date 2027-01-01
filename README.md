@@ -176,6 +176,11 @@ SpringBoard.
     `spine→arm` / `hips→leg` cũ. Đầu ưu tiên `get_HeadBoneTransform`, fallback `GetHeadTF`, nếu
     thiếu cả hai thì dựng theo `neck`/thanh vai; đường cổ dừng ở đáy khung đầu nên không xuyên qua
     đầu. Kích thước đầu co theo bề rộng thanh vai.
+  - **4.15:** tay/chân mỗi bên thành 2 đoạn: `vai→elbow→hand` và `hông→knee→foot`. Elbow/knee lấy
+    từ `Transform.parent` của hand/foot. Nếu `ArmBone/LegBone` chính là đoạn dưới (parent của
+    hand/foot trùng với arm/leg) thì đẩy arm/leg làm khớp giữa, lấy parent của nó làm vai/hông.
+    Không lấy được parent thì fallback nối thẳng như cũ. Mảng bones của target tăng từ 12 lên 16
+    điểm; log ESP có thêm `parent=yes/no`.
   - **Tắt ghi log mặc định:** `logd` không ghi gì khi `LOG_ON=false` nên không có dòng log nào,
     không lưu bộ đệm (nút "Sao chép log" chỉ còn phần tiêu đề). Bật lại bằng công tắc **"Ghi log
     chẩn đoán"** trong tab HỆ THỐNG, hoặc bật switch `log` trong cấu hình jinsb.

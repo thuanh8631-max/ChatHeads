@@ -290,6 +290,9 @@ const _nm = "Bob";
 for (let i = 0; i < _nm.length; i++) FVIEW.setUint16(foff(0x1000D000n + 0x14n + BigInt(i * 2)), _nm.charCodeAt(i), true);
 put64(0x10009000n + 0x510n, 0x1000D000n);
 put64(0x10009100n + 0x510n, 0n);
+// Transform giả cho 12 bone + 4 khớp giữa (elbow/knee) để test parent.
+for (let i = 0; i < 12; i++) put64(0x10100000n + BigInt(i) * 0x40n + 0x10n, 0x1234n);
+for (let i = 0; i < 4; i++) put64(0x10101000n + BigInt(i) * 0x40n + 0x10n, 0x1234n);
 // khung hộp trả về của il2cpp_runtime_invoke cho các method khác nhau
 let fakeBox = 0n;
 const fakeBoxes = new Map();
@@ -326,13 +329,24 @@ const fakeTools2 = { C: function (name, ...args) {
       if (nm === fakeMem("get_depth")) return 0x10007012n;
       if (nm === fakeMem("get_transform")) return 0x10007013n;
       if (nm === fakeMem("get_forward")) return 0x10007014n;
+      if (nm === fakeMem("get_parent")) return 0x10007015n;
       const bIdx = BONE_METHOD_ADDRS.indexOf(nm);
       if (bIdx >= 0) return 0x10007200n + BigInt(bIdx);
       return 0n;
     }
     case "il2cpp_runtime_invoke": {
       const fn = args[0], obj = args[1];
-      if (fn >= 0x10007200n && fn < 0x10007200n + BigInt(BONE_METHOD_ADDRS.length)) return 0x1000B000n; // bone transform
+      if (fn >= 0x10007200n && fn < 0x10007200n + BigInt(BONE_METHOD_ADDRS.length)) {
+        const bIdx = Number(fn - 0x10007200n);
+        return 0x10100000n + BigInt(bIdx) * 0x40n;                 // bone transform
+      }
+      if (fn === 0x10007015n) {                                   // Transform.get_parent
+        if (obj === 0x10100000n + 6n * 0x40n) return 0x10101000n;  // handL -> elbowL
+        if (obj === 0x10100000n + 7n * 0x40n) return 0x10101040n;  // handR -> elbowR
+        if (obj === 0x10100000n + 10n * 0x40n) return 0x10101080n; // footL -> kneeL
+        if (obj === 0x10100000n + 11n * 0x40n) return 0x101010C0n; // footR -> kneeR
+        return 0n;
+      }
       if (fn === 0x10007001n) return 0x1000A000n;                   // camera
       if (fn === 0x10007002n) {
         if (rt.posThrows) { if (args[3]) FVIEW.setBigUint64(foff(args[3]), 0xDEADBEEFn, true); return 0n; }
@@ -487,10 +501,12 @@ runTimers(rt.now + 100);
 tapView(findByText(panel, "ESP Xương")._superview);
 runTimers(rt.now + 2000);
 assert.ok(rt.logs.some(l => l.includes("bones=12/12")), "ESP log có đủ 12 bone API");
+assert.ok(rt.logs.some(l => l.includes("parent=yes")), "ESP có Transform.get_parent");
 const boneShape = ((espRoot._layer && espRoot._layer._sublayers) || [])
   .find(l => l._cls === "CAShapeLayer" && l._path && l._path._pathOps && l._path._pathOps.length);
 assert.ok(boneShape, "ESP Xương vẽ path vào CAShapeLayer");
 assert.ok(boneShape._path._pathOps.some(o => o[0] === "A"), "ESP Xương có khung đầu bo");
+assert.ok(boneShape._path._pathOps.filter(o => o[0] === "L").length >= 14, "tay/chân có 2 khớp (đủ đoạn)");
 assert.ok(!rt.logs.some(l => l.includes("ESP tick:")), "ESP Xương không lỗi runtime");
 // --- CurrentGame là FrontEndGame (lobby): 0x90 là postEffect, không được gọi ICECFHAFBJC
 FVIEW.setBigUint64(foff(0x10006000n), 0x10004700n, true);

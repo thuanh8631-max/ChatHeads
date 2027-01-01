@@ -17,7 +17,7 @@
 (function () {
   "use strict";
 
-  var VERSION = "4.14";
+  var VERSION = "4.15";
   var LOG_ON = false;                   // tắt ghi log (bật lại bằng công tắc trong tab HỆ THỐNG)
   var TAG = 0x444C5441;                 // "DLTA"
   var ACCENT = [1.0, 0.34, 0.18];       // ember cam đỏ
@@ -1585,7 +1585,7 @@
     mAllCams: 0n, mEnabled: 0n, mDepth: 0n, mTr: 0n, mFwd: 0n, mW2CM: 0n, mProj: 0n, camInfo: "",
     match: 0n, mMatchGame: 0n, gameCls: 0n, gameIsMatch: false,
     countView: null, countLbl: null, countText: "", countHidden: true,
-    mBones: null, mHeadTF: 0n, boneReady: false, boneLayer: null, boneHidden: true
+    mBones: null, mHeadTF: 0n, mParent: 0n, boneReady: false, boneLayer: null, boneHidden: true
   };
 
   // 12 bone chuẩn lấy từ Player; thứ tự này được dùng cho mảng toạ độ của target.
@@ -1597,8 +1597,9 @@
     ["legL", "get_LegBoneLeft"], ["legR", "get_LegBoneRight"],
     ["footL", "get_FootBoneLeft"], ["footR", "get_FootBoneRight"]
   ];
-  // Chỉ nối xương tay/chân + thanh vai + thanh hông; thân/đầu vẽ riêng bên dưới.
-  var BONE_LINKS = [[4,5],[8,9],[4,6],[5,7],[8,10],[9,11]];
+  // Nối thanh vai/hông + 2 đoạn mỗi tay/chân (khớp giữa = parent của hand/foot).
+  var BONE_LINKS = [[4,5],[8,9],[4,12],[12,6],[5,13],[13,7],[8,14],[14,10],[9,15],[15,11]];
+  var BONE_TOTAL = BONE_API.length + 4;   // 12 bone Player + elbowL/elbowR/kneeL/kneeR
 
   // Tìm class theo tên, thử lần lượt các namespace (tên trong dump có thể lệch).
   function findClass(img, namespaces, name) {
@@ -1732,6 +1733,7 @@
         else bmiss.push(BONE_API[bi][1]);
       }
       ESP.mHeadTF = C("il2cpp_class_get_method_from_name", pc, mem("GetHeadTF"), 0n);
+      ESP.mParent = C("il2cpp_class_get_method_from_name", trc, mem("get_parent"), 0n);
       ESP.boneReady = !!(ESP.mBones.hips && ESP.mBones.spine);
       if (!ESP.fGame || !ESP.mList || !ESP.mPos || !ESP.mCamMain || !ESP.mW2S) {
         setStatus("ESP: thiếu hàm");
@@ -1773,7 +1775,7 @@
       logd("DeltaFFVN: ESP on fGame=" + ESP.fGame + " mList=" + ESP.mList + " mLocal=" + ESP.mLocal +
           " mPos=" + ESP.mPos + " mPosE=" + ESP.mPosE + " mCam=" + ESP.mCamMain + " mFov=" + ESP.mFov +
           " mW2S=" + ESP.mW2S + " mHP=" + ESP.mHP + " bones=" + bcount + "/" + BONE_API.length +
-          (ESP.mHeadTF ? " headTF=yes" : " headTF=no") +
+          (ESP.mHeadTF ? " headTF=yes" : " headTF=no") + (ESP.mParent ? " parent=yes" : " parent=no") +
           (bmiss.length ? " boneMiss=" + bmiss.join(",") : "") +
           " frameHook=" + (framed ? "yes" : "no"));
       return true;
@@ -2113,11 +2115,11 @@
       var t = tg[i];
       if (!t || !t.bones) continue;
       var b = t.bones;
-      if (b.length < BONE_API.length * 3) continue;
+      if (b.length < BONE_TOTAL * 3) continue;
       var lead = clamp((now - t.t) / 1000 + 0.02, 0, 0.12);
       var ox = t.vx * lead, oy = t.vy * lead, oz = t.vz * lead;
       var pts = [];
-      for (var j = 0; j < BONE_API.length; j++) {
+      for (var j = 0; j < BONE_TOTAL; j++) {
         var bi = j * 3;
         var x = b[bi], y = b[bi + 1], z = b[bi + 2];
         if (!(x === x && y === y && z === z) || !projectPoint(V, P, x + ox, y + oy, z + oz, out)) {
@@ -2129,11 +2131,17 @@
       var hips = pts[0], spine = pts[1], neck = pts[2], head = pts[3];
       var armL = pts[4], armR = pts[5], handL = pts[6], handR = pts[7];
       var legL = pts[8], legR = pts[9], footL = pts[10], footR = pts[11];
-      // Thanh vai, thanh hông, tay, chân.
+      var elbowL = pts[12], elbowR = pts[13], kneeL = pts[14], kneeR = pts[15];
+      // Thanh vai, thanh hông, tay/chân 2 đoạn.
       for (var k = 0; k < BONE_LINKS.length; k++) {
         var la = pts[BONE_LINKS[k][0]], lc = pts[BONE_LINKS[k][1]];
         if (la && lc) seg(la, lc);
       }
+      // Không có khớp giữa thì fallback nối thẳng vai→hand / hông→foot.
+      if (!elbowL && armL && handL) seg(armL, handL);
+      if (!elbowR && armR && handR) seg(armR, handR);
+      if (!kneeL && legL && footL) seg(legL, footL);
+      if (!kneeR && legR && footR) seg(legR, footR);
       var sc = (armL && armR) ? mid(armL, armR) : (neck || spine || hips);
       var pc = (legL && legR) ? mid(legL, legR) : hips;
       // Cột sống: vai -> spine -> hips -> giữa hông; fallback nối thẳng vai-hông.
@@ -2190,27 +2198,75 @@
     } catch (eBone) {}
   }
 
-  // Lấy toạ độ world từ 1 method trả Transform.
-  function readBonePos(m, pl) {
-    if (!m) return null;
-    var t = rinv(m, pl, 0n);
+  function bonePosOfTransform(t) {
     if (!t || !rd64(t + 0x10n)) return null;
     var pb = rinv(ESP.mPos, t, 0n);
     return pb ? boxVec3(pb) : null;
   }
+  function readBoneData(m, pl) {
+    if (!m) return null;
+    var t = rinv(m, pl, 0n);
+    if (!t || !rd64(t + 0x10n)) return null;
+    var v = bonePosOfTransform(t);
+    return v ? { t: t, v: v } : null;
+  }
+  function parentTransform(t) {
+    if (!t || !ESP.mParent) return 0n;
+    var p = rinv(ESP.mParent, t, 0n);
+    return (p && rd64(p + 0x10n)) ? p : 0n;
+  }
 
-  // Đọc toạ độ world 12 bone của 1 Player. Bone nào chết/không có thì để NaN.
-  // Riêng head có fallback GetHeadTF nếu get_HeadBoneTransform trả null.
+  // Đọc 12 bone gốc + 4 khớp giữa (elbowL/R, kneeL/R) cho 1 Player.
+  // Khớp giữa lấy từ Transform.parent của hand/foot. Nếu arm/leg là đoạn dưới (parent
+  // của hand chính là arm/leg), đẩy arm/leg lên làm khớp giữa và dùng parent của nó làm vai/hông.
   function readBones(pl) {
     var M = ESP.mBones;
     if (!M || !ESP.boneReady) return null;
-    var out = [], any = false;
+    var pos = [], T = {}, any = false;
     for (var i = 0; i < BONE_API.length; i++) {
       var key = BONE_API[i][0];
-      var v = readBonePos(M[key], pl);
-      if (!v && key === "head" && ESP.mHeadTF) v = readBonePos(ESP.mHeadTF, pl);
-      if (v) { out.push(v[0], v[1], v[2]); any = true; }
-      else out.push(NaN, NaN, NaN);
+      var res = readBoneData(M[key], pl);
+      if (!res && key === "head" && ESP.mHeadTF) res = readBoneData(ESP.mHeadTF, pl);
+      if (res) {
+        pos.push(res.v);
+        any = true;
+        if (key === "armL" || key === "armR" || key === "handL" || key === "handR" ||
+            key === "legL" || key === "legR" || key === "footL" || key === "footR") T[key] = res.t;
+      } else pos.push(null);
+    }
+    var pairs = [
+      ["handL", "armL", 4], ["handR", "armR", 5], ["footL", "legL", 8], ["footR", "legR", 9]
+    ];
+    var extra = [null, null, null, null];
+    for (var q = 0; q < pairs.length; q++) {
+      var dk = pairs[q][0], ak = pairs[q][1], ai = pairs[q][2];
+      var dT = T[dk], aT = T[ak];
+      if (!dT || !aT) continue;
+      var pT = parentTransform(dT);
+      if (!pT) continue;
+      if (pT === aT) {
+        var upT = parentTransform(aT);
+        if (upT && upT !== aT) {
+          var oldArmPos = pos[ai];
+          var shoulderPos = bonePosOfTransform(upT);
+          if (shoulderPos) {
+            pos[ai] = shoulderPos;
+            extra[q] = oldArmPos;
+          }
+        }
+      } else {
+        var midPos = bonePosOfTransform(pT);
+        if (midPos) extra[q] = midPos;
+      }
+    }
+    var out = [];
+    for (var pi = 0; pi < pos.length; pi++) {
+      var pv = pos[pi];
+      if (pv) out.push(pv[0], pv[1], pv[2]); else out.push(NaN, NaN, NaN);
+    }
+    for (var ei = 0; ei < 4; ei++) {
+      var ev = extra[ei];
+      if (ev) out.push(ev[0], ev[1], ev[2]); else out.push(NaN, NaN, NaN);
     }
     return any ? out : null;
   }

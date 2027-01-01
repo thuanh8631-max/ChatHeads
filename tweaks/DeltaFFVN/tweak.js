@@ -298,7 +298,7 @@
       v.addSubview_(foot);
     }
 
-    return { view: v, w: w, h: h, x: 0, y: 0, rows: rows };
+    return { view: v, w: w, h: h, x: 0, y: 0, rows: rows, foot: foot };
   }
 
   // ---------------- tính năng ----------------
@@ -325,11 +325,18 @@
       } catch (e) {}
     }
   }
+  // Dòng trạng thái ở chân bảng menu: thấy ngay ESP đang dừng ở đâu, không cần xem log.
+  function setStatus(text) {
+    ESP.status = text;
+    if (st.panel && st.panel.foot) { try { st.panel.foot.setText_(text); } catch (e) {} }
+  }
+
   function toggleFeature(key) {
     var d = featureDef(key);
     if (!d) return;
     var on = !featureOn(key);
     st.feat[key] = on;
+    log("DeltaFFVN: toggle " + key + "=" + on);
     try { if (typeof d.apply === "function") d.apply(on); } catch (e) { log("DeltaFFVN: " + key + ": " + errText(e)); }
     updateSwitches();
     haptic();
@@ -486,7 +493,7 @@
   function espStart() {
     try {
       var il = initIl();
-      if (!il) { log("DeltaFFVN: ESP — không có __jinsb.tools/__memory (cần jinsb 2.4+)"); return false; }
+      if (!il) { setStatus("ESP: không có __jinsb.tools (cần jinsb 2.4+)"); log("DeltaFFVN: ESP — không có __jinsb.tools/__memory (cần jinsb 2.4+)"); return false; }
       var C = il.C, mem = il.t.mem;
       var dom = C("il2cpp_domain_get");
       C("il2cpp_thread_attach", dom);
@@ -500,13 +507,14 @@
         if (nm === "Assembly-CSharp.dll") cs = img;
         else if (nm === "UnityEngine.CoreModule.dll") core = img;
       }
-      if (!cs || !core) { log("DeltaFFVN: ESP — thiếu image cs=" + cs + " core=" + core); return false; }
+      if (!cs || !core) { setStatus("ESP: thiếu image " + (cs ? "core" : "cs")); log("DeltaFFVN: ESP — thiếu image cs=" + cs + " core=" + core); return false; }
       var gf = C("il2cpp_class_from_name", cs, mem("COW"), mem("GameFacade"));
       var mc = C("il2cpp_class_from_name", cs, mem("COW.GamePlay"), mem("HGLGCJPLLHH"));
       var pc = C("il2cpp_class_from_name", cs, mem("COW.GamePlay"), mem("Player"));
       var camc = C("il2cpp_class_from_name", core, mem(""), mem("Camera"));
       var trc = C("il2cpp_class_from_name", core, mem(""), mem("Transform"));
       if (!gf || !mc || !pc || !camc || !trc) {
+        setStatus("ESP: thiếu class");
         log("DeltaFFVN: ESP — thiếu class gf=" + gf + " mc=" + mc + " pc=" + pc + " cam=" + camc + " tr=" + trc);
         return false;
       }
@@ -519,6 +527,7 @@
       ESP.mW2S = C("il2cpp_class_get_method_from_name", camc, mem("WorldToScreenPoint"), 2n);
       ESP.mHP = C("il2cpp_class_get_method_from_name", pc, mem("get_CurHP"), 0n);
       if (!ESP.fGame || !ESP.mList || !ESP.mPos || !ESP.mCamMain || !ESP.mW2S) {
+        setStatus("ESP: thiếu hàm");
         log("DeltaFFVN: ESP — thiếu hàm game=" + ESP.fGame + " list=" + ESP.mList + " pos=" + ESP.mPos +
             " cam=" + ESP.mCamMain + " w2s=" + ESP.mW2S);
         return false;
@@ -532,15 +541,17 @@
       ESP.lastLog = 0;
       ESP.on = true;
       ESP.timer = every(0.15, espTick);
+      setStatus("ESP: đang chạy");
       log("DeltaFFVN: ESP on fGame=" + ESP.fGame + " mList=" + ESP.mList + " mLocal=" + ESP.mLocal +
           " mPos=" + ESP.mPos + " mCam=" + ESP.mCamMain + " mFov=" + ESP.mFov +
           " mW2S=" + ESP.mW2S + " mHP=" + ESP.mHP);
       return true;
-    } catch (e) { log("DeltaFFVN: ESP start: " + errText(e)); return false; }
+    } catch (e) { setStatus("ESP: lỗi " + errText(e)); log("DeltaFFVN: ESP start: " + errText(e)); return false; }
   }
 
   function espStop() {
     ESP.on = false;
+    setStatus("ESP: tắt");
     if (ESP.timer) { try { ESP.timer(); } catch (e) {} ESP.timer = null; }
     if (ESP.root) { try { ESP.root.removeFromSuperview(); } catch (e2) {} }
     ESP.root = null;
@@ -572,6 +583,7 @@
     if (now - (ESP.lastLog || 0) < 1500) return;
     ESP.lastLog = now;
     log("DeltaFFVN: ESP " + what);
+    setStatus("ESP " + what);
   }
 
   function espHide(from) {
@@ -885,7 +897,8 @@
     }
     if (!st.timer) st.timer = every(0.5, tick);
     log("DeltaFFVN " + VERSION + " on " + (device.model || "?") + " (iOS " + (device.system || "?") + ")" +
-        " window=" + (win ? "yes" : "none") + " bounds=" + st.sw + "x" + st.sh);
+        " window=" + (win ? "yes" : "none") + " bounds=" + st.sw + "x" + st.sh +
+        " tools=" + (toolsOf() ? "yes" : "no"));
   }
 
   function turnOff() {

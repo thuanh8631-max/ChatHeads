@@ -1923,8 +1923,9 @@
     var bs = contentBaseSize(f);
     var baseW = bs[0], baseH = bs[1];
     var autoAngle = 0;
-    if (co >= 3) autoAngle = angleFor(st.orientation) - angleFor(co);
-    else if (co === 2) autoAngle = Math.PI;
+    if (co >= 3) {
+      if (st.orientation >= 3 && co !== st.orientation) autoAngle = Math.PI;
+    } else if (co === 2) autoAngle = Math.PI;
     var angle = autoAngle + ((f.manualRotation || 0) % 360) * Math.PI / 180;
     var c = Math.cos(angle), s = Math.sin(angle);
     var boxW = Math.abs(c) > 0.5 ? baseW : baseH;
@@ -1947,17 +1948,16 @@
   function contentBaseSize(f) {
     var co = contentOrientationFor(f.scene);
     var ref = f.ref;
-    var refLandscape = ref[0] > ref[1];
-    var wantLandscape;
-    if (co >= 3) wantLandscape = st.orientation >= 3;   // app ngang: khung theo hướng thiết bị
-    else wantLandscape = false;                          // app dọc: khung dọc
-    return (refLandscape === wantLandscape) ? [ref[0], ref[1]] : [ref[1], ref[0]];
+    var contentLandscape = co >= 3, refLandscape = ref[0] > ref[1];
+    if (contentLandscape === refLandscape) return [ref[0], ref[1]];
+    return [ref[1], ref[0]];
   }
   function contentAspectFor(f) {
     var bs = contentBaseSize(f);
     var auto = 0;
-    if (f.contentOrientation >= 3) auto = angleFor(st.orientation) - angleFor(f.contentOrientation);
-    else if (f.contentOrientation === 2) auto = Math.PI;
+    if (f.contentOrientation >= 3) {
+      if (st.orientation >= 3 && f.contentOrientation !== st.orientation) auto = Math.PI;
+    } else if (f.contentOrientation === 2) auto = Math.PI;
     var total = auto + ((f.manualRotation || 0) % 360) * Math.PI / 180;
     var odd = Math.abs(Math.cos(total)) < 0.5;
     return odd ? bs[1] / bs[0] : bs[0] / bs[1];
@@ -3639,7 +3639,7 @@
 
   // ---------------- bắt đầu ----------------
   try {
-    log("ChatHeads 1.8.16 on " + device.model + " (iOS " + device.system + ") floatPref=" + floatEnabled() +
+    log("ChatHeads 1.8.17 on " + device.model + " (iOS " + device.system + ") floatPref=" + floatEnabled() +
         " sceneManager=" + (sceneManager() ? "yes" : "none") +
         " hostContainer=" + (cls("_UISceneLayerHostContainerView") ? "yes" : "none") +
         " assertClass=" + (cls("RBSAssertion") ? "yes" : "none") +

@@ -1644,7 +1644,7 @@ if (require.main === module) {
     assert.ok(Math.abs(c2[0] - c1[0]) < 3 && Math.abs(c2[1] - c1[1]) < 3, "giữ đúng tâm sau khi đổi hướng nội dung");
   });
 
-  test("game ngang trên máy dọc: nội dung tự xoay đúng, không bị nghiêng", () => {
+  test("game ngang trên máy dọc: cửa sổ ngang, nội dung không bị xoay thêm", () => {
     load();
     const sc = newScene("vn.com.vng.zingalo");
     openApp("vn.com.vng.zingalo");
@@ -1657,11 +1657,11 @@ if (require.main === module) {
     const holder = panelOf(fw).subviews[1];
     const cont = holder.subviews.find(v => v._cls === "_UISceneLayerHostContainerView");
     assert.ok(fw._frame[2] > fw._frame[3] - 40, "cửa sổ vẫn ngang, không bị co thành dải dọc");
-    assert.ok(cont._frame[2] < cont._frame[3], "khung nội dung theo hướng thiết bị (dọc), rồi mới xoay");
-    assert.ok(Math.abs(cont._transform[0]) < 1e-6 && cont._transform[1] < 0, "nội dung xoay -90 khi game landscapeLeft");
+    assert.ok(cont._frame[2] > cont._frame[3], "khung nội dung ngang theo app");
+    assert.ok(Math.abs(cont._transform[1]) < 1e-6 && cont._transform[0] > 0, "nội dung không bị xoay thêm khi máy dọc");
     sc._settings._o = 4;
     advance(700);
-    assert.ok(Math.abs(cont._transform[0]) < 1e-6 && cont._transform[1] > 0, "nội dung xoay +90 khi game landscapeRight");
+    assert.ok(Math.abs(cont._transform[1]) < 1e-6 && cont._transform[0] > 0, "landscapeRight trên máy dọc cũng không xoay thêm");
   });
 
   test("game đổi landscapeLeft/Right trên máy ngang: nội dung bù 180, cửa sổ vẫn đúng", () => {

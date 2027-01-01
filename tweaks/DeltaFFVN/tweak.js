@@ -17,7 +17,7 @@
 (function () {
   "use strict";
 
-  var VERSION = "1.7";
+  var VERSION = "1.9";
   var TAG = 0x444C5441;                 // "DLTA"
   var ACCENT = [1.0, 0.32, 0.16];       // cam đỏ
   var ROW_H = 44;
@@ -743,7 +743,7 @@
   // Camera.main.WorldToScreenPoint (gọi bằng il2cpp_runtime_invoke), rồi vẽ khung bằng UIView.
   var ESP = {
     on: false, timer: null, root: null, boxes: [],
-    fGame: 0n, mList: 0n, mPos: 0n, mCamMain: 0n, mFov: 0n, mW2S: 0n, mHP: 0n, mLocal: 0n
+    fGame: 0n, mList: 0n, mPos: 0n, mPosE: 0n, mCamMain: 0n, mFov: 0n, mW2S: 0n, mHP: 0n, mMaxHP: 0n, mLocal: 0n
   };
 
   // Tìm class theo tên, thử lần lượt các namespace (tên trong dump có thể lệch).
@@ -794,6 +794,8 @@
       ESP.mFov = C("il2cpp_class_get_method_from_name", camc, mem("get_fieldOfView"), 0n);
       ESP.mW2S = C("il2cpp_class_get_method_from_name", camc, mem("WorldToScreenPoint"), 2n);
       ESP.mHP = C("il2cpp_class_get_method_from_name", pc, mem("get_CurHP"), 0n);
+      ESP.mPosE = C("il2cpp_class_get_method_from_name", pc, mem("get_Position"), 0n);
+      ESP.mMaxHP = C("il2cpp_class_get_method_from_name", pc, mem("get_MaxHP"), 0n);
       if (!ESP.fGame || !ESP.mList || !ESP.mPos || !ESP.mCamMain || !ESP.mW2S) {
         setStatus("ESP: thiếu hàm");
         log("DeltaFFVN: ESP — thiếu hàm game=" + ESP.fGame + " list=" + ESP.mList + " pos=" + ESP.mPos +
@@ -811,7 +813,7 @@
       ESP.timer = every(0.15, espTick);
       setStatus("ESP: đang chạy");
       log("DeltaFFVN: ESP on fGame=" + ESP.fGame + " mList=" + ESP.mList + " mLocal=" + ESP.mLocal +
-          " mPos=" + ESP.mPos + " mCam=" + ESP.mCamMain + " mFov=" + ESP.mFov +
+          " mPos=" + ESP.mPos + " mPosE=" + ESP.mPosE + " mCam=" + ESP.mCamMain + " mFov=" + ESP.mFov +
           " mW2S=" + ESP.mW2S + " mHP=" + ESP.mHP);
       return true;
     } catch (e) { setStatus("ESP: lỗi " + errText(e)); log("DeltaFFVN: ESP start: " + errText(e)); return false; }
@@ -826,21 +828,70 @@
     ESP.boxes = [];
   }
 
+  // Một khung ESP: viền đỏ, thanh máu bên trái, tên + khoảng cách phía trên.
+  // Mỗi phần tử là một UIView con của khung; khung đặt tại [x, y, w, h] (gốc trên-trái).
+  function buildBox() {
+    var box = cls("UIView").alloc().initWithFrame_([0, 0, 0, 0]);
+    if (!box) return null;
+    box.setBackgroundColor_(clearColor());
+    box.setUserInteractionEnabled_(false);
+    box.setHidden_(true);
+    var lay = box.layer();
+    lay.setBorderWidth_(1.2);
+    lay.setBorderColor_(rgb(1, 0.24, 0.22, 0.95).CGColor());
+    lay.setMasksToBounds_(false);
+    try {
+      lay.setShadowColor_(rgb(0, 0, 0, 1).CGColor());
+      lay.setShadowOpacity_(0.55);
+      lay.setShadowRadius_(2);
+      lay.setShadowOffset_([0, 0]);
+    } catch (eS) {}
+
+    // Thanh máu bên trái: nền tối, phần máu màu xanh lá -> đỏ khi thấp.
+    var hbg = cls("UIView").alloc().initWithFrame_([-7, 0, 3, 0]);
+    if (hbg) {
+      hbg.setBackgroundColor_(rgb(0, 0, 0, 0.65));
+      hbg.setUserInteractionEnabled_(false);
+      hbg.layer().setCornerRadius_(1.5);
+      box.addSubview_(hbg);
+    }
+    var hfill = cls("UIView").alloc().initWithFrame_([-7, 0, 3, 0]);
+    if (hfill) {
+      hfill.setBackgroundColor_(rgb(0.35, 1.0, 0.45, 0.95));
+      hfill.setUserInteractionEnabled_(false);
+      hfill.layer().setCornerRadius_(1.5);
+      box.addSubview_(hfill);
+    }
+
+    // Tên phía trên, căn giữa, có bóng đổ cho dễ đọc trên nền sáng.
+    var name = makeLabel("", 11, rgb(1, 1, 1, 1), true, 1);
+    if (name) {
+      name.setFrame_([0, -16, 0, 14]);
+      try {
+        name.setShadowColor_(rgb(0, 0, 0, 1));
+        name.setShadowOffset_([0, 1]);
+      } catch (eL) {}
+      box.addSubview_(name);
+    }
+    // Khoảng cách, góc trên-phải, nhỏ và xám.
+    var dist = makeLabel("", 10, rgb(1, 1, 1, 0.85), false, 2);
+    if (dist) {
+      dist.setFrame_([0, -16, 0, 13]);
+      try {
+        dist.setShadowColor_(rgb(0, 0, 0, 1));
+        dist.setShadowOffset_([0, 1]);
+      } catch (eD) {}
+      box.addSubview_(dist);
+    }
+    if (ESP.root) ESP.root.addSubview_(box);
+    return { view: box, name: name, dist: dist, hbg: hbg, hfill: hfill };
+  }
+
   function espBox(i) {
     while (ESP.boxes.length <= i) {
-      var v = cls("UIView").alloc().initWithFrame_([0, 0, 0, 0]);
-      if (!v) return null;
-      v.setBackgroundColor_(clearColor());
-      v.setUserInteractionEnabled_(false);
-      v.setHidden_(true);
-      var lay = v.layer();
-      lay.setBorderWidth_(1.5);
-      lay.setBorderColor_(rgb(1, 0.25, 0.2, 1).CGColor());
-      lay.setMasksToBounds_(false);
-      var lab = makeLabel("", 11, rgb(1, 1, 1, 1), true, 1);
-      if (lab) { lab.setFrame_([0, -16, 0, 14]); v.addSubview_(lab); }
-      if (ESP.root) ESP.root.addSubview_(v);
-      ESP.boxes.push({ view: v, label: lab });
+      var b = buildBox();
+      if (!b) return null;
+      ESP.boxes.push(b);
     }
     return ESP.boxes[i];
   }
@@ -897,16 +948,22 @@
       var screenH = st.sh * scale;
       var tanHalf = Math.tan(fov * Math.PI / 360);
       if (!(tanHalf > 0.05)) tanHalf = 0.5;
-      var drawn = 0;
+      var drawn = 0, cNoTr = 0, cNoPos = 0, cNoSb = 0, cSz = 0, cOff = 0, cSmall = 0, cHp = 0;
+      var first = "";
       for (var i = 0; i < n; i++) {
         var pl = rd64(items + 0x20n + BigInt(i) * 8n);
         if (!pl) continue;
         if (local && pl === local) continue;
         var tr = rd64(pl + 0x58n);
-        if (!tr) continue;
+        if (!tr) { cNoTr++; continue; }
         var pb = C("il2cpp_runtime_invoke", ESP.mPos, tr, 0n, 0n);
-        if (!pb) continue;
+        if (!pb) {
+          // lùi về Entity.get_Position trên chính Player
+          if (ESP.mPosE) pb = C("il2cpp_runtime_invoke", ESP.mPosE, pl, 0n, 0n);
+          if (!pb) { cNoPos++; continue; }
+        }
         var wx = boxF32(pb), wy = boxF32(pb, 4), wz = boxF32(pb, 8);
+        if (!first) first = "w=" + wx.toFixed(1) + "," + wy.toFixed(1) + "," + wz.toFixed(1);
         il.dv.setFloat32(il.scr + 0x100, wx, true);
         il.dv.setFloat32(il.scr + 0x104, wy, true);
         il.dv.setFloat32(il.scr + 0x108, wz, true);
@@ -914,37 +971,61 @@
         il.dv.setBigUint64(il.scr + 0x140, il.A(il.scr + 0x100), true);
         il.dv.setBigUint64(il.scr + 0x148, il.A(il.scr + 0x120), true);
         var sb = C("il2cpp_runtime_invoke", ESP.mW2S, cam, il.A(il.scr + 0x140), 0n);
-        if (!sb) continue;
+        if (!sb) { cNoSb++; continue; }
         var sx = boxF32(sb), sy = boxF32(sb, 4), sz = boxF32(sb, 8);
-        if (!(sz > 0.05)) continue;
+        if (!first) first = "w=" + wx.toFixed(1) + "," + wy.toFixed(1) + "," + wz.toFixed(1) +
+                             " s=" + sx.toFixed(1) + "," + sy.toFixed(1) + "," + sz.toFixed(2);
+        if (!(sz > 0.05)) { cSz++; continue; }
         var x = sx / scale;
         var y = st.sh - sy / scale;
-        if (x < -80 || x > st.sw + 80 || y < -80 || y > st.sh + 80) continue;
+        if (x < -80 || x > st.sw + 80 || y < -80 || y > st.sh + 80) { cOff++; continue; }
         var hpx = 1.75 * screenH / (2 * tanHalf * sz);
         var hpt = hpx / scale;
-        if (!(hpt > 4) || hpt > st.sh) continue;
+        if (!(hpt > 4) || hpt > st.sh) { cSmall++; continue; }
         var wpt = Math.max(6, hpt * 0.42);
-        var hp = 0;
+        var hp = 0, hpOk = false;
         if (ESP.mHP) {
           var hb = C("il2cpp_runtime_invoke", ESP.mHP, pl, 0n, 0n);
-          if (hb) hp = boxI32(hb);
+          if (hb) { hp = boxI32(hb); hpOk = true; }
         }
-        if (ESP.mHP && hp <= 0) continue;
+        if (hpOk && hp <= 0) { cHp++; continue; }
         var box = espBox(drawn);
         if (!box) break;
         var bx = x - wpt / 2, by = y - hpt;
         box.view.setFrame_([bx, by, wpt, hpt]);
         box.view.setHidden_(false);
         var nm = rdIlStr(rd64(pl + 0x510n));
-        if (box.label) {
-          box.label.setText_((nm || "?") + (hp > 0 ? " " + hp : ""));
-          box.label.setFrame_([-wpt * 0.5, -16, wpt * 2, 14]);
-          box.label.setHidden_(false);
+        if (box.name) {
+          box.name.setText_(nm || "?");
+          box.name.setFrame_([-wpt * 0.5, -16, wpt * 2, 14]);
+          box.name.setHidden_(false);
+        }
+        if (box.dist) {
+          box.dist.setText_(sz < 100 ? sz.toFixed(0) + "m" : "");
+          box.dist.setFrame_([wpt * 0.5 - 40, -16, wpt * 0.5 + 40, 13]);
+        }
+        var maxhp = 200;
+        if (ESP.mMaxHP) {
+          var mb = C("il2cpp_runtime_invoke", ESP.mMaxHP, pl, 0n, 0n);
+          if (mb) { var mv = boxI32(mb); if (mv > 0) maxhp = mv; }
+        }
+        var frac = hp > 0 ? clamp(hp / maxhp, 0.04, 1) : 0;
+        if (box.hbg) box.hbg.setFrame_([-7, 0, 3, hpt]);
+        if (box.hfill) {
+          box.hfill.setFrame_([-7, hpt * (1 - frac), 3, Math.max(1, hpt * frac)]);
+          try {
+            box.hfill.setBackgroundColor_(frac > 0.5 ? rgb(0.35, 1.0, 0.45, 0.95)
+                                        : frac > 0.25 ? rgb(1.0, 0.85, 0.25, 0.95)
+                                        : rgb(1.0, 0.28, 0.24, 0.95));
+          } catch (eF) {}
         }
         drawn++;
       }
       espHide(drawn);
-      espSay("game=" + game + " match=" + match + " n=" + n + " cam=" + cam + " drawn=" + drawn);
+      espSay("n=" + n + " drawn=" + drawn + " noTr=" + cNoTr + " noPos=" + cNoPos + " noSb=" + cNoSb +
+             " sz=" + cSz + " off=" + cOff + " small=" + cSmall + " hp=" + cHp +
+             (first ? " first " + first : "") + " scale=" + scale + " fov=" + fov.toFixed(0) +
+             " local=" + (local ? "yes" : "no"));
     } catch (e) { logOnce("esp", "DeltaFFVN: ESP tick: " + errText(e)); }
   }
 

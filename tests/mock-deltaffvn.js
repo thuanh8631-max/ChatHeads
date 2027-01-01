@@ -264,7 +264,7 @@ vm.runInContext(code, sandbox, { filename: "tweak.js" });
 assert.strictEqual(rt.win._children.length, 1, "nút Δ phải được thêm vào cửa sổ app");
 const btn = rt.win._children[0];
 assert.strictEqual(btn._gestures.length, 2, "nút có pan + tap");
-assert.ok(rt.logs.some(l => l.includes("DeltaFFVN 1.0 on")), "log khởi động");
+assert.ok(rt.logs.some(l => /DeltaFFVN 1\.\d+ on/.test(l)), "log khởi động");
 
 // tìm recognizer theo loại
 function findGesture(view, clsName) {
@@ -289,7 +289,7 @@ assert.ok(panel, "bảng menu phải được thêm vào cửa sổ sau khi ch�
 // Hàng là view con của panel, có gesture tap và track/knob
 const rows = panel._children.filter(v => v._gestures && v._gestures.length === 1 &&
   v._gestures[0]._cls === "UITapGestureRecognizer" && v._children.length === 3);
-assert.ok(rows.length === 4, "có 4 hàng tính năng, thấy " + rows.length);
+assert.ok(rows.length === 5, "có 5 hàng tính năng, thấy " + rows.length);
 const snapRow = rows[0];
 const knob = snapRow._children[2]._children[0];
 const before = knob._frame[0];
@@ -336,12 +336,16 @@ const panel2 = rt.win._children.find(v => v._children.length > 3);
 assert.ok(panel2, "bảng mở lại được");
 const rows2 = panel2._children.filter(v => v._gestures && v._gestures.length === 1 &&
   v._gestures[0]._cls === "UITapGestureRecognizer" && v._children.length === 3);
-assert.strictEqual(rows2.length, 4, "bảng có 4 hàng");
-fire(rows2[3]._gestures[0], 3, [20, 20]);
+assert.strictEqual(rows2.length, 5, "bảng có 5 hàng");
+fire(rows2[4]._gestures[0], 3, [20, 20]);
 runTimers(rt.now + 100);
 assert.ok(rt.logs.some(l => l.includes("probe players=2")), "probe phải đọc được 2 player");
-assert.ok(rt.logs.some(l => l.includes("probe CurrentGame=18087936") || l.includes("probe CurrentGame=")), "probe đọc CurrentGame");
+// bật ESP trong mock (thiếu image UnityEngine) → phải báo log, không ném lỗi
 fire(rows2[3]._gestures[0], 3, [20, 20]);
+runTimers(rt.now + 100);
+assert.ok(rt.logs.some(l => l.includes("ESP — thiếu image")), "ESP báo thiếu image trong mock");
+assert.ok(rt.logs.some(l => l.includes("probe CurrentGame=18087936") || l.includes("probe CurrentGame=")), "probe đọc CurrentGame");
+fire(rows2[4]._gestures[0], 3, [20, 20]);
 
 console.log("OK — " + rt.logs.length + " dòng log, " + rt.hooksInstalled + " hook.");
 console.log(rt.logs.join("\n"));

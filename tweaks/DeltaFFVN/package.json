@@ -1,11 +1,11 @@
 {
   "id": "com.tweakhay.deltaffvn",
   "name": "Delta FFVN",
-  "version": "1.1",
+  "version": "1.2",
   "author": "Trần Hữu Long",
   "section": "Free Fire",
   "app": "com.garena.ffvn",
-  "description": "Menu nổi Delta FFVN cho Free Fire VN: nút Δ kéo được, bảng menu tối kiểu mod menu, và hàng Chẩn đoán il2cpp (log API il2cpp, GameFacade, danh sách người chơi — nền cho ESP).",
+  "description": "Menu nổi Delta FFVN cho Free Fire VN: nút Δ kéo được, bảng menu tối kiểu mod menu, ESP khung + tên + HP cho người chơi, và Chẩn đoán il2cpp.",
   "prefs": [
     {
       "key": "size",
@@ -27,7 +27,7 @@
     },
     {
       "kind": "note",
-      "title": "Tweak chạy trong app Free Fire VN (com.garena.ffvn). Mở jinsb → tab Apps → chọn Free Fire VN → Inject. Nút Δ nổi trên game: kéo để dời, chạm để mở/đóng menu. Bật \"Chẩn đoán il2cpp\" trong menu để ghi log API il2cpp và danh sách người chơi (xem tab Log của jinsb)."
+      "title": "Tweak chạy trong app Free Fire VN (com.garena.ffvn). Mở jinsb → tab Apps → chọn Free Fire VN → Inject. Nút Δ nổi trên game: kéo để dời, chạm để mở/đóng menu. ESP cần jinsb 2.4+ (resident engine, có __jinsb.tools). Bật \"Chẩn đoán il2cpp\" để xem log API il2cpp, GameFacade và danh sách người chơi."
     }
   ]
 }

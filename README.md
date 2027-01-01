@@ -84,9 +84,14 @@ SpringBoard.
 
 - **Nút Δ nổi** trên game: kéo để dời, thả thì bám mép trái/phải, chạm để mở/đóng bảng menu.
 - **Bảng menu** tối kiểu mod menu: tên `Δ DELTA FFVN`, nút ✕, các hàng switch; kéo đầu bảng để dời.
-- Các mục: **Bám mép khi thả**, **Rung khi chạm**, **Khóa nút Δ**, và **Chẩn đoán il2cpp**.
-  Tính năng game (ESP, aim…) sẽ được thêm sau — mỗi mục là một phần tử trong `FEATURES` ở đầu
-  `tweak.js`; thêm `apply(on)` là nối xong.
+- Các mục: **Bám mép khi thả**, **Rung khi chạm**, **Khóa nút Δ**, **ESP người chơi**, và
+  **Chẩn đoán il2cpp**. Mỗi mục là một phần tử trong `FEATURES` ở đầu `tweak.js`; thêm `apply(on)`
+  là nối xong.
+- **ESP người chơi**: đọc `GameFacade.CurrentGame` (static) → `MatchGame.m_Match` (0x90) →
+  `HGLGCJPLLHH.ICECFHAFBJC()` ra `List<Player>`; mỗi `Player` lấy transform (0x58), tên
+  (`OriginalNickName` 0x510), HP (`get_CurHP`), chiếu bằng `Camera.main.WorldToScreenPoint`
+  (gọi qua `il2cpp_runtime_invoke`) rồi vẽ khung + tên + HP bằng `UIView` (chạm xuyên qua, không
+  chặn game). Cần jinsb 2.4+ vì phải có `__jinsb.tools` (C/F/mem) và `__memory`/`__address`.
 - **Chẩn đoán il2cpp** ghi ra tab Log của jinsb: có `__jinsb.tools` hay không, số assembly/image,
   `GameFacade.CurrentGame`, `MatchGame.m_Match` (0x90), class `HGLGCJPLLHH` và danh sách người
   chơi. Đây là bước thăm dò trước khi nối ESP (Free Fire là Unity IL2CPP nên phải đi qua API

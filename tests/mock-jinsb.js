@@ -231,6 +231,10 @@ UIWindow.alloc = () => wrap(new UIWindow());
 class UILabel extends UIView { constructor() { super(); this._cls = "UILabel"; } }
 UILabel.alloc = () => wrap(new UILabel());
 class UIImageView extends UIView { constructor() { super(); this._cls = "UIImageView"; } }
+class NSMutableStringMock extends NSObject {
+  constructor() { super("NSMutableString"); this._s = ""; }
+  ["appendString:"]() { this._s += arguments[0]; }
+}
 class UIScrollView extends UIView {
   constructor() { super(); this._cls = "UIScrollView"; this._contentSize = [0, 0]; }
   ["setContentSize:"]() { this._contentSize = arguments[0]; }
@@ -597,7 +601,7 @@ SBIconModel.prototype.expectedIconForDisplayIdentifier = null;
 function cls(name) {
   switch (name) {
     case "UIApplication": case "UIColor": case "UIImage": case "UIFont": case "UIView": case "UIWindow":
-    case "NSData":
+    case "NSData": case "NSMutableString":
     case "UILabel": case "UIImageView": case "UIImpactFeedbackGenerator": case "NSURL":
     case "UIPanGestureRecognizer": case "UITapGestureRecognizer":
     case "LSApplicationProxy": case "SBIconController": case "SBApplicationController":
@@ -626,7 +630,8 @@ function clsProxy(name) {
       ["_applicationIconImageForBundleIdentifier:format:scale:"]: () => null,
       ["imageWithData:"]: () => { const im = new UIImage(); im._fromData = true; return im; }
     },
-    "NSData": { ["dataWithBase64EncodedString:"]: (s) => ({ _b64: s }) },
+    "NSData": { ["dataWithBase64EncodedString:"]: (s) => ({ _b64: (s && s._s) || s }) },
+    "NSMutableString": { string: () => wrap(new NSMutableStringMock()), alloc: () => wrap(new NSMutableStringMock()) },
     "UIFont": { ["boldSystemFontOfSize:"]: () => new UIFont(), ["systemFontOfSize:"]: () => new UIFont() },
     "UIView": { alloc: () => wrap(new UIView()) },
     "UIWindow": { alloc: () => wrap(new UIWindow()) },
@@ -964,13 +969,15 @@ if (require.main === module) {
     assert.ok(/launcher open apps=/.test(logs), "đã mở lại danh sách");
   });
 
-  test("cửa sổ chọn ứng dụng xoay ngang vẫn nằm trong màn hình", () => {
+  test("cửa sổ chọn ứng dụng xoay ngang vẫn nằm trong màn hình và xoay đúng chiều", () => {
     load();
     const lw = openLauncher();
     rt.orientation = 3;
     advance(700);
     const f = lw._frame;
     assert.ok(f[0] >= 0 && f[1] >= 0 && f[0] + f[2] <= 393 && f[1] + f[3] <= 852, "trong màn hình");
+    const root = lw.subviews[0];
+    assert.ok(root._transform[1] > 0.9, "xoay theo chiều SpringBoard, không bị lộn ngược");
   });
 
   test("chạm bong bóng lần nữa thì đóng cửa sổ chọn ứng dụng", () => {

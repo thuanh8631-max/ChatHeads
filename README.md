@@ -172,8 +172,8 @@ tự ẩn (`whenGone`).
 
 ## Gỡ rối
 
-- Xem **tab Log** của jinsb, tìm các dòng `[JS com.tweakhay.chatheads]` (ví dụ “ChatHeads 1.8.1 on
-  iPhone… floatPref=true…”). Nếu vẫn thấy bản cũ (1.0–1.8) thì máy **đang chạy bản cũ**: cài bản
+- Xem **tab Log** của jinsb, tìm các dòng `[JS com.tweakhay.chatheads]` (ví dụ “ChatHeads 1.8.2 on
+  iPhone… floatPref=true…”). Nếu vẫn thấy bản cũ (1.0–1.8.1) thì máy **đang chạy bản cũ**: cài bản
   mới xong phải **Respring** rồi Inject lại mới nạp script mới (jinsb không tự nạp lại script đang
   chạy khi cài bản cập nhật).
 - Chạm bong bóng mà **không thấy cửa sổ nổi nào**: xem Log. Nếu thiếu dòng `ChatHeads: tap …` thì
@@ -184,7 +184,9 @@ tự ẩn (`whenGone`).
     thức lại. Nếu vẫn `no scene layer was drawn`, chạm vào ô “không hiện được” để mở app.
   - `woke, going home=false`: SpringBoard không bấm được Home trên bản iOS này; cửa sổ nổi vẫn được
     dựng nhưng app vẫn ở foreground phía sau.
-- **Bản 1.8/1.8.1:** chỉ còn **một bong bóng Ứng dụng**, dùng logo Δ Delta Store (nhúng base64). Chạm bong bóng mở cửa sổ nổi liệt kê tất cả app
+- **Bản 1.8/1.8.1/1.8.2:** chỉ còn **một bong bóng Ứng dụng**, dùng logo Δ Delta Store (nhúng base64,
+  giải mã theo từng khúc để qua giới hạn truyền chuỗi của jinsb). 1.8.2 sửa cửa sổ chọn ứng dụng bị
+  lộn ngược khi xoay ngang. Chạm bong bóng mở cửa sổ nổi liệt kê tất cả app
   trong máy (icon + tên, cuộn được); chọn app nào thì mở cửa sổ nổi của app đó. Cửa sổ chọn app cũng
   kéo được, kéo góc ◢ để đổi kích thước, bấm ✕ hoặc chạm bong bóng lần nữa để đóng.
 - **Bản 1.7/1.7.1 sửa:** tên app trong đầu thẻ không còn đè lên icon; đường kẻ dưới đầu thẻ không
@@ -202,11 +204,17 @@ tự ẩn (`whenGone`).
   nếu là `view=container` thì bàn phím sẽ không lên (đang lùi về cách cũ). Khi bàn phím hiện, Log có
   `keyboard up frame=…`; nếu cửa sổ không né, gửi mình dòng `frame=` đó để chỉnh. Thử mở app đó một
   lần toàn màn hình rồi quay lại, hoặc tắt/bật tweak.
-- **Cửa sổ nổi bị đen sau khi cập nhật 1.8.1:** 1.6 chuyển sang view scene thật của SpringBoard để có
+- **Logo Δ không hiện (vẫn thấy icon lưới):** logo nhúng base64 được giải mã theo từng khúc để qua
+  giới hạn truyền chuỗi của jinsb. Xem Log các dòng `ChatHeads: logo: no NSData / base64 decode
+  failed / no imageWithData: / imageWithData returned nil / logo error`. Nếu có các dòng đó, gửi mình
+  Log để chỉnh tiếp.
+- **Cửa sổ chọn ứng dụng bị lộn ngược khi xoay ngang:** 1.8.2 dùng đúng chiều xoay của SpringBoard
+  cho cửa sổ chọn app (cửa sổ app vẫn dùng chiều của scene). Nếu còn lệch, gửi Log `geometry …`.
+- **Cửa sổ nổi bị đen sau khi cập nhật 1.8.2:** 1.6 chuyển sang view scene thật của SpringBoard để có
   bàn phím; nếu view đó không vẽ, Log sẽ có `view=sceneVC` và `float layers N in scene`. Tắt mục
   **“Dùng view thật của SpringBoard để bàn phím hoạt động”** để quay lại container cũ (bàn phím có
   thể không lên), hoặc gửi Log để mình thêm đường lùi.
-- **Không kéo được góc / không xoay ngang đúng:** kiểm tra đã cài 1.8.1 và Respring+Inject; gửi Log các
+- **Không kéo được góc / không xoay ngang đúng:** kiểm tra đã cài 1.8.2 và Respring+Inject; gửi Log các
   dòng `geometry … windowFollows=…`, `placed at …` và `keyboard … frame=…` để mình biết máy đang ở
   kiểu cửa sổ quay theo giao diện hay không.
 - Bong bóng không hiện: kiểm tra (1) jinsb đã Inject, (2) tweak đã bật ở tab Tweaks, (3) app đó

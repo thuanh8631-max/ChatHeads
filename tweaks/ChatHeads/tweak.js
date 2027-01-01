@@ -494,14 +494,41 @@
     if (logoCache) return logoCache;
     try {
       var D = cls("NSData");
-      if (!D || !responds(D, "dataWithBase64EncodedString:")) return null;
-      var data = D.dataWithBase64EncodedString_(LOGO_B64);
-      if (!data) return null;
+      if (!D) { logOnce("logoNoNSData", "ChatHeads: logo: no NSData"); return null; }
+      var data = null;
+      // jinsb resident engine: một đối số mỗi lời gọi chỉ chứa trong slot ~1 KB, nên không
+      // truyền cả chuỗi base64 ~14 KB một lần. Ghép dần vào NSMutableString trong SpringBoard.
+      var MS = cls("NSMutableString");
+      if (MS) {
+        var ms = null;
+        try { ms = call(MS, "string"); } catch (e0) {}
+        if (!ms) { try { ms = call(MS.alloc(), "init"); } catch (e1) {} }
+        if (ms) {
+          if (!responds(ms, "appendString:")) logOnce("logoNoAppend", "ChatHeads: logo: NSMutableString has no appendString:");
+          var CH = 600;
+          for (var i = 0; i < LOGO_B64.length; i += CH) {
+            try { call(ms, "appendString:", LOGO_B64.substring(i, i + CH)); } catch (e2) {}
+          }
+          try { if (responds(D, "dataWithBase64EncodedString:")) data = D.dataWithBase64EncodedString_(ms); } catch (e3) {}
+          if (!data) {
+            try {
+              var da = D.alloc();
+              if (responds(da, "initWithBase64EncodedString:options:")) data = da.initWithBase64EncodedString_options_(ms, 0);
+              else if (responds(da, "initWithBase64Encoding:")) data = da.initWithBase64Encoding_(ms);
+            } catch (e5) {}
+          }
+        }
+      }
+      if (!data && responds(D, "dataWithBase64EncodedString:")) {
+        try { data = D.dataWithBase64EncodedString_(LOGO_B64); } catch (e4) {}
+      }
+      if (!data) { logOnce("logoNoData", "ChatHeads: logo: base64 decode failed"); return null; }
       var U = cls("UIImage");
-      if (!U || !responds(U, "imageWithData:")) return null;
+      if (!U || !responds(U, "imageWithData:")) { logOnce("logoNoImageSel", "ChatHeads: logo: no imageWithData:"); return null; }
       var img = U.imageWithData_(data);
       if (img) { logoCache = img; return img; }
-    } catch (e) {}
+      logOnce("logoNoImage", "ChatHeads: logo: imageWithData returned nil");
+    } catch (e) { logOnce("logoErr", "ChatHeads: logo error: " + errText(e)); }
     return null;
   }
 
@@ -1918,8 +1945,14 @@
     var W = f.w, H = f.h + TITLE_H;
     if (!panelIsRotated(f)) return [f.ix, f.iy, W, H];
     var co = f.contentOrientation || st.orientation;
-    var p1 = contentToWindowPoint(f.ix, f.iy, co);
-    var p2 = contentToWindowPoint(f.ix + W, f.iy + H, co);
+    var p1, p2;
+    if (f.launcher) {
+      p1 = toWindowPoint(f.ix, f.iy, false, st.sw, st.sh, st.orientation);
+      p2 = toWindowPoint(f.ix + W, f.iy + H, false, st.sw, st.sh, st.orientation);
+    } else {
+      p1 = contentToWindowPoint(f.ix, f.iy, co);
+      p2 = contentToWindowPoint(f.ix + W, f.iy + H, co);
+    }
     return [Math.min(p1[0], p2[0]), Math.min(p1[1], p2[1]),
             Math.abs(p2[0] - p1[0]), Math.abs(p2[1] - p1[1])];
   }
@@ -1929,7 +1962,8 @@
     var winW = W, winH = H, rot = [1, 0, 0, 1, 0, 0];
     if (panelIsRotated(f)) {
       winW = H; winH = W;
-      rot = contentTransformFor(f.contentOrientation || st.orientation);
+      rot = f.launcher ? transformFor(st.orientation)
+                       : contentTransformFor(f.contentOrientation || st.orientation);
     }
     f.winW = winW; f.winH = winH;
     try {
@@ -3351,7 +3385,7 @@
 
   // ---------------- bắt đầu ----------------
   try {
-    log("ChatHeads 1.8.1 on " + device.model + " (iOS " + device.system + ") floatPref=" + floatEnabled() +
+    log("ChatHeads 1.8.2 on " + device.model + " (iOS " + device.system + ") floatPref=" + floatEnabled() +
         " sceneManager=" + (sceneManager() ? "yes" : "none") +
         " hostContainer=" + (cls("_UISceneLayerHostContainerView") ? "yes" : "none") +
         " assertClass=" + (cls("RBSAssertion") ? "yes" : "none") +

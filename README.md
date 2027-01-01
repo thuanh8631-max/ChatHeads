@@ -82,8 +82,11 @@ cần cài jinsb (iOS 27.0 – 27.2.1, arm64e) rồi thêm source này vào app.
 Tweak thứ hai trong cùng repo, chạy **trong app Free Fire VN** (`com.garena.ffvn`), không phải
 SpringBoard.
 
-- **Nút Δ nổi** trên game: kéo để dời, thả thì bám mép trái/phải, chạm để mở/đóng bảng menu.
-- **Bảng menu** tối kiểu mod menu: tên `Δ DELTA FFVN`, nút ✕, các hàng switch; kéo đầu bảng để dời.
+- **Nút Δ nổi** trên game: kéo để dời, thả thì bám mép trái/phải, chạm để mở/đóng menu.
+- **Menu kiểu mod menu** (theo bố cục tham chiếu): thanh trên có logo Δ + tên + nút ✕, thanh tab
+  (`ESP` · `Giao diện` · `Thông tin`), nội dung chia **2 cột thẻ** (card bo tròn, tiêu đề nhỏ),
+  hàng switch có tên + dòng mô tả, hàng thanh trượt kéo được có giá trị bên phải, chân menu là dòng
+  trạng thái ESP. Kéo thanh trên để dời menu.
 - Các mục: **Bám mép khi thả**, **Rung khi chạm**, **Khóa nút Δ**, **ESP người chơi**, và
   **Chẩn đoán il2cpp**. Mỗi mục là một phần tử trong `FEATURES` ở đầu `tweak.js`; thêm `apply(on)`
   là nối xong.

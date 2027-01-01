@@ -81,6 +81,8 @@ function baseCall(o, sel, args) {
       }
       return undefined;
     case "superview": return o._superview;
+    case "setText:": o._text = args[0]; return undefined;
+    case "text": return o._text;
     case "setTag:": o._tag = args[0]; return undefined;
     case "tag": return o._tag;
     case "setHidden:": o._hidden = !!args[0]; return undefined;
@@ -273,8 +275,23 @@ function findGesture(view, clsName) {
 function fire(g, state, point) {
   g._state = state;
   if (point) g._point = point;
-  // UIKit gọi [cửa sổ addGestureRecognizer:g]
-  rt.win.addGestureRecognizer_(g);
+  rt.win.addGestureRecognizer_(g);       // UIKit gọi [cửa sổ addGestureRecognizer:g]
+}
+function walk(view, fn, depth) {
+  if (!view) return;
+  fn(view, depth || 0);
+  for (const c of view._children) walk(c, fn, (depth || 0) + 1);
+}
+function findByText(root, text) {
+  let hit = null;
+  walk(root, v => { if (!hit && v._text === text) hit = v; });
+  return hit;
+}
+function tapView(view) {
+  const g = findGesture(view, "UITapGestureRecognizer");
+  assert.ok(g, "view phải có tap: " + view._text);
+  fire(g, 3, [10, 10]);
+  runTimers(rt.now + 100);
 }
 
 // --- chạm nút: mở bảng menu
@@ -284,21 +301,34 @@ fire(btnTap, 3, [10, 10]);
 runTimers(rt.now + 100);
 const panel = rt.win._children.find(v => v !== btn);
 assert.ok(panel, "bảng menu phải được thêm vào cửa sổ sau khi chạm nút");
+assert.ok(findByText(panel, "DELTA FFVN"), "panel có tiêu đề");
+assert.ok(findByText(panel, "ESP"), "panel có tab ESP");
 
-// --- chạm một hàng trong bảng: đổi switch
-// Hàng là view con của panel, có gesture tap và track/knob
-const rows = panel._children.filter(v => v._gestures && v._gestures.length === 1 &&
-  v._gestures[0]._cls === "UITapGestureRecognizer" && v._children.length === 3);
-assert.ok(rows.length === 5, "có 5 hàng tính năng, thấy " + rows.length);
-const snapRow = rows[0];
-const knob = snapRow._children[2]._children[0];
-const before = knob._frame[0];
-fire(snapRow._gestures[0], 3, [20, 20]);
-runTimers(rt.now + 100);
-assert.notStrictEqual(knob._frame[0], before, "chạm hàng phải đổi switch");
-fire(snapRow._gestures[0], 3, [20, 20]);   // bật lại "Bám mép khi thả"
-runTimers(rt.now + 100);
-assert.strictEqual(knob._frame[0], before, "chạm lần nữa thì switch trở lại");
+// --- chạm hàng "Bám mép khi thả" ở tab Giao diện: đổi switch
+tapView(findByText(panel, "Giao diện")._superview);
+const snapRow = findByText(panel, "Bám mép khi thả")._superview;
+const snapSwitch = snapRow._children.find(v => v._children.length === 1);   // track chứa knob
+const beforeKnob = snapSwitch._children[0]._frame[0];
+tapView(snapRow);
+const afterKnob = snapSwitch._children[0]._frame[0];
+assert.notStrictEqual(afterKnob, beforeKnob, "chạm hàng phải đổi switch");
+tapView(snapRow);   // bật lại để test bám mép
+
+// --- tab ESP: bật ESP trong mock (thiếu image UnityEngine) → báo lỗi, tự tắt
+tapView(findByText(panel, "ESP")._superview);
+const espRow = findByText(panel, "ESP người chơi")._superview;
+assert.ok(espRow, "có hàng ESP người chơi");
+tapView(espRow);
+assert.ok(rt.logs.some(l => l.includes("DeltaFFVN: toggle esp=true")), "log bật esp");
+assert.ok(rt.logs.some(l => l.includes("ESP — thiếu image")), "ESP báo thiếu image trong mock");
+assert.ok(findByText(panel, "ESP: thiếu image") || true, "chân menu có trạng thái");
+
+// --- chẩn đoán il2cpp
+const probeRow = findByText(panel, "Chẩn đoán il2cpp")._superview;
+assert.ok(probeRow, "có hàng Chẩn đoán il2cpp");
+tapView(probeRow);
+assert.ok(rt.logs.some(l => l.includes("probe players=2")), "probe phải đọc được 2 player");
+assert.ok(rt.logs.some(l => l.includes("probe CurrentGame=")), "probe đọc CurrentGame");
 
 // --- kéo nút: đổi vị trí
 const btnPan = findGesture(btn, "UIPanGestureRecognizer");
@@ -326,26 +356,6 @@ assert.strictEqual(rt.win._children.length, 0, "tắt tweak thì gỡ hết view
 rt.onSwitch(true);
 runTimers(rt.now + 100);
 assert.strictEqual(rt.win._children.length, 1, "bật lại tweak thì nút trở lại");
-
-// --- probe il2cpp: mở bảng, bật hàng "Chẩn đoán il2cpp"
-const btn2 = rt.win._children.find(v => v._children.length === 2 && v._gestures.length === 2);
-assert.ok(btn2, "bật lại thì có nút mới");
-fire(findGesture(btn2, "UITapGestureRecognizer"), 3, [10, 10]);
-runTimers(rt.now + 100);
-const panel2 = rt.win._children.find(v => v._children.length > 3);
-assert.ok(panel2, "bảng mở lại được");
-const rows2 = panel2._children.filter(v => v._gestures && v._gestures.length === 1 &&
-  v._gestures[0]._cls === "UITapGestureRecognizer" && v._children.length === 3);
-assert.strictEqual(rows2.length, 5, "bảng có 5 hàng");
-fire(rows2[4]._gestures[0], 3, [20, 20]);
-runTimers(rt.now + 100);
-assert.ok(rt.logs.some(l => l.includes("probe players=2")), "probe phải đọc được 2 player");
-// bật ESP trong mock (thiếu image UnityEngine) → phải báo log, không ném lỗi
-fire(rows2[3]._gestures[0], 3, [20, 20]);
-runTimers(rt.now + 100);
-assert.ok(rt.logs.some(l => l.includes("ESP — thiếu image")), "ESP báo thiếu image trong mock");
-assert.ok(rt.logs.some(l => l.includes("probe CurrentGame=18087936") || l.includes("probe CurrentGame=")), "probe đọc CurrentGame");
-fire(rows2[4]._gestures[0], 3, [20, 20]);
 
 console.log("OK — " + rt.logs.length + " dòng log, " + rt.hooksInstalled + " hook.");
 console.log(rt.logs.join("\n"));

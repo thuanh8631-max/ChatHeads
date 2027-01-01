@@ -17,7 +17,7 @@
 (function () {
   "use strict";
 
-  var VERSION = "1.6";
+  var VERSION = "1.7";
   var TAG = 0x444C5441;                 // "DLTA"
   var ACCENT = [1.0, 0.32, 0.16];       // cam đỏ
   var ROW_H = 44;
@@ -177,41 +177,338 @@
     return l;
   }
 
+  // ---------------- giao diện menu ----------------
+  // Menu kiểu mod menu: thanh trên (logo + tên + đóng), thanh tab, các thẻ (card) chứa hàng
+  // công tắc / thanh trượt / dòng chữ, chân menu là dòng trạng thái.
+  var ROW = 38, SLIDER_ROW = 50, CARD_TITLE = 22, CARD_GAP = 8, COL_GAP = 10;
+  var MENU = { tab: 0, tabs: ["ESP", "Giao diện", "Thông tin"], content: null, tabViews: [], foot: null, w: 0, h: 0 };
+  var OPTS = { name: true, hp: true, size: null, opacity: null };
+
+  function optSize() {
+    if (OPTS.size === null) OPTS.size = clamp(Math.round(numberValue(pref("size"), 52)), 40, 84);
+    return OPTS.size;
+  }
+  function optOpacity() {
+    if (OPTS.opacity === null) OPTS.opacity = clamp(numberValue(pref("opacity"), 92), 40, 100);
+    return OPTS.opacity;
+  }
+
   function buildSwitch(on) {
     var track = cls("UIView").alloc().initWithFrame_([0, 0, 44, 26]);
     if (!track) return null;
-    track.setBackgroundColor_(on ? rgb(ACCENT[0], ACCENT[1], ACCENT[2], 1) : rgb(0.22, 0.24, 0.29, 1));
+    track.setBackgroundColor_(rgb(0.22, 0.24, 0.29, 1));
     track.layer().setCornerRadius_(13);
-    var knob = cls("UIView").alloc().initWithFrame_([on ? 20 : 2, 2, 22, 22]);
+    var knob = cls("UIView").alloc().initWithFrame_([2, 2, 22, 22]);
     if (!knob) return null;
     knob.setBackgroundColor_(rgb(1, 1, 1, 1));
     knob.layer().setCornerRadius_(11);
     track.addSubview_(knob);
-    return { track: track, knob: knob };
+    var sw = { track: track, knob: knob };
+    sw.paint = function (v) {
+      try {
+        track.setBackgroundColor_(v ? rgb(ACCENT[0], ACCENT[1], ACCENT[2], 1) : rgb(0.22, 0.24, 0.29, 1));
+        knob.setFrame_([v ? 20 : 2, 2, 22, 22]);
+      } catch (e) {}
+    };
+    sw.paint(!!on);
+    return sw;
   }
 
-  function buildRow(feat, y, w) {
-    var row = cls("UIView").alloc().initWithFrame_([0, y, w, ROW_H]);
-    if (!row) return null;
-    row.setBackgroundColor_(rgb(1, 1, 1, 0.05));
+  function drawSwitchRow(parent, y, w, item) {
+    var row = cls("UIView").alloc().initWithFrame_([0, y, w, ROW]);
+    if (!row) return ROW;
     row.setUserInteractionEnabled_(true);
-    row.layer().setCornerRadius_(10);
-
-    var title = makeLabel(feat.title, 14, rgb(0.95, 0.96, 0.98, 1), true, 0);
-    if (title) { title.setFrame_([12, 5, w - 72, 20]); row.addSubview_(title); }
-    var desc = makeLabel(feat.desc || "", 11, rgb(0.58, 0.62, 0.70, 1), false, 0);
-    if (desc) { desc.setFrame_([12, 22, w - 72, 16]); row.addSubview_(desc); }
-
-    var sw = buildSwitch(featureOn(feat.key));
-    if (sw) { sw.track.setFrame_([w - 56, 9, 44, 26]); row.addSubview_(sw.track); }
-
-    addGesture(row, "tap", tapHandler(function () { toggleFeature(feat.key); }));
-    return { view: row, key: feat.key, track: sw ? sw.track : null, knob: sw ? sw.knob : null };
+    var title = makeLabel(item.title, 14, rgb(0.95, 0.96, 0.98, 1), false, 0);
+    if (title) { title.setFrame_([12, 3, w - 70, 18]); row.addSubview_(title); }
+    var desc = makeLabel(item.desc || "", 11, rgb(0.55, 0.58, 0.65, 1), false, 0);
+    if (desc) { desc.setFrame_([12, 21, w - 70, 14]); row.addSubview_(desc); }
+    var sw = buildSwitch(!!item.get());
+    if (sw) { sw.track.setFrame_([w - 56, 7, 44, 26]); row.addSubview_(sw.track); }
+    if (item.key && sw) MENU.switches[item.key] = sw;
+    addGesture(row, "tap", tapHandler(function () {
+      var v = !item.get();
+      item.set(v);
+      if (sw) sw.paint(v);
+    }));
+    parent.addSubview_(row);
+    return ROW;
   }
 
+  function drawSliderRow(parent, y, w, item) {
+    var row = cls("UIView").alloc().initWithFrame_([0, y, w, SLIDER_ROW]);
+    if (!row) return SLIDER_ROW;
+    row.setUserInteractionEnabled_(true);
+    var title = makeLabel(item.title, 14, rgb(0.95, 0.96, 0.98, 1), false, 0);
+    if (title) { title.setFrame_([12, 3, w - 100, 18]); row.addSubview_(title); }
+    var val = makeLabel("", 12, rgb(ACCENT[0], ACCENT[1], ACCENT[2], 1), true, 2);
+    if (val) { val.setFrame_([w - 100, 3, 88, 18]); row.addSubview_(val); }
+    var tw = w - 24;
+    var track = cls("UIView").alloc().initWithFrame_([12, 32, tw, 4]);
+    if (!track) return SLIDER_ROW;
+    track.setBackgroundColor_(rgb(1, 1, 1, 0.14));
+    track.setUserInteractionEnabled_(true);
+    track.layer().setCornerRadius_(2);
+    var fill = cls("UIView").alloc().initWithFrame_([0, 0, 2, 4]);
+    if (fill) { fill.setBackgroundColor_(rgb(ACCENT[0], ACCENT[1], ACCENT[2], 1)); fill.layer().setCornerRadius_(2); track.addSubview_(fill); }
+    var knob = cls("UIView").alloc().initWithFrame_([0, -5, 14, 14]);
+    if (knob) { knob.setBackgroundColor_(rgb(1, 1, 1, 1)); knob.layer().setCornerRadius_(7); track.addSubview_(knob); }
+    var paint = function () {
+      var v = Number(item.get());
+      var f = clamp((v - item.min) / Math.max(1, item.max - item.min), 0, 1);
+      if (fill) fill.setFrame_([0, 0, Math.max(2, tw * f), 4]);
+      if (knob) knob.setFrame_([clamp(tw * f - 7, -2, tw - 12), -5, 14, 14]);
+      if (val) val.setText_(item.text(v));
+    };
+    paint();
+    addGesture(track, "pan", function (win, g) {
+      var s = 0;
+      try { s = Number(g.state()); } catch (e) {}
+      if (s !== 1 && s !== 2) return;
+      var pt = null;
+      try { pt = g.locationInView_(track); } catch (e2) { pt = null; }
+      if (!pt) return;
+      var f = clamp(Number(pt[0]) / Math.max(1, tw), 0, 1);
+      var step = item.step || 1;
+      var v = clamp(Math.round((item.min + (item.max - item.min) * f) / step) * step, item.min, item.max);
+      item.set(v);
+      paint();
+    });
+    row.addSubview_(track);
+    parent.addSubview_(row);
+    return SLIDER_ROW;
+  }
+
+  function drawTextRow(parent, y, w, item) {
+    var row = cls("UIView").alloc().initWithFrame_([0, y, w, ROW]);
+    if (!row) return ROW;
+    row.setUserInteractionEnabled_(true);
+    var title = makeLabel(item.title, 14, rgb(0.95, 0.96, 0.98, 1), false, 0);
+    if (title) { title.setFrame_([12, 3, w - 24, 18]); row.addSubview_(title); }
+    var desc = makeLabel(item.desc || "", 11, rgb(0.55, 0.58, 0.65, 1), false, 0);
+    if (desc) { desc.setFrame_([12, 21, w - 24, 14]); row.addSubview_(desc); }
+    if (item.action) addGesture(row, "tap", tapHandler(function () { item.action(); }));
+    parent.addSubview_(row);
+    return ROW;
+  }
+
+  function drawCard(parent, x, y, cw, title, items) {
+    var h = CARD_TITLE + 6;
+    for (var i = 0; i < items.length; i++) h += (items[i].kind === "slider" ? SLIDER_ROW : ROW);
+    var card = cls("UIView").alloc().initWithFrame_([x, y, cw, h]);
+    if (!card) return y + h + CARD_GAP;
+    card.setBackgroundColor_(rgb(1, 1, 1, 0.045));
+    card.setUserInteractionEnabled_(true);
+    card.layer().setCornerRadius_(12);
+    var t = makeLabel(title, 11, rgb(0.55, 0.58, 0.65, 1), true, 0);
+    if (t) { t.setFrame_([12, 7, cw - 24, 14]); card.addSubview_(t); }
+    var ry = CARD_TITLE;
+    for (var j = 0; j < items.length; j++) {
+      var it = items[j];
+      if (it.kind === "slider") ry += drawSliderRow(card, ry, cw, it);
+      else if (it.kind === "info") ry += drawTextRow(card, ry, cw, it);
+      else ry += drawSwitchRow(card, ry, cw, it);
+    }
+    parent.addSubview_(card);
+    return y + h + CARD_GAP;
+  }
+
+  // Nội dung từng tab: mảng cột, mỗi cột là mảng thẻ (card). Bố cục 2 cột như mod menu.
+  function menuItems(tab) {
+    if (tab === 0) {
+      return [
+        [ { title: "ESP", items: [
+            { kind: "switch", title: "ESP người chơi", key: "esp", desc: "Khung + tên + HP",
+              get: function () { return featureOn("esp"); }, set: function (v) { setFeature("esp", v); } },
+            { kind: "switch", title: "Hiện tên", desc: "Tên trên khung",
+              get: function () { return !!OPTS.name; }, set: function (v) { OPTS.name = v; } },
+            { kind: "switch", title: "Hiện HP", desc: "HP cạnh tên",
+              get: function () { return !!OPTS.hp; }, set: function (v) { OPTS.hp = v; } }
+          ] } ],
+        [ { title: "Chẩn đoán", items: [
+            { kind: "switch", title: "Chẩn đoán il2cpp", key: "probe", desc: "Ghi log API + player",
+              get: function () { return featureOn("probe"); }, set: function (v) { setFeature("probe", v); } }
+          ] } ]
+      ];
+    }
+    if (tab === 1) {
+      return [
+        [ { title: "Nút Δ", items: [
+            { kind: "switch", title: "Bám mép khi thả", key: "snap", desc: "Bám mép trái/phải",
+              get: function () { return featureOn("snap"); }, set: function (v) { setFeature("snap", v); } },
+            { kind: "switch", title: "Rung khi chạm", key: "haptic", desc: "Rung nhẹ khi bấm",
+              get: function () { return featureOn("haptic"); }, set: function (v) { setFeature("haptic", v); } },
+            { kind: "switch", title: "Khóa nút Δ", key: "lock", desc: "Không kéo được nút",
+              get: function () { return featureOn("lock"); }, set: function (v) { setFeature("lock", v); } }
+          ] } ],
+        [ { title: "Kích thước", items: [
+            { kind: "slider", title: "Kích thước nút", min: 40, max: 84, step: 4,
+              text: function (v) { return v + " pt"; },
+              get: function () { return optSize(); }, set: function (v) { OPTS.size = v; refreshButton(); } },
+            { kind: "slider", title: "Độ đậm nút", min: 40, max: 100, step: 5,
+              text: function (v) { return v + "%"; },
+              get: function () { return optOpacity(); }, set: function (v) { OPTS.opacity = v; refreshButton(); } }
+          ] } ]
+      ];
+    }
+    return [
+      [ { title: "Delta FFVN", items: [
+          { kind: "info", title: "Phiên bản " + VERSION, desc: "Menu nổi cho Free Fire VN" },
+          { kind: "info", title: "jinsb tools: " + (toolsOf() ? "có" : "không"), desc: "__jinsb.tools / __memory" },
+          { kind: "info", title: "Thiết bị " + (device.model || "?"), desc: "iOS " + (device.system || "?") + " · " + st.sw + "x" + st.sh },
+          { kind: "info", title: ESP.status || "ESP: tắt", desc: "Trạng thái ESP" }
+        ] } ]
+    ];
+  }
+
+  function updateTabPaint() {
+    for (var i = 0; i < MENU.tabViews.length; i++) {
+      var t = MENU.tabViews[i];
+      var on = i === MENU.tab;
+      try {
+        t.bg.setBackgroundColor_(on ? rgb(1, 1, 1, 0.10) : rgb(1, 1, 1, 0));
+        t.label.setTextColor_(on ? rgb(1, 1, 1, 1) : rgb(0.55, 0.58, 0.65, 1));
+      } catch (e) {}
+    }
+  }
+
+  function cardHeight(items) {
+    var h = CARD_TITLE + 6;
+    for (var i = 0; i < items.length; i++) h += (items[i].kind === "slider" ? SLIDER_ROW : ROW);
+    return h;
+  }
+
+  function buildContent() {
+    var p = st.panel;
+    if (!p) return;
+    var cw = p.w - 20;
+    var ch = p.h - 86 - 34;
+    var c = cls("UIView").alloc().initWithFrame_([10, 86, cw, ch]);
+    if (!c) return;
+    c.setBackgroundColor_(clearColor());
+    c.setUserInteractionEnabled_(true);
+    MENU.switches = {};
+    var cols = menuItems(MENU.tab);
+    var wide = cols.length > 1 && cw >= 420;
+    if (!wide) {                                  // một cột: gom hết thẻ lại
+      var all = [];
+      for (var i = 0; i < cols.length; i++) for (var j = 0; j < cols[i].length; j++) all.push(cols[i][j]);
+      cols = [all];
+    }
+    var colW = wide ? Math.floor((cw - COL_GAP * (cols.length - 1)) / cols.length) : cw;
+    for (var ci = 0; ci < cols.length; ci++) {
+      var x = ci * (colW + COL_GAP);
+      var y = 0;
+      for (var k = 0; k < cols[ci].length; k++) {
+        var card = cols[ci][k];
+        y = drawCard(c, x, y, colW, card.title, card.items) - CARD_GAP;
+      }
+    }
+    p.view.addSubview_(c);
+    MENU.content = c;
+    updateTabPaint();
+  }
+
+  function refreshContent() {
+    if (!st.panel) return;
+    if (MENU.content) { try { MENU.content.removeFromSuperview(); } catch (e) {} MENU.content = null; }
+    buildContent();
+  }
+
+  function buildPanel() {
+    var w = clamp(Math.round(st.sw * 0.62), 480, 640);
+    w = Math.min(w, st.sw - 24);
+    var h = clamp(Math.round(st.sh * 0.78), 240, 380);
+    h = Math.min(h, st.sh - 24);
+    MENU.w = w; MENU.h = h;
+    MENU.content = null;
+    var v = cls("UIView").alloc().initWithFrame_([0, 0, w, h]);
+    if (!v) return null;
+    v.setTag_(TAG + 2);
+    v.setBackgroundColor_(rgb(0.045, 0.05, 0.065, 0.94));
+    v.setUserInteractionEnabled_(true);
+    var lay = v.layer();
+    lay.setCornerRadius_(16);
+    lay.setBorderWidth_(1);
+    lay.setBorderColor_(rgb(1, 1, 1, 0.08).CGColor());
+    lay.setShadowColor_(rgb(0, 0, 0, 1).CGColor());
+    lay.setShadowOpacity_(0.55);
+    lay.setShadowRadius_(20);
+    lay.setShadowOffset_([0, 8]);
+    lay.setMasksToBounds_(false);
+
+    // Thanh trên: logo, tên, nút đóng. Kéo thanh này để dời menu.
+    var header = cls("UIView").alloc().initWithFrame_([0, 0, w, 46]);
+    if (!header) return null;
+    header.setBackgroundColor_(clearColor());
+    header.setUserInteractionEnabled_(true);
+    v.addSubview_(header);
+
+    var logo = cls("UIView").alloc().initWithFrame_([14, 10, 26, 26]);
+    if (logo) {
+      logo.setBackgroundColor_(rgb(ACCENT[0], ACCENT[1], ACCENT[2], 1));
+      logo.layer().setCornerRadius_(8);
+      var dl = makeLabel("Δ", 16, rgb(1, 1, 1, 1), true, 1);
+      if (dl) { dl.setFrame_([0, 0, 26, 26]); logo.addSubview_(dl); }
+      header.addSubview_(logo);
+    }
+    var title = makeLabel("DELTA FFVN", 15, rgb(1, 1, 1, 1), true, 0);
+    if (title) { title.setFrame_([48, 8, 200, 18]); header.addSubview_(title); }
+    var ver = makeLabel("v" + VERSION, 10, rgb(0.55, 0.58, 0.65, 1), false, 0);
+    if (ver) { ver.setFrame_([48, 26, 140, 12]); header.addSubview_(ver); }
+
+    var close = cls("UIView").alloc().initWithFrame_([w - 42, 8, 30, 30]);
+    if (close) {
+      close.setBackgroundColor_(rgb(1, 1, 1, 0.08));
+      close.setUserInteractionEnabled_(true);
+      close.layer().setCornerRadius_(15);
+      var xl = makeLabel("✕", 14, rgb(0.9, 0.9, 0.95, 1), true, 1);
+      if (xl) { xl.setFrame_([0, 0, 30, 30]); close.addSubview_(xl); }
+      header.addSubview_(close);
+      addGesture(close, "tap", tapHandler(function () { closePanel(); }));
+    }
+    addGesture(header, "pan", panHandler("panel"));
+
+    // Thanh tab
+    var tabBar = cls("UIView").alloc().initWithFrame_([0, 46, w, 34]);
+    if (tabBar) {
+      tabBar.setBackgroundColor_(clearColor());
+      tabBar.setUserInteractionEnabled_(true);
+      v.addSubview_(tabBar);
+      MENU.tabViews = [];
+      var tw = 92;
+      for (var i = 0; i < MENU.tabs.length; i++) {
+        (function (idx) {
+          var pill = cls("UIView").alloc().initWithFrame_([12 + idx * (tw + 6), 4, tw, 26]);
+          if (!pill) return;
+          pill.setBackgroundColor_(rgb(1, 1, 1, 0));
+          pill.setUserInteractionEnabled_(true);
+          pill.layer().setCornerRadius_(9);
+          var lab = makeLabel(MENU.tabs[idx], 13, rgb(0.55, 0.58, 0.65, 1), false, 1);
+          if (lab) { lab.setFrame_([0, 0, tw, 26]); pill.addSubview_(lab); }
+          tabBar.addSubview_(pill);
+          MENU.tabViews.push({ bg: pill, label: lab });
+          addGesture(pill, "tap", tapHandler(function () {
+            if (MENU.tab === idx) return;
+            MENU.tab = idx;
+            refreshContent();
+          }));
+        })(i);
+      }
+    }
+
+    // Chân menu: trạng thái
+    var foot = makeLabel("", 11, rgb(0.55, 0.58, 0.65, 1), false, 0);
+    if (foot) { foot.setFrame_([14, h - 26, w - 28, 16]); v.addSubview_(foot); }
+
+    MENU.foot = foot;
+    return { view: v, w: w, h: h, x: 0, y: 0, foot: foot };
+  }
+
+
+  // Nút Δ nổi trên game.
   function buildButton() {
-    var size = clamp(Math.round(numberValue(pref("size"), 52)), 40, 84);
-    var alpha = clamp(numberValue(pref("opacity"), 92), 40, 100) / 100;
+    var size = optSize();
+    var alpha = optOpacity() / 100;
     var v = cls("UIView").alloc().initWithFrame_([0, 0, size, size]);
     if (!v) return null;
     v.setTag_(TAG + 1);
@@ -238,67 +535,17 @@
     return b;
   }
 
-  function buildPanel() {
-    var n = FEATURES.length;
-    var w = clamp(Math.round(st.sw * 0.55), 260, 340);
-    w = Math.min(w, Math.max(240, st.sw - 32));
-    var rowsH = n * ROW_H + Math.max(0, n - 1) * ROW_GAP;
-    var h = PAD * 2 + HEADER_H + 8 + rowsH + 8 + FOOT_H;
-
-    var v = cls("UIView").alloc().initWithFrame_([0, 0, w, h]);
-    if (!v) return null;
-    v.setTag_(TAG + 2);
-    v.setBackgroundColor_(rgb(0.07, 0.08, 0.11, 0.97));
-    v.setUserInteractionEnabled_(true);
-    var lay = v.layer();
-    lay.setCornerRadius_(18);
-    lay.setBorderWidth_(1.5);
-    lay.setBorderColor_(rgb(ACCENT[0], ACCENT[1], ACCENT[2], 0.45).CGColor());
-    lay.setShadowColor_(rgb(0, 0, 0, 1).CGColor());
-    lay.setShadowOpacity_(0.55);
-    lay.setShadowRadius_(18);
-    lay.setShadowOffset_([0, 6]);
-    lay.setMasksToBounds_(false);
-
-    // Đầu bảng: tên + dòng phụ + nút đóng. Kéo đầu bảng để dời cả bảng.
-    var header = cls("UIView").alloc().initWithFrame_([PAD, PAD, w - PAD * 2, HEADER_H]);
-    if (!header) return null;
-    header.setBackgroundColor_(clearColor());
-    header.setUserInteractionEnabled_(true);
-    v.addSubview_(header);
-
-    var title = makeLabel("Δ DELTA FFVN", 17, rgb(1, 1, 1, 1), true, 0);
-    if (title) { title.setFrame_([2, 2, w - PAD * 2 - 46, 22]); header.addSubview_(title); }
-    var sub = makeLabel("Menu nổi cho Free Fire VN", 11, rgb(0.60, 0.64, 0.72, 1), false, 0);
-    if (sub) { sub.setFrame_([2, 24, w - PAD * 2 - 46, 16]); header.addSubview_(sub); }
-
-    var close = cls("UIView").alloc().initWithFrame_([w - PAD * 2 - 34, 4, 32, 32]);
-    if (close) {
-      close.setBackgroundColor_(rgb(1, 1, 1, 0.08));
-      close.setUserInteractionEnabled_(true);
-      close.layer().setCornerRadius_(16);
-      var xl = makeLabel("✕", 16, rgb(0.85, 0.87, 0.92, 1), true, 1);
-      if (xl) { xl.setFrame_([0, 0, 32, 32]); close.addSubview_(xl); }
-      header.addSubview_(close);
-      addGesture(close, "tap", tapHandler(function () { closePanel(); }));
-    }
-    addGesture(header, "pan", panHandler("panel"));
-
-    var rows = [];
-    var y = PAD + HEADER_H + 8;
-    for (var i = 0; i < n; i++) {
-      var r = buildRow(FEATURES[i], y, w - PAD * 2);
-      if (r) { v.addSubview_(r.view); rows.push(r); }
-      y += ROW_H + ROW_GAP;
-    }
-
-    var foot = makeLabel("Tính năng game (ESP, aim…) sẽ được thêm sau.", 11, rgb(0.50, 0.53, 0.60, 1), false, 1);
-    if (foot) {
-      foot.setFrame_([PAD, PAD + HEADER_H + 8 + rowsH + 8, w - PAD * 2, FOOT_H]);
-      v.addSubview_(foot);
-    }
-
-    return { view: v, w: w, h: h, x: 0, y: 0, rows: rows, foot: foot };
+  function refreshButton() {
+    if (!st.on) return;
+    var old = st.btn;
+    var ox = old ? old.x : 0, oy = old ? old.y : 0, wasPlaced = !!(old && old.placed);
+    if (old && old.view) { try { old.view.removeFromSuperview(); } catch (e) {} }
+    st.btn = null;
+    st.btn = buildButton();
+    if (!st.btn) return;
+    st.btn.x = ox; st.btn.y = oy; st.btn.placed = wasPlaced;
+    placeButton();
+    if (st.win && !attached(st.btn.view)) st.win.addSubview_(st.btn.view);
   }
 
   // ---------------- tính năng ----------------
@@ -314,21 +561,28 @@
     return !!st.feat[key];
   }
   function updateSwitches() {
-    if (!st.panel) return;
-    for (var i = 0; i < st.panel.rows.length; i++) {
-      var r = st.panel.rows[i];
-      if (!r.track || !r.knob) continue;
-      var on = featureOn(r.key);
-      try {
-        r.track.setBackgroundColor_(on ? rgb(ACCENT[0], ACCENT[1], ACCENT[2], 1) : rgb(0.22, 0.24, 0.29, 1));
-        r.knob.setFrame_([on ? 20 : 2, 2, 22, 22]);
-      } catch (e) {}
+    if (!MENU.switches) return;
+    for (var k in MENU.switches) {
+      var sw = MENU.switches[k];
+      if (sw && sw.paint) sw.paint(featureOn(k));
     }
+  }
+  // Đặt một tính năng (dùng cho các hàng switch trong menu).
+  function setFeature(key, on) {
+    var d = featureDef(key);
+    if (!d) return;
+    on = !!on;
+    if (featureOn(key) === on) return;
+    st.feat[key] = on;
+    log("DeltaFFVN: toggle " + key + "=" + on);
+    try { if (typeof d.apply === "function") d.apply(on); } catch (e) { log("DeltaFFVN: " + key + ": " + errText(e)); }
+    if (on) haptic();
+    updateSwitches();
   }
   // Dòng trạng thái ở chân bảng menu: thấy ngay ESP đang dừng ở đâu, không cần xem log.
   function setStatus(text) {
     ESP.status = text;
-    if (st.panel && st.panel.foot) { try { st.panel.foot.setText_(text); } catch (e) {} }
+    if (MENU.foot) { try { MENU.foot.setText_(text); } catch (e) {} }
   }
 
   function toggleFeature(key) {
@@ -749,6 +1003,10 @@
     if (!st.panel) return;
     st.open = true;
     win.addSubview_(st.panel.view);
+    buildContent();
+    if (MENU.foot) {
+      try { MENU.foot.setText_(ESP.status || (featureOn("esp") ? "ESP: đang chạy" : "ESP: tắt")); } catch (eF) {}
+    }
     positionPanel();
     if (st.btn && attached(st.btn.view)) {
       try { win.bringSubviewToFront_(st.btn.view); } catch (e) {}
@@ -929,16 +1187,20 @@
   onPrefs(function () {
     if (!st.on) return;
     try {
-      var old = st.btn;
-      var ox = old ? old.x : 0, oy = old ? old.y : 0;
-      var wasPlaced = !!(old && old.placed);
-      if (old && old.view) { try { old.view.removeFromSuperview(); } catch (e) {} }
-      st.btn = null;
-      st.btn = buildButton();
-      if (st.btn) {
-        st.btn.x = ox; st.btn.y = oy; st.btn.placed = wasPlaced;
-        placeButton();
-        if (st.win && !attached(st.btn.view)) st.win.addSubview_(st.btn.view);
+      OPTS.size = null; OPTS.opacity = null;
+      refreshButton();
+      if (st.panel) {
+        var w = MENU.w, h = MENU.h;
+        if (MENU.content) { try { MENU.content.removeFromSuperview(); } catch (eC) {} MENU.content = null; }
+        if (st.panel.view) { try { st.panel.view.removeFromSuperview(); } catch (eP) {} }
+        st.panel = null;
+        st.panel = buildPanel();
+        if (st.panel) { st.panel.x = 0; st.panel.y = 0; }
+        if (st.open && st.panel && st.win) {
+          st.win.addSubview_(st.panel.view);
+          buildContent();
+          positionPanel();
+        }
       }
     } catch (e2) { logOnce("prefs", "DeltaFFVN: prefs: " + errText(e2)); }
   });

@@ -1345,7 +1345,8 @@ if (require.main === module) {
     const head = headOf(fw);
     const pan = head._gestures.find(g => g._cls === "UIPanGestureRecognizer");
     const h = rt.hooks.find(h => h.cls === "UIWindow" && h.sel === "addGestureRecognizer:");
-    const fire = (state, dx) => { pan._state = state; pan._trans = [dx, 0]; h.fn(wrap(fw), () => {}, wrap(pan)); };
+    const loc0 = [20, 20];
+    const fire = (state, dx) => { pan._state = state; pan._loc = [loc0[0] + dx, loc0[1]]; h.fn(wrap(fw), () => {}, wrap(pan)); };
     fire(1, 0);
     fire(2, -400);
     fire(3, -400);
@@ -1547,6 +1548,32 @@ if (require.main === module) {
     fire(3, 40, 0);
     const after = fw._frame[2] / (fw._frame[3] - 40);
     assert.ok(Math.abs(after - before) < 0.03, "tỉ lệ cửa sổ vẫn khớp nội dung");
+  });
+
+  test("kéo cửa sổ app đang xoay ngang đi chỗ khác thì không bị giật về", () => {
+    load();
+    const sc = newScene("vn.com.vng.zingalo");
+    openApp("vn.com.vng.zingalo");
+    rt.orientation = 3;
+    rt.windowLandscape = false;
+    rt.sceneOrientation = 1;
+    sc._settings._o = 3;
+    advance(700);
+    const fw = rt.windows.find(w => w._tag === 0x43484162);
+    const head = headOf(fw);
+    const pan = head._gestures.find(g => g._cls === "UIPanGestureRecognizer");
+    const h = rt.hooks.find(h => h.cls === "UIWindow" && h.sel === "addGestureRecognizer:");
+    const loc0 = [20, 20];
+    const fire = (state, dx, dy) => { pan._state = state; pan._loc = [loc0[0] + dx, loc0[1] + dy]; h.fn(wrap(fw), () => {}, wrap(pan)); };
+    const beforeCx = fw._frame[0] + fw._frame[2] / 2;
+    fire(1, 0, 0);
+    fire(2, -60, 0);
+    fire(3, -60, 0);
+    const movedCx = fw._frame[0] + fw._frame[2] / 2;
+    assert.ok(movedCx < beforeCx - 40, "cửa sổ đi theo hướng kéo");
+    advance(1500);
+    const laterCx = fw._frame[0] + fw._frame[2] / 2;
+    assert.ok(Math.abs(laterCx - movedCx) < 3, "không bị giật về chỗ cũ");
   });
 
   test("bong bóng có animation khi dựng và khi chạm", () => {

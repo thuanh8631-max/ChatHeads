@@ -2408,15 +2408,18 @@
     var state = 0;
     try { state = Number(g.state()); } catch (e) {}
     try {
-      var tr = call(g, "translationInView:", f.root);
-      if (!tr) return;
+      var loc = call(g, "locationInView:", f.win);
+      var wf = f.win.frame();
+      if (!loc || !wf) return;
+      var ax = wf[0] + loc[0], ay = wf[1] + loc[1];
       if (state === 1) {
-        st.floatDrag = { key: f.key, ix: f.ix, iy: f.iy };
+        st.floatDrag = { key: f.key, ix: f.ix, iy: f.iy, sx: ax, sy: ay };
       } else if (state === 2) {
         var d = st.floatDrag;
         if (!d || d.key !== f.key) return;
-        f.ix = d.ix + tr[0];
-        f.iy = d.iy + tr[1];
+        var sd = screenDeltaToPanel(f, ax - d.sx, ay - d.sy);
+        f.ix = d.ix + sd[0];
+        f.iy = d.iy + sd[1];
         clampFloat(f, true);
         if (f.kbSaved) { f.kbSaved.ix = f.ix; f.kbSaved.iy = f.iy; }
       } else if (state === 3 || state === 4) {
@@ -3339,20 +3342,28 @@
               st.float.lastApplyTick = st.ticks;
               applySceneOrientation(st.float.scene, st.orientation);
             }
-            if (coNow !== st.float.contentOrientation || rfNow[0] !== st.float.ref[0] || rfNow[1] !== st.float.ref[1]) {
+            if (!st.floatDrag && (coNow !== st.float.contentOrientation || rfNow[0] !== st.float.ref[0] || rfNow[1] !== st.float.ref[1])) {
               if (coNow !== st.float.contentOrientation) {
                 logOnce("co:" + st.float.key + ":" + coNow,
                         "ChatHeads: content orientation " + coNow + " for " + st.float.def.name);
               }
+              var oldW = st.float.w, oldH = st.float.h;
+              var cx = st.float.ix + oldW / 2, cy = st.float.iy + oldH / 2;
               st.float.contentOrientation = coNow;
               st.float.ref = rfNow;
               if (!st.float.userSized) {
                 var nsz = floatSizeFor(rfNow, coNow);
                 st.float.w = nsz[0]; st.float.h = nsz[1];
               }
-              layoutFloat(st.float);
+              if (st.float.w !== oldW || st.float.h !== oldH) {
+                st.float.ix = cx - st.float.w / 2;
+                st.float.iy = cy - st.float.h / 2;
+                clampFloat(st.float, true);
+              } else {
+                layoutFloat(st.float);
+              }
             }
-            if (!st.floatResize && !st.float.kbSaved && st.float.scene) {
+            if (!st.floatDrag && !st.floatResize && !st.float.kbSaved && st.float.scene) {
               var curAspect = st.float.w / st.float.h;
               var wantAspect = contentAspectFor(st.float);
               if (wantAspect > 0 && Math.abs(curAspect - wantAspect) > 0.06) {
@@ -3546,7 +3557,7 @@
 
   // ---------------- bắt đầu ----------------
   try {
-    log("ChatHeads 1.8.9 on " + device.model + " (iOS " + device.system + ") floatPref=" + floatEnabled() +
+    log("ChatHeads 1.8.10 on " + device.model + " (iOS " + device.system + ") floatPref=" + floatEnabled() +
         " sceneManager=" + (sceneManager() ? "yes" : "none") +
         " hostContainer=" + (cls("_UISceneLayerHostContainerView") ? "yes" : "none") +
         " assertClass=" + (cls("RBSAssertion") ? "yes" : "none") +

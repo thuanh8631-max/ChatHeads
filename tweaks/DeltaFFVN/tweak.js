@@ -17,10 +17,17 @@
 (function () {
   "use strict";
 
-  var VERSION = "4.9";
+  var VERSION = "4.10";
   var LOG_ON = false;                   // tắt ghi log (bật lại bằng công tắc trong tab HỆ THỐNG)
   var TAG = 0x444C5441;                 // "DLTA"
   var ACCENT = [1.0, 0.34, 0.18];       // ember cam đỏ
+  // Bảng màu cho ESP Box / ESP Line (16 màu, 4x4 trong tab MÀU).
+  var ESP_COLORS = [
+    [1.00, 0.24, 0.22], [1.00, 0.34, 0.18], [1.00, 0.85, 0.25], [0.80, 1.00, 0.25],
+    [0.35, 1.00, 0.45], [0.20, 0.90, 0.70], [0.25, 0.85, 1.00], [0.45, 0.70, 1.00],
+    [0.30, 0.45, 1.00], [0.48, 0.35, 0.95], [0.75, 0.45, 1.00], [0.95, 0.40, 0.85],
+    [1.00, 0.45, 0.65], [1.00, 1.00, 1.00], [0.65, 0.68, 0.72], [0.65, 0.45, 0.25]
+  ];
   // Các mục trong menu. Mỗi mục là một switch; `apply(on)` (tuỳ chọn) chạy khi bật/tắt.
   // Muốn thêm tính năng game sau này: thêm một mục vào đây và nối `apply` của nó.
   var FEATURES = [
@@ -116,6 +123,10 @@
     }
     return c;
   }
+  function espColor(idx, alpha) {
+    var c = ESP_COLORS[Number(idx)] || ESP_COLORS[0];
+    return rgb(c[0], c[1], c[2], alpha);
+  }
   var CLEAR_C = null;
   function clearColor() {
     if (!CLEAR_C) CLEAR_C = cls("UIColor").clearColor();
@@ -201,12 +212,12 @@
   // Bố cục: header thương hiệu + nút công cụ; rail dọc bên trái (01/02/03) làm tab; nội dung
   // chia 2 cột thẻ vát góc; chân là thanh trạng thái. Có animation vào/ra, stagger thẻ, chuyển
   // tab trượt, công tắc trượt knob, slider nút kim cương.
-  var ROW = 40, SLIDER_ROW = 52, CHOICE_ROW = 28, CARD_TITLE = 26, CARD_GAP = 10, COL_GAP = 12;
+  var ROW = 40, SLIDER_ROW = 52, CHOICE_ROW = 28, COLOR_ROW = 106, CARD_TITLE = 26, CARD_GAP = 10, COL_GAP = 12;
   var HEAD_H = 54, FOOT_H = 30, RAIL_W = 136;
-  var MENU = { tab: 0, tabs: ["ESP", "GIAO DIỆN", "HỆ THỐNG"], content: null, tabViews: [], rail: [], foot: null,
+  var MENU = { tab: 0, tabs: ["ESP", "GIAO DIỆN", "MÀU", "HỆ THỐNG"], content: null, tabViews: [], rail: [], foot: null,
                switches: {}, w: 0, h: 0, indicator: null, prevTab: 0, railY: 0 };
   // Từng phần của ESP bật/tắt riêng trong tab ESP (khung, tên, số thứ tự, máu, khoảng cách).
-  var OPTS = { box: true, name: true, num: true, hp: true, dist: true, line: false, count: true, linePos: 0, size: null, opacity: null };
+  var OPTS = { box: true, name: true, num: true, hp: true, dist: true, line: false, count: true, linePos: 0, boxColor: 0, lineColor: 1, size: null, opacity: null };
 
   var C_INK = rgb(0.032, 0.036, 0.05, 0.965);
   var C_SURF = rgb(0.055, 0.064, 0.088, 0.92);
@@ -639,11 +650,56 @@
     return CHOICE_ROW;
   }
 
+  // Hàng chọn màu: lưới 4 cột × 4 hàng (16 swatch), chấm giữa đánh dấu màu đang chọn.
+  function drawColorsRow(parent, y, w, item) {
+    var row = cls("UIView").alloc().initWithFrame_([0, y, w, COLOR_ROW]);
+    if (!row) return COLOR_ROW;
+    row.setUserInteractionEnabled_(true);
+    var pal = item.palette || ESP_COLORS;
+    var tagBase = item.tagBase || 0x434F4C00;
+    var sw = 20, gap = 6, cols = 4, x0 = 12, y0 = 4;
+    var chips = [];
+    var mk = function (idx) {
+      var c = pal[idx];
+      if (!c) return;
+      var cx = idx % cols, rr = Math.floor(idx / cols);
+      var chip = cls("UIView").alloc().initWithFrame_([x0 + cx * (sw + gap), y0 + rr * (sw + gap), sw, sw]);
+      if (!chip) return;
+      chip.setBackgroundColor_(rgb(c[0], c[1], c[2], 1));
+      chip.setUserInteractionEnabled_(true);
+      chip.layer().setCornerRadius_(4);
+      chip.layer().setBorderWidth_(1);
+      chip.setTag_(tagBase + idx);
+      var luma = 0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2];
+      var dot = textLabel("•", 14, luma > 0.55 ? rgb(0.05, 0.05, 0.05, 0.95) : rgb(1, 1, 1, 0.95), "Tektur-Medium", 1);
+      if (dot) { dot.setFrame_([0, -1, sw, sw]); dot.setHidden_(true); chip.addSubview_(dot); }
+      var paint = function () {
+        var sel = Number(item.get()) === idx;
+        try {
+          chip.layer().setBorderColor_((sel ? rgb(1, 1, 1, 0.95) : rgb(1, 1, 1, 0.18)).CGColor());
+          chip.layer().setBorderWidth_(sel ? 2 : 1);
+          if (dot) dot.setHidden_(!sel);
+        } catch (eC) {}
+      };
+      chips.push(paint);
+      addGesture(chip, "tap", tapHandler(function () {
+        item.set(idx);
+        for (var k = 0; k < chips.length; k++) chips[k]();
+        popAnim(chip, 0.92, 0.12);
+      }));
+      row.addSubview_(chip);
+    };
+    for (var i = 0; i < pal.length; i++) mk(i);
+    for (var q = 0; q < chips.length; q++) chips[q]();
+    parent.addSubview_(row);
+    return COLOR_ROW;
+  }
+
   function cardHeight(items) {
     var h = CARD_TITLE + 4;
     for (var i = 0; i < items.length; i++) {
       var kd = items[i].kind;
-      h += (kd === "slider" ? SLIDER_ROW : (kd === "choice" ? CHOICE_ROW : ROW));
+      h += (kd === "slider" ? SLIDER_ROW : (kd === "choice" ? CHOICE_ROW : (kd === "colors" ? COLOR_ROW : ROW)));
     }
     return h + 8;
   }
@@ -659,6 +715,7 @@
       var it = card.items[i];
       if (it.kind === "slider") ry += drawSliderRow(view, ry, cw, it);
       else if (it.kind === "choice") ry += drawChoiceRow(view, ry, cw, it);
+      else if (it.kind === "colors") ry += drawColorsRow(view, ry, cw, it);
       else if (it.kind === "action") ry += drawActionRow(view, ry, cw, it);
       else if (it.kind === "info") ry += drawInfoRow(view, ry, cw, it);
       else ry += drawSwitchRow(view, ry, cw, it);
@@ -716,6 +773,20 @@
           { kind: "slider", title: "Độ đậm nút", min: 40, max: 100, step: 5,
             text: function (v) { return v + "%"; },
             get: function () { return optOpacity(); }, set: function (v) { OPTS.opacity = v; refreshButton(); } }
+        ] }
+      ];
+    }
+    if (tab === 2) {
+      return [
+        { title: "MÀU ESP BOX", items: [
+          { kind: "colors", palette: ESP_COLORS, tagBase: 0x434F4C00,
+            get: function () { return OPTS.boxColor || 0; },
+            set: function (v) { OPTS.boxColor = v; applyEspColors(); } }
+        ] },
+        { title: "MÀU ESP LINE", items: [
+          { kind: "colors", palette: ESP_COLORS, tagBase: 0x434F4D00,
+            get: function () { return OPTS.lineColor === undefined ? 1 : OPTS.lineColor; },
+            set: function (v) { OPTS.lineColor = v; applyEspColors(); } }
         ] }
       ];
     }
@@ -796,7 +867,7 @@
           ic.setBackgroundColor_(clearColor());
           ic.setUserInteractionEnabled_(false);
           item.addSubview_(ic);
-          iconLayer(ic, idx === 0 ? "eye" : idx === 1 ? "sliders" : "chip", rgb(0.62, 0.67, 0.78, 1));
+          iconLayer(ic, idx === 0 ? "eye" : idx === 1 ? "sliders" : idx === 2 ? "palette" : "chip", rgb(0.62, 0.67, 0.78, 1));
         }
         var b = cls("UIView").alloc().initWithFrame_([8, 8, 3, 26]);
         if (b) { b.setBackgroundColor_(rgb(ACCENT[0], ACCENT[1], ACCENT[2], 1)); b.setUserInteractionEnabled_(false); item.addSubview_(b); }
@@ -886,6 +957,18 @@
         c2.moveToPoint_([22, 19]); c2.addLineToPoint_([26, 19]);
         mk(c1, 1.3, 0, 0, 30, 30);
         mk(c2, 1.3, 0, 0, 30, 30);
+        return true;
+      }
+      if (kind === "palette") {                              // Màu: khay tròn + 3 chấm
+        var pc = cls("UIBezierPath").bezierPathWithOvalInRect_([4, 4, 22, 22]);
+        var p1 = cls("UIBezierPath").bezierPathWithOvalInRect_([8, 8, 4, 4]);
+        var p2 = cls("UIBezierPath").bezierPathWithOvalInRect_([16, 8, 4, 4]);
+        var p3 = cls("UIBezierPath").bezierPathWithOvalInRect_([12, 16, 4, 4]);
+        if (!pc || !p1 || !p2 || !p3) return null;
+        mk(pc, 1.3, 0, 0, 30, 30);
+        mk(p1, 1.2, 0, 0, 30, 30);
+        mk(p2, 1.2, 0, 0, 30, 30);
+        mk(p3, 1.2, 0, 0, 30, 30);
         return true;
       }
       if (kind === "chevron") {
@@ -1604,7 +1687,7 @@
     box.setHidden_(true);
     var lay = box.layer();
     lay.setBorderWidth_(1.2);
-    lay.setBorderColor_(rgb(1, 0.24, 0.22, 0.95).CGColor());
+    lay.setBorderColor_(espColor(OPTS.boxColor, 0.95).CGColor());
     lay.setMasksToBounds_(false);
     // Không đặt bóng đổ (shadow) cho khung: shadow đổi theo frame mỗi khung buộc GPU vẽ lại
     // offscreen liên tục, là một nguồn nóng máy/tụt FPS khi ESP chạy 60 Hz.
@@ -1669,7 +1752,7 @@
     // ESP Line: một view mảnh cho mỗi khung; mỗi khung chỉ cần 1 setTransform (xoay+scale+dời).
     var line = cls("UIView").alloc().initWithFrame_([0, 0, 1, LINE_TH]);
     if (line) {
-      line.setBackgroundColor_(rgb(1.0, 0.34, 0.18, 0.8));
+      line.setBackgroundColor_(espColor(OPTS.lineColor, 0.8));
       line.setUserInteractionEnabled_(false);
       line.setHidden_(true);
       try { line.setAutoresizingMask_(0); } catch (eLm) {}
@@ -1705,6 +1788,19 @@
       if (!(w > 0)) w = size * 2;
     }
     return w;
+  }
+
+  // Áp màu đang chọn (OPTS.boxColor/lineColor) cho mọi khung/line đã dựng.
+  function applyEspColors() {
+    var boxCol = espColor(OPTS.boxColor, 0.95).CGColor();
+    var lineCol = espColor(OPTS.lineColor, 0.8);
+    var arr = ESP.boxes || [];
+    for (var i = 0; i < arr.length; i++) {
+      var b = arr[i];
+      if (!b) continue;
+      try { if (b.view) b.view.layer().setBorderColor_(boxCol); } catch (e1) {}
+      try { if (b.line) b.line.setBackgroundColor_(lineCol); } catch (e2) {}
+    }
   }
 
   // Bảng đếm địch ở giữa mép trên (một view duy nhất, không tạo per-target).

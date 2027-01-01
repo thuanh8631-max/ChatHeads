@@ -485,6 +485,20 @@ runTimers(rt.now + 2000);
 assert.ok(rt.logs.some(l => l.includes("drawn=1")), "bật lại ESP BOX thì khung vẽ lại");
 assert.ok(findByText(panel, "ESP: thiếu image") || true, "chân menu có trạng thái");
 
+// --- tab MÀU: chọn màu box/line, không lỗi runtime
+tapView(findByText(panel, "MÀU")._superview);
+assert.ok(findByText(panel, "MÀU ESP BOX"), "tab Màu có thẻ box");
+assert.ok(findByText(panel, "MÀU ESP LINE"), "tab Màu có thẻ line");
+let swBox = null, swLine = null;
+walk(panel, v => {
+  if (v._tag === 0x434F4C05) swBox = v;
+  if (v._tag === 0x434F4D0A) swLine = v;
+});
+assert.ok(swBox && swLine, "có đủ swatch màu box/line");
+tapView(swBox);
+tapView(swLine);
+assert.ok(!rt.logs.some(l => l.includes("ESP tick:")), "đổi màu không lỗi runtime");
+
 // --- trang bị/Hệ thống: chẩn đoán il2cpp
 tapView(findByText(panel, "HỆ THỐNG")._superview);
 const probeRow = findByText(panel, "Chẩn đoán il2cpp")._superview;

@@ -89,7 +89,7 @@ SpringBoard.
   nhãn/trạng thái, nhấn ember cam đỏ.
   - Header: logo Δ vát phát sáng + wordmark `DELTA` / `CLIENT · FFVN`, chip phiên bản, nút icon
     nét `copy` (sao chép log) và `close` (đóng), kéo header để dời panel.
-  - **Rail dọc bên trái** (01 ESP · 02 GIAO DIỆN · 03 HỆ THỐNG) làm tab, vạch ember trượt theo tab.
+  - **Rail dọc bên trái** (01 ESP · 02 GIAO DIỆN · 03 MÀU · 04 HỆ THỐNG) làm tab, vạch ember trượt theo tab.
   - Nội dung **2 cột thẻ** (card vát góc, tiêu đề có gạch ember), hàng switch vát với knob vuông bo,
     hàng thanh trượt với nút kim cương, hàng hành động (Sao chép log) và hàng thông tin.
   - Animation: panel mở bằng fade + trượt + scale nhẹ, đóng nhanh hơn; thẻ hiện so le khi đổi tab;
@@ -108,7 +108,8 @@ SpringBoard.
   Đọc lại danh sách + toạ độ mọi player mỗi ~30 ms, HP ~100 ms, camera ~500 ms (cách đọc trực tiếp
   như 4.4). Cần jinsb 2.4+ vì phải có `__jinsb.tools` (C/F/mem) và `__memory`/`__address`.
   - Tab ESP có công tắc riêng cho từng phần: `ESP BOX`, `ESP Tên`, `ESP Số thứ tự`, `ESP Máu`,
-    `ESP Khoảng cách`, `ESP Line`, `ESP Đếm địch`.
+    `ESP Khoảng cách`, `ESP Line`, `ESP Đếm địch`. Tab **MÀU** có 2 thẻ chọn màu cho khung và line
+    (16 màu mỗi bên), áp dụng ngay khi chọn.
   - Bảng tên là hình chữ nhật nền đen trong suốt đặt trên khung: ô số thứ tự nền xanh ở đầu
     (1, 2, 3…), tên người chơi chữ trắng căn giữa; khoảng cách (`m`) nằm dưới khung.
   - Thanh máu bên trái; khung viền đỏ; mọi phần đều ẩn/hiện độc lập theo công tắc.
@@ -149,6 +150,10 @@ SpringBoard.
     `TRÊN`. Bỏ gốc theo local player cũ; mỗi target vẫn chỉ 1 `setTransform`. Card nội dung tự
     dựng lại khi bật/tắt Line để hàng chọn ẩn/hiện; chiều cao panel tăng nhẹ (0,90×màn hình) để
     card 4 switch + hàng chọn vẫn vừa trên màn nhỏ.
+  - **4.10:** thêm tab **MÀU** (rail 04) gồm 2 thẻ **MÀU ESP BOX** và **MÀU ESP LINE**, mỗi thẻ
+    lưới 16 swatch 4×4; bấm là đổi ngay màu viền box/đường line cho mọi khung đang vẽ (không cần
+    bật lại ESP), chấm giữa swatch đánh dấu màu đang chọn. Mặc định box Đỏ, line Cam; palette nằm
+    trong `ESP_COLORS`. Icon rail của tab Màu là icon palette vẽ bằng `CAShapeLayer`.
   - **Tắt ghi log mặc định:** `logd` không ghi gì khi `LOG_ON=false` nên không có dòng log nào,
     không lưu bộ đệm (nút "Sao chép log" chỉ còn phần tiêu đề). Bật lại bằng công tắc **"Ghi log
     chẩn đoán"** trong tab HỆ THỐNG, hoặc bật switch `log` trong cấu hình jinsb.

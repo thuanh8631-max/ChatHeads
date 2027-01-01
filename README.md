@@ -206,6 +206,10 @@ SpringBoard.
     `IsFiring()` và `get_IsSighting()` của local player mỗi khung. Khi AIMBOT + Bật FOV đang bật,
     vẽ vòng FOV màu trắng quanh tâm màn hình; tắt FOV thì aimbot bỏ giới hạn bán kính và vòng FOV
     ẩn. Mặc định FOV bật, chế độ `LUÔN LUÔN`.
+  - **4.20:** aimbot đổi gốc ngắm sang **vị trí Camera.transform** thay vì
+    `get_AimStartPostion` — camera lệch vai so với người nên hướng từ AimStart gây lệch ngang
+    sang phải. Vẫn cộng velocity lead của target và gọi `ForceUpdateRotation`; nếu không lấy được
+    camera mới fallback AimStart.
   - **Tắt ghi log mặc định:** `logd` không ghi gì khi `LOG_ON=false` nên không có dòng log nào,
     không lưu bộ đệm (nút "Sao chép log" chỉ còn phần tiêu đề). Bật lại bằng công tắc **"Ghi log
     chẩn đoán"** trong tab HỆ THỐNG, hoặc bật switch `log` trong cấu hình jinsb.

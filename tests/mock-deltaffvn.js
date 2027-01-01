@@ -283,6 +283,7 @@ function fakeC(name, ...args) {
 // --- scene giả cho ESP: đủ "image" UnityEngine, camera game ở match+0xE0, 1 người chơi có transform.
 put64(0x10006100n + 0xE0n, 0x1000A000n);          // CameraControllerManager
 put64(0x1000A010n, 0x1000A100n);                  // camera.m_CachedPtr (camera còn sống)
+put64(0x1000A210n, 0x1000A300n);                  // camera.transform.m_CachedPtr
 put64(0x10009000n + 0x58n, 0x1000B000n);          // player0.transform
 put64(0x1000B010n, 0x1000B100n);                  // transform.m_CachedPtr (transform còn sống)
 put64(0x1000B000n + 0x0n, 0xFFFFFF00n);           // (chỗ khác, không dùng)
@@ -390,6 +391,13 @@ const fakeTools2 = { C: function (name, ...args) {
       if (fn === 0x10007001n) return 0x1000A000n;                   // camera
       if (fn === 0x10007002n) {
         if (rt.posThrows) { if (args[3]) FVIEW.setBigUint64(foff(args[3]), 0xDEADBEEFn, true); return 0n; }
+        if (obj === 0x1000A200n) {
+          const a = 0x1001D000n;
+          FVIEW.setFloat32(foff(a + 0x10n), 0, true);
+          FVIEW.setFloat32(foff(a + 0x14n), 1.5, true);
+          FVIEW.setFloat32(foff(a + 0x18n), -20, true);
+          return a;
+        }
         const a = 0x1000E000n + (obj & 0xFFn) * 0x100n; return boxAt(a, "f32");
       }
       if (fn === 0x10007003n) { const a = 0x1000F000n; FVIEW.setFloat32(foff(a + 0x10n), 300, true);
@@ -401,6 +409,7 @@ const fakeTools2 = { C: function (name, ...args) {
       if (fn === 0x10007009n) { const a = 0x10014000n; FVIEW.setInt32(foff(a + 0x10n), 1179, true); return a; }
       if (fn === 0x1000700Bn) { rt.listCalls++; return 0x10007000n; } // list
       if (fn === 0x1000700Cn) return 0x1000A000n;                   // Camera.main
+      if (fn === 0x10007013n) return 0x1000A200n;                   // Camera.transform
       if (fn === 0x1000700En) { const a = 0x10015000n;              // worldToCameraMatrix = identity
         for (let i = 0; i < 16; i++) FVIEW.setFloat32(foff(a + 0x10n + BigInt(i * 4)), i % 5 === 0 ? 1 : 0, true); return a; }
       if (fn === 0x1000700Fn) { const a = 0x10016000n;              // projectionMatrix = identity

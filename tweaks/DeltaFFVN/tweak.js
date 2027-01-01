@@ -17,7 +17,7 @@
 (function () {
   "use strict";
 
-  var VERSION = "4.19";
+  var VERSION = "4.20";
   var LOG_ON = false;                   // tắt ghi log (bật lại bằng công tắc trong tab HỆ THỐNG)
   var TAG = 0x444C5441;                 // "DLTA"
   var ACCENT = [1.0, 0.34, 0.18];       // ember cam đỏ
@@ -2399,7 +2399,7 @@
 
   // Mỗi khung: kiểm tra điều kiện kích hoạt, chọn target gần tâm ngắm nhất trong FOV,
   // cộng velocity lead giống ESP box/skeleton, rồi quay aim local về phía bone đã chọn.
-  function aimTick(now, V, P, haveMat) {
+  function aimTick(now, V, P, haveMat, cam) {
     if (!OPTS.aimbot || !ESP.local || !ESP.mSetAim || !haveMat) return;
     var mode = OPTS.aimMode === undefined ? 2 : (OPTS.aimMode | 0);
     if (mode < 0 || mode > 3) mode = 2;
@@ -2422,13 +2422,6 @@
     }
     var tg = ESP.targets || [];
     if (!tg.length) return;
-    // Đọc lại aim start hiện tại mỗi khung để bù local di chuyển; fallback dùng bản đọc 30 Hz.
-    var o = ESP.aimOrigin;
-    if (ESP.mAimStart) {
-      var asb = rinv(ESP.mAimStart, ESP.local, 0n);
-      if (asb) o = boxVec3(asb);
-    }
-    if (!o) return;
     var fovOn = OPTS.fov !== false;
     var fov = clamp(Math.round(numberValue(OPTS.aimFov, 100)), 10, 400);
     var cx = st.sw * 0.5, cy = st.sh * 0.5;
@@ -2447,6 +2440,26 @@
       if (d2 <= bestD) { bestD = d2; best = { x: ax, y: ay, z: az }; }
     }
     if (!best) return;
+    // Ưu tiên vị trí camera làm gốc ngắm: camera lệch vai/người, dùng AimStart gây lệch ngang.
+    // Nếu không lấy được camera thì fallback AimStart (bản đọc 30 Hz hoặc đọc lại mỗi khung).
+    var o = null;
+    if (cam && ESP.mTr && ESP.mPos) {
+      try {
+        var ctr = rinv(ESP.mTr, cam, 0n);
+        if (ctr && rd64(ctr + 0x10n)) {
+          var cpb = rinv(ESP.mPos, ctr, 0n);
+          if (cpb) o = boxVec3(cpb);
+        }
+      } catch (eCamPos) {}
+    }
+    if (!o) {
+      o = ESP.aimOrigin;
+      if (ESP.mAimStart) {
+        var asb = rinv(ESP.mAimStart, ESP.local, 0n);
+        if (asb) o = boxVec3(asb);
+      }
+    }
+    if (!o) return;
     var dx = best.x - o[0], dy = best.y - o[1], dz = best.z - o[2];
     var len = Math.sqrt(dx * dx + dy * dy + dz * dz);
     if (len < 0.01) return;
@@ -2932,7 +2945,7 @@
       // target 30 Hz; nếu chỉ cập nhật lúc heavy thì xương bị rung/trễ so với khung.
       if (OPTS.bones && ESP.boneLayer) drawBones(now, ESP.targets, V, P, haveMat);
       else if (ESP.boneLayer && !ESP.boneHidden) hideBones();
-      if (OPTS.aimbot) aimTick(now, V, P, haveMat);
+      if (OPTS.aimbot) aimTick(now, V, P, haveMat, cam);
       if (OPTS.aimbot) drawFov(); else hideFov();
 
       // Đo chi phí thật của vòng ESP (đưa vào log mỗi 1,5 s để theo dõi trên máy).

@@ -227,6 +227,11 @@ SpringBoard.
     `get_IsKnockDownFromPRI` và `CalKnockDownRemainingTime` làm dự phòng. Nếu `GetPhysXPose` không
     đọc được thì mới fallback heuristic `HP > 0 && HP < 200`; không dùng HP khi pose đọc được để
     tránh bỏ qua địch thường đang bị bắn dưới 200 máu. Log ESP thêm `pose=yes/no`.
+  - **4.26:** sửa crash khi chế độ `KHI BẮN` của FOV gọi `Player.IsFiring()`. Method này gọi tiếp
+    `GetWeaponOnHand()` rồi vào `AACOHFNEAJJ.MGOBLEFPFMI()`; khi weapon/state chưa hợp lệ (vào trận,
+    đổi vũ khí, chết/knock...) sẽ dereference con trỏ xấu `0xffffffff001acb04` → SIGSEGV ở main
+    thread. Đổi sang đọc `get_IsFiringFromPRI()` (state từ PRI, không đụng weapon). `KHI SCOPE` vẫn
+    dùng `get_IsSighting()`. Không còn gọi `IsFiring()` ở bất kỳ đâu.
   - **4.24:** bỏ chế độ `BẮN+SCOPE` trong card BẬT FOV; còn 3 chế độ `KHI BẮN / KHI SCOPE /
     LUÔN LUÔN`. Chế độ `KHI BẮN` chỉ đọc `IsFiring`, `KHI SCOPE` chỉ đọc `get_IsSighting`.
   - **Tắt ghi log mặc định:** `logd` không ghi gì khi `LOG_ON=false` nên không có dòng log nào,

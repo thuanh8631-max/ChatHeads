@@ -343,7 +343,7 @@ const fakeTools2 = { C: function (name, ...args) {
       if (nm === fakeMem("SetAimRotation")) return 0x10007016n;
       if (nm === fakeMem("get_AimStartPostion")) return 0x10007018n;
       if (nm === fakeMem("LookRotation")) return 0x10007019n;
-      if (nm === fakeMem("IsFiring")) return 0x1000701An;
+      if (nm === fakeMem("get_IsFiringFromPRI")) return 0x1000701An;
       if (nm === fakeMem("get_IsSighting")) return 0x1000701Bn;
       if (nm === fakeMem("ForceUpdateRotation")) return 0x1000701Cn;
       if (nm === fakeMem("get_IsKnockDownFromPRI")) return 0x1000701Dn;
@@ -383,7 +383,7 @@ const fakeTools2 = { C: function (name, ...args) {
         FVIEW.setFloat32(foff(a + 0x1Cn), 1, true);
         return a;
       }
-      if (fn === 0x1000701An) {                                     // IsFiring
+      if (fn === 0x1000701An) {                                     // get_IsFiringFromPRI
         const a = 0x1001C000n;
         FVIEW.setUint8(foff(a + 0x10n), rt.firing ? 1 : 0);
         return a;

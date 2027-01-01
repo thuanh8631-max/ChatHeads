@@ -17,7 +17,7 @@
 (function () {
   "use strict";
 
-  var VERSION = "4.25";
+  var VERSION = "4.26";
   var LOG_ON = false;                   // tắt ghi log (bật lại bằng công tắc trong tab HỆ THỐNG)
   var TAG = 0x444C5441;                 // "DLTA"
   var ACCENT = [1.0, 0.34, 0.18];       // ember cam đỏ
@@ -1835,7 +1835,8 @@
       ESP.mSetAim = C("il2cpp_class_get_method_from_name", pc, mem("SetAimRotation"), 2n);
       ESP.mTeam = C("il2cpp_class_get_method_from_name", pc, mem("get_TeamIndex"), 0n);
       ESP.mAimStart = C("il2cpp_class_get_method_from_name", pc, mem("get_AimStartPostion"), 0n);
-      ESP.mIsFire = C("il2cpp_class_get_method_from_name", pc, mem("IsFiring"), 0n);
+      // IsFiring() gọi GetWeaponOnHand() → crash khi không có weapon hợp lệ; đọc PRI state thay thế.
+      ESP.mIsFire = C("il2cpp_class_get_method_from_name", pc, mem("get_IsFiringFromPRI"), 0n);
       ESP.mIsSight = C("il2cpp_class_get_method_from_name", pc, mem("get_IsSighting"), 0n);
       ESP.mForceRot = C("il2cpp_class_get_method_from_name", pc, mem("ForceUpdateRotation"), 0n);
       ESP.mIsKnock = C("il2cpp_class_get_method_from_name", pc, mem("get_IsKnockDownFromPRI"), 0n);

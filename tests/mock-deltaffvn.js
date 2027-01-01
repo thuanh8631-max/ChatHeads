@@ -449,6 +449,12 @@ runTimers(rt.now + 1000);
 let hasLine = false;
 walk(espRoot, v => { if (v._frame[2] === 1 && v._frame[3] === 2 && !v._hidden) hasLine = true; });
 assert.ok(hasLine, "ESP Line được tạo và hiển thị khi bật");
+// --- select vị trí Line xuất hiện khi bật Line
+assert.ok(findByText(panel, "TRÊN"), "có option TRÊN");
+assert.ok(findByText(panel, "GIỮA"), "có option GIỮA");
+assert.ok(findByText(panel, "DƯỚI"), "có option DƯỚI");
+tapView(findByText(panel, "GIỮA")._superview);
+runTimers(rt.now + 100);
 // --- CurrentGame là FrontEndGame (lobby): 0x90 là postEffect, không được gọi ICECFHAFBJC
 FVIEW.setBigUint64(foff(0x10006000n), 0x10004700n, true);
 const listCallsBefore = rt.listCalls;
@@ -473,6 +479,7 @@ for (const part of ["ESP BOX", "ESP Tên", "ESP Số thứ tự", "ESP Máu", "E
 }
 runTimers(rt.now + 500);
 assert.ok(rt.logs.some(l => l.includes("ẩn (tắt hết thành phần)")), "tắt hết phần thì ESP ẩn");
+assert.ok(!findByText(panel, "GIỮA"), "tắt ESP Line thì hàng chọn vị trí ẩn đi");
 tapView(findByText(panel, "ESP BOX")._superview);
 runTimers(rt.now + 2000);
 assert.ok(rt.logs.some(l => l.includes("drawn=1")), "bật lại ESP BOX thì khung vẽ lại");

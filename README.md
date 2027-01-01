@@ -132,10 +132,9 @@ SpringBoard.
     chỉ trả 0 và đếm `exc=`; kiểm tra `m_CachedPtr` (0x10) của Transform/Camera trước khi gọi;
     game/match/list/camera mất thì xoá `ESP.targets` để không vẽ khung cũ; đổi trận thì bỏ cache
     tên/HP theo con trỏ player.
-  - **4.7:** thêm `ESP Line` (đường từ vị trí local player tới từng khung; mỗi target chỉ 1
-    `setTransform`, fallback từ đáy giữa màn hình nếu không lấy được vị trí local; **mặc định tắt**
-    để giữ hiệu năng như 4.6, bật trong tab ESP) và `ESP Đếm địch` (bảng `ĐỊCH N` ở giữa mép trên,
-    N = số target còn sống ESP nhận diện, chưa lọc đồng đội; mặc định bật).
+  - **4.7:** thêm `ESP Line` (**mặc định tắt** để giữ hiệu năng như 4.6, bật trong tab ESP) và
+    `ESP Đếm địch` (bảng `ĐỊCH N` ở giữa mép trên, N = số target còn sống ESP nhận diện, chưa lọc
+    đồng đội; mặc định bật).
     Sửa crash `EXC_BAD_ACCESS` trong UnityFramework: `GameFacade.CurrentGame` có thể là
     `FrontEndGame`/`HotupdaterGame`, lúc đó offset 0x90 là field khác (`FrontEndGame.postEffect`),
     không phải `MatchGame.m_Match`; ESP đọc field đó làm con trỏ match rồi gọi `ICECFHAFBJC` trên
@@ -145,6 +144,11 @@ SpringBoard.
     object/subclass khác nên bị false negative, log `match-cls` và ESP mất hẳn. Giờ chỉ kiểm tra
     `CurrentGame` có phải `MatchGame` (điều kiện đủ để offset 0x90 là `m_Match`); `m_Match` null
     hoặc game không phải MatchGame thì ẩn, còn lại gọi `ICECFHAFBJC` bình thường.
+  - **4.9:** `ESP Line` có thêm hàng chọn **Vị trí** hiện ra khi bật Line: `TRÊN` (gốc top giữa
+    màn hình → top ESP box), `GIỮA` (center → giữa box), `DƯỚI` (bottom → đáy box); mặc định
+    `TRÊN`. Bỏ gốc theo local player cũ; mỗi target vẫn chỉ 1 `setTransform`. Card nội dung tự
+    dựng lại khi bật/tắt Line để hàng chọn ẩn/hiện; chiều cao panel tăng nhẹ (0,90×màn hình) để
+    card 4 switch + hàng chọn vẫn vừa trên màn nhỏ.
   - **Tắt ghi log mặc định:** `logd` không ghi gì khi `LOG_ON=false` nên không có dòng log nào,
     không lưu bộ đệm (nút "Sao chép log" chỉ còn phần tiêu đề). Bật lại bằng công tắc **"Ghi log
     chẩn đoán"** trong tab HỆ THỐNG, hoặc bật switch `log` trong cấu hình jinsb.

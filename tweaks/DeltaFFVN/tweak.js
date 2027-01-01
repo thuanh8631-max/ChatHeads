@@ -17,7 +17,7 @@
 (function () {
   "use strict";
 
-  var VERSION = "4.8";
+  var VERSION = "4.9";
   var LOG_ON = false;                   // tắt ghi log (bật lại bằng công tắc trong tab HỆ THỐNG)
   var TAG = 0x444C5441;                 // "DLTA"
   var ACCENT = [1.0, 0.34, 0.18];       // ember cam đỏ
@@ -201,12 +201,12 @@
   // Bố cục: header thương hiệu + nút công cụ; rail dọc bên trái (01/02/03) làm tab; nội dung
   // chia 2 cột thẻ vát góc; chân là thanh trạng thái. Có animation vào/ra, stagger thẻ, chuyển
   // tab trượt, công tắc trượt knob, slider nút kim cương.
-  var ROW = 40, SLIDER_ROW = 52, CARD_TITLE = 26, CARD_GAP = 10, COL_GAP = 12;
+  var ROW = 40, SLIDER_ROW = 52, CHOICE_ROW = 28, CARD_TITLE = 26, CARD_GAP = 10, COL_GAP = 12;
   var HEAD_H = 54, FOOT_H = 30, RAIL_W = 136;
   var MENU = { tab: 0, tabs: ["ESP", "GIAO DIỆN", "HỆ THỐNG"], content: null, tabViews: [], rail: [], foot: null,
                switches: {}, w: 0, h: 0, indicator: null, prevTab: 0, railY: 0 };
   // Từng phần của ESP bật/tắt riêng trong tab ESP (khung, tên, số thứ tự, máu, khoảng cách).
-  var OPTS = { box: true, name: true, num: true, hp: true, dist: true, line: false, count: true, size: null, opacity: null };
+  var OPTS = { box: true, name: true, num: true, hp: true, dist: true, line: false, count: true, linePos: 0, size: null, opacity: null };
 
   var C_INK = rgb(0.032, 0.036, 0.05, 0.965);
   var C_SURF = rgb(0.055, 0.064, 0.088, 0.92);
@@ -597,9 +597,54 @@
     return ROW;
   }
 
+  // Hàng chọn 3 nút (dùng cho vị trí ESP Line). Chỉ hiện khi tính năng tương ứng bật.
+  function drawChoiceRow(parent, y, w, item) {
+    var row = cls("UIView").alloc().initWithFrame_([0, y, w, CHOICE_ROW]);
+    if (!row) return CHOICE_ROW;
+    row.setUserInteractionEnabled_(true);
+    var title = textLabel(item.title || "Vị trí", 10, C_MUT, "Tektur-Medium", 0);
+    if (title) { title.setFrame_([12, 6, 36, 16]); row.addSubview_(title); }
+    var x0 = 52, gap = 4;
+    var cw = Math.floor((w - x0 - 12 - gap * 2) / 3);
+    if (cw < 24) { cw = 24; gap = 1; x0 = Math.max(12, w - (cw * 3 + gap * 2) - 8); }
+    var chips = [];
+    var mk = function (idx) {
+      var chip = cls("UIView").alloc().initWithFrame_([x0 + idx * (cw + gap), 3, cw, 22]);
+      if (!chip) return;
+      chip.setUserInteractionEnabled_(true);
+      chip.layer().setCornerRadius_(4);
+      chip.layer().setBorderWidth_(1);
+      var lbl = textLabel(item.options[idx], 9, C_MUT, "Tektur-Medium", 1);
+      if (lbl) { lbl.setFrame_([0, 0, cw, 22]); chip.addSubview_(lbl); }
+      var paint = function () {
+        var sel = Number(item.get()) === idx;
+        try {
+          chip.setBackgroundColor_(sel ? rgb(ACCENT[0], ACCENT[1], ACCENT[2], 0.92) : rgb(1, 1, 1, 0.06));
+          chip.layer().setBorderColor_((sel ? rgb(ACCENT[0], ACCENT[1], ACCENT[2], 1) : rgb(1, 1, 1, 0.14)).CGColor());
+          if (lbl) lbl.setTextColor_(sel ? rgb(0.05, 0.045, 0.04, 1) : C_MUT);
+        } catch (eChip) {}
+      };
+      chips.push(paint);
+      addGesture(chip, "tap", tapHandler(function () {
+        item.set(idx);
+        for (var k = 0; k < chips.length; k++) chips[k]();
+        popAnim(chip, 0.96, 0.14);
+      }));
+      row.addSubview_(chip);
+    };
+    var opts = item.options || [];
+    for (var i = 0; i < opts.length && i < 3; i++) mk(i);
+    for (var c = 0; c < chips.length; c++) chips[c]();
+    parent.addSubview_(row);
+    return CHOICE_ROW;
+  }
+
   function cardHeight(items) {
     var h = CARD_TITLE + 4;
-    for (var i = 0; i < items.length; i++) h += (items[i].kind === "slider" ? SLIDER_ROW : ROW);
+    for (var i = 0; i < items.length; i++) {
+      var kd = items[i].kind;
+      h += (kd === "slider" ? SLIDER_ROW : (kd === "choice" ? CHOICE_ROW : ROW));
+    }
     return h + 8;
   }
   function drawCard(parent, x, y, cw, card) {
@@ -613,6 +658,7 @@
     for (var i = 0; i < card.items.length; i++) {
       var it = card.items[i];
       if (it.kind === "slider") ry += drawSliderRow(view, ry, cw, it);
+      else if (it.kind === "choice") ry += drawChoiceRow(view, ry, cw, it);
       else if (it.kind === "action") ry += drawActionRow(view, ry, cw, it);
       else if (it.kind === "info") ry += drawInfoRow(view, ry, cw, it);
       else ry += drawSwitchRow(view, ry, cw, it);
@@ -641,10 +687,16 @@
           { kind: "switch", title: "ESP Khoảng cách", desc: "Cự ly dưới khung",
             get: function () { return !!OPTS.dist; }, set: function (v) { OPTS.dist = v; } },
           { kind: "switch", title: "ESP Line", desc: "Đường tới từng địch",
-            get: function () { return !!OPTS.line; }, set: function (v) { OPTS.line = v; } },
+            get: function () { return !!OPTS.line; },
+            set: function (v) { OPTS.line = v; refreshContent(0); } }
+        ].concat(OPTS.line ? [
+          { kind: "choice", title: "Vị trí", options: ["TRÊN", "GIỮA", "DƯỚI"],
+            get: function () { return OPTS.linePos || 0; },
+            set: function (v) { OPTS.linePos = v; } }
+        ] : []).concat([
           { kind: "switch", title: "ESP Đếm địch", desc: "Số địch ở top center",
             get: function () { return !!OPTS.count; }, set: function (v) { OPTS.count = v; } }
-        ] }
+        ]) }
       ];
     }
     if (tab === 1) {
@@ -867,7 +919,7 @@
   function buildPanel() {
     var w = clamp(Math.round(st.sw * 0.74), 520, 700);
     w = Math.min(w, st.sw - 24);
-    var h = clamp(Math.round(st.sh * 0.86), 270, 400);
+    var h = clamp(Math.round(st.sh * 0.90), 270, 400);
     h = Math.min(h, st.sh - 24);
     MENU.w = w; MENU.h = h;
     MENU.content = null;
@@ -1359,8 +1411,7 @@
     mGameCam: 0n, mPixW: 0n, mPixH: 0n,
     mAllCams: 0n, mEnabled: 0n, mDepth: 0n, mTr: 0n, mFwd: 0n, mW2CM: 0n, mProj: 0n, camInfo: "",
     match: 0n, mMatchGame: 0n, gameCls: 0n, gameIsMatch: false,
-    countView: null, countLbl: null, countText: "", countHidden: true,
-    selfOk: false, selfWx: 0, selfWy: 0, selfWz: 0
+    countView: null, countLbl: null, countText: "", countHidden: true
   };
 
   // Tìm class theo tên, thử lần lượt các namespace (tên trong dump có thể lệch).
@@ -1500,7 +1551,6 @@
       ESP.root.setUserInteractionEnabled_(false);
       ESP.root.setTag_(TAG + 3);
       ESP.countView = null; ESP.countLbl = null; ESP.countText = ""; ESP.countHidden = true;
-      ESP.selfOk = false; ESP.selfWx = 0; ESP.selfWy = 0; ESP.selfWz = 0;
       var cb = buildCountBox();
       if (cb) {
         ESP.countView = cb.view; ESP.countLbl = cb.label;
@@ -1793,7 +1843,6 @@
   // Đọc danh sách người chơi: world pos (nội suy được), HP, tên. Không đọc ma trận camera đây.
   function readTargets(now) {
     var il = IL, C = il.C;
-    ESP.selfOk = false;
     ESP.camForTick = 0n;   // chỉ dùng camera vừa xác nhận trong lần đọc này
     C("il2cpp_field_static_get_value", ESP.fGame, il.A(il.scr));
     var game = il.dv.getBigUint64(il.scr, true);
@@ -1853,20 +1902,6 @@
 
     var local = 0n;
     if (ESP.mLocal) { var lb = rinv(ESP.mLocal, match, 0n); if (lb) local = lb; }
-    // Vị trí local player làm gốc cho ESP Line (nếu có; không thì vẽ từ đáy giữa màn hình).
-    if (OPTS.line && local && ESP.mPos) {
-      var str = rd64(local + 0x58n);
-      if (str && rd64(str + 0x10n)) {
-        var sb = rinv(ESP.mPos, str, 0n);
-        if (!sb && ESP.mPosE) sb = rinv(ESP.mPosE, local, 0n);
-        if (sb) {
-          var sp = boxVec3(sb);
-          ESP.selfWx = sp[0]; ESP.selfWy = sp[1]; ESP.selfWz = sp[2];
-          ESP.selfOk = true;
-        }
-      }
-    }
-
     // Projection đổi rất ít: đọc ở đây, dùng cho cả 2 khung.
     if (ESP.mProj) {
       try {
@@ -1945,7 +1980,6 @@
 
   // Vẽ khung: chiếu lại world pos mỗi khung bằng ma trận camera MỚI (vừa đọc trong espTick).
   // Nhờ vậy khi camera xoay, khung bám sát điểm thế giới theo từng khung thay vì nội suy màn hình.
-  var SELF_A = [0, 0, 0, 0];
   var TR6 = [0, 0, 0, 0, 0, 0];
   function drawTargets(now, V, P, haveMat) {
     var tg = ESP.targets || [];
@@ -1955,15 +1989,10 @@
     var showBox = !!OPTS.box, showName = !!OPTS.name, showNum = !!OPTS.num;
     var showHP = !!OPTS.hp, showDist = !!OPTS.dist;
     var showLine = !!OPTS.line;
-    // Gốc của ESP Line: vị trí local player trên màn hình; nếu không có thì đáy giữa màn hình.
-    var ax = ws * 0.5, ay = hs - 2;
-    if (showLine && ESP.selfOk) {
-      if (projectPoint(V, P, ESP.selfWx, ESP.selfWy, ESP.selfWz, SELF_A)) {
-        var snx = SELF_A[0] / SELF_A[2], sny = SELF_A[1] / SELF_A[2];
-        var ssx = (snx * 0.5 + 0.5) * ws, ssy = hs - (sny * 0.5 + 0.5) * hs;
-        if (ssx > -60 && ssx < ws + 60 && ssy > -60 && ssy < hs + 60) { ax = ssx; ay = ssy; }
-      }
-    }
+    // Gốc ESP Line theo option: 0 = top, 1 = center, 2 = bottom của màn hình.
+    var linePos = OPTS.linePos || 0;
+    var ax = ws * 0.5;
+    var ay = linePos === 0 ? 0 : (linePos === 1 ? hs * 0.5 : hs);
     for (var i = 0; i < tg.length; i++) {
       var t = tg[i];
       if (!t) continue;
@@ -1993,7 +2022,9 @@
       // ESP Line: từ local player (hoặc đáy giữa màn hình) tới giữa khung.
       if (box.line) {
         if (showLine) {
-          var bx = sx, by = sy - hpt * 0.5;
+          // Điểm cuối tương ứng: trên = top ESP box, giữa = center box, dưới = đáy box.
+          var bx = sx;
+          var by = linePos === 0 ? (sy - hpt) : (linePos === 1 ? (sy - hpt * 0.5) : sy);
           var ldx = bx - ax, ldy = by - ay;
           var len = Math.sqrt(ldx * ldx + ldy * ldy);
           if (len > 8) {

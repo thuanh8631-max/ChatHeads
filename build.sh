@@ -29,5 +29,7 @@ sau đó bật ChatHeads ở tab Tweaks.</p>
 <p>Hướng dẫn đầy đủ: <a href="https://github.com/thuanh8631-max/ChatHeads">github.com/thuanh8631-max/ChatHeads</a></p>
 </body></html>
 HTML
+# ảnh tham chiếu chat head Messenger (không bị xoá khi build lại docs/)
+if [ -d reference ]; then cp -R reference docs/reference; fi
 touch docs/.nojekyll
 echo "Xong. Thư mục docs/ sẵn sàng: bật GitHub Pages (nhánh main, thư mục /docs) là dùng được."

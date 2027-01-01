@@ -1657,6 +1657,7 @@ if (require.main === module) {
     const holder = panelOf(fw).subviews[1];
     const cont = holder.subviews.find(v => v._cls === "_UISceneLayerHostContainerView");
     assert.ok(fw._frame[2] > fw._frame[3] - 40, "cửa sổ vẫn ngang, không bị co thành dải dọc");
+    assert.ok(cont._frame[2] < cont._frame[3], "khung nội dung theo hướng thiết bị (dọc), rồi mới xoay");
     assert.ok(Math.abs(cont._transform[0]) < 1e-6 && cont._transform[1] < 0, "nội dung xoay -90 khi game landscapeLeft");
     sc._settings._o = 4;
     advance(700);

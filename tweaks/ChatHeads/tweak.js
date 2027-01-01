@@ -1920,12 +1920,8 @@
   function layoutFloatContent(f) {
     if (!f || f.launcher || !f.container) return;
     var co = contentOrientationFor(f.scene);
-    var ref = f.ref;
-    var contentLandscape = co >= 3, refLandscape = ref[0] > ref[1];
-    var nW, nH;
-    if (contentLandscape === refLandscape) { nW = ref[0]; nH = ref[1]; }
-    else { nW = ref[1]; nH = ref[0]; }
-    var baseW = nW, baseH = nH;
+    var bs = contentBaseSize(f);
+    var baseW = bs[0], baseH = bs[1];
     var autoAngle = 0;
     if (co >= 3) autoAngle = angleFor(st.orientation) - angleFor(co);
     else if (co === 2) autoAngle = Math.PI;
@@ -1945,7 +1941,7 @@
       f.container.setFrame_([0, 0, baseW, baseH]);
       f.container.setTransform_([c * scale, s * scale, -s * scale, c * scale, 0, 0]);
       f.container.setCenter_([f.w / 2, f.h / 2]);
-      if (f.usingSceneView && f.inner) { try { f.inner.setFrame_([0, 0, nW, nH]); } catch (e1) {} }
+      if (f.usingSceneView && f.inner) { try { f.inner.setFrame_([0, 0, baseW, baseH]); } catch (e1) {} }
     } catch (e2) {}
   }
   function contentBaseSize(f) {
@@ -3643,7 +3639,7 @@
 
   // ---------------- bắt đầu ----------------
   try {
-    log("ChatHeads 1.8.15 on " + device.model + " (iOS " + device.system + ") floatPref=" + floatEnabled() +
+    log("ChatHeads 1.8.16 on " + device.model + " (iOS " + device.system + ") floatPref=" + floatEnabled() +
         " sceneManager=" + (sceneManager() ? "yes" : "none") +
         " hostContainer=" + (cls("_UISceneLayerHostContainerView") ? "yes" : "none") +
         " assertClass=" + (cls("RBSAssertion") ? "yes" : "none") +

@@ -17,7 +17,7 @@
 (function () {
   "use strict";
 
-  var VERSION = "1.5";
+  var VERSION = "1.6";
   var TAG = 0x444C5441;                 // "DLTA"
   var ACCENT = [1.0, 0.32, 0.16];       // cam đỏ
   var ROW_H = 44;
@@ -492,6 +492,15 @@
     fGame: 0n, mList: 0n, mPos: 0n, mCamMain: 0n, mFov: 0n, mW2S: 0n, mHP: 0n, mLocal: 0n
   };
 
+  // Tìm class theo tên, thử lần lượt các namespace (tên trong dump có thể lệch).
+  function findClass(img, namespaces, name) {
+    for (var i = 0; i < namespaces.length; i++) {
+      var c = IL.C("il2cpp_class_from_name", img, IL.t.mem(namespaces[i]), IL.t.mem(name));
+      if (c) return c;
+    }
+    return 0n;
+  }
+
   function espStart() {
     try {
       var il = initIl();
@@ -510,14 +519,17 @@
         else if (nm === "UnityEngine.CoreModule.dll") core = img;
       }
       if (!cs || !core) { setStatus("ESP: thiếu image " + (cs ? "core" : "cs")); log("DeltaFFVN: ESP — thiếu image cs=" + cs + " core=" + core); return false; }
-      var gf = C("il2cpp_class_from_name", cs, mem("COW"), mem("GameFacade"));
-      var mc = C("il2cpp_class_from_name", cs, mem("COW.GamePlay"), mem("HGLGCJPLLHH"));
-      var pc = C("il2cpp_class_from_name", cs, mem("COW.GamePlay"), mem("Player"));
-      var camc = C("il2cpp_class_from_name", core, mem(""), mem("Camera"));
-      var trc = C("il2cpp_class_from_name", core, mem(""), mem("Transform"));
+      var gf = findClass(cs, ["COW", ""], "GameFacade");
+      var mc = findClass(cs, ["COW.GamePlay", "COW", ""], "HGLGCJPLLHH");
+      var pc = findClass(cs, ["COW.GamePlay", "COW", ""], "Player");
+      var camc = findClass(core, ["", "UnityEngine"], "Camera");
+      var trc = findClass(core, ["", "UnityEngine"], "Transform");
       if (!gf || !mc || !pc || !camc || !trc) {
-        setStatus("ESP: thiếu class");
-        log("DeltaFFVN: ESP — thiếu class gf=" + gf + " mc=" + mc + " pc=" + pc + " cam=" + camc + " tr=" + trc);
+        var miss = (!gf ? "GameFacade " : "") + (!mc ? "HGLGCJPLLHH " : "") + (!pc ? "Player " : "") +
+                   (!camc ? "Camera " : "") + (!trc ? "Transform " : "");
+        setStatus("ESP: thiếu class " + miss);
+        log("DeltaFFVN: ESP — thiếu class: " + miss + "| gf=" + gf + " mc=" + mc + " pc=" + pc +
+            " cam=" + camc + " tr=" + trc + " cs=" + cs + " core=" + core);
         return false;
       }
       ESP.fGame = C("il2cpp_class_get_field_from_name", gf, mem("CurrentGame"));

@@ -17,17 +17,37 @@
 (function () {
   "use strict";
 
-  var VERSION = "4.10";
+  var VERSION = "4.11";
   var LOG_ON = false;                   // tắt ghi log (bật lại bằng công tắc trong tab HỆ THỐNG)
   var TAG = 0x444C5441;                 // "DLTA"
   var ACCENT = [1.0, 0.34, 0.18];       // ember cam đỏ
-  // Bảng màu cho ESP Box / ESP Line (16 màu, 4x4 trong tab MÀU).
-  var ESP_COLORS = [
-    [1.00, 0.24, 0.22], [1.00, 0.34, 0.18], [1.00, 0.85, 0.25], [0.80, 1.00, 0.25],
-    [0.35, 1.00, 0.45], [0.20, 0.90, 0.70], [0.25, 0.85, 1.00], [0.45, 0.70, 1.00],
-    [0.30, 0.45, 1.00], [0.48, 0.35, 0.95], [0.75, 0.45, 1.00], [0.95, 0.40, 0.85],
-    [1.00, 0.45, 0.65], [1.00, 1.00, 1.00], [0.65, 0.68, 0.72], [0.65, 0.45, 0.25]
-  ];
+  // Bảng màu cho ESP Box / ESP Line: 7 cột × 9 hàng = 63 màu (lưới ở tab MÀU).
+  var ESP_COLORS = (function () {
+    var out = [];
+    var hues = [0, 25, 50, 110, 160, 200, 270];
+    var sats = [0.60, 0.80, 1.00, 1.00, 0.95, 0.85, 0.75, 0.55, 0.35];
+    var vals = [1.00, 1.00, 1.00, 0.85, 0.70, 0.55, 0.42, 0.65, 0.90];
+    function hsv(h, s, v) {
+      var c = v * s, hh = (h % 360) / 60, x = c * (1 - Math.abs((hh % 2) - 1)), m = v - c;
+      var r = 0, g = 0, b = 0;
+      if (hh < 1) { r = c; g = x; }
+      else if (hh < 2) { r = x; g = c; }
+      else if (hh < 3) { g = c; b = x; }
+      else if (hh < 4) { g = x; b = c; }
+      else if (hh < 5) { r = x; b = c; }
+      else { r = c; b = x; }
+      return [r + m, g + m, b + m];
+    }
+    for (var r = 0; r < sats.length; r++) {
+      for (var c = 0; c < hues.length; c++) out.push(hsv(hues[c], sats[r], vals[r]));
+    }
+    out[0] = [1.00, 0.24, 0.22];   // đỏ — mặc định box
+    out[1] = [1.00, 0.34, 0.18];   // cam — mặc định line
+    out[60] = [1.00, 1.00, 1.00];  // trắng
+    out[61] = [0.65, 0.68, 0.72];  // xám
+    out[62] = [0.08, 0.08, 0.09];  // đen
+    return out;
+  })();
   // Các mục trong menu. Mỗi mục là một switch; `apply(on)` (tuỳ chọn) chạy khi bật/tắt.
   // Muốn thêm tính năng game sau này: thêm một mục vào đây và nối `apply` của nó.
   var FEATURES = [
@@ -212,7 +232,7 @@
   // Bố cục: header thương hiệu + nút công cụ; rail dọc bên trái (01/02/03) làm tab; nội dung
   // chia 2 cột thẻ vát góc; chân là thanh trạng thái. Có animation vào/ra, stagger thẻ, chuyển
   // tab trượt, công tắc trượt knob, slider nút kim cương.
-  var ROW = 40, SLIDER_ROW = 52, CHOICE_ROW = 28, COLOR_ROW = 106, CARD_TITLE = 26, CARD_GAP = 10, COL_GAP = 12;
+  var ROW = 40, SLIDER_ROW = 52, CHOICE_ROW = 28, COLOR_ROW = 194, COLOR_SW = 18, COLOR_GAP = 3, COLOR_COLS = 7, CARD_TITLE = 26, CARD_GAP = 10, COL_GAP = 12;
   var HEAD_H = 54, FOOT_H = 30, RAIL_W = 136;
   var MENU = { tab: 0, tabs: ["ESP", "GIAO DIỆN", "MÀU", "HỆ THỐNG"], content: null, tabViews: [], rail: [], foot: null,
                switches: {}, w: 0, h: 0, indicator: null, prevTab: 0, railY: 0 };
@@ -650,47 +670,100 @@
     return CHOICE_ROW;
   }
 
-  // Hàng chọn màu: lưới 4 cột × 4 hàng (16 swatch), chấm giữa đánh dấu màu đang chọn.
+  // Hàng chọn màu: lưới 7×9 = 63 swatch vẽ bằng CALayer; cả bảng dùng 1 tap gesture.
   function drawColorsRow(parent, y, w, item) {
     var row = cls("UIView").alloc().initWithFrame_([0, y, w, COLOR_ROW]);
     if (!row) return COLOR_ROW;
+    row.setBackgroundColor_(clearColor());
     row.setUserInteractionEnabled_(true);
+    row.setTag_(item.rowTag || 0x434F4E00);
     var pal = item.palette || ESP_COLORS;
-    var tagBase = item.tagBase || 0x434F4C00;
-    var sw = 20, gap = 6, cols = 4, x0 = 12, y0 = 4;
-    var chips = [];
-    var mk = function (idx) {
-      var c = pal[idx];
-      if (!c) return;
-      var cx = idx % cols, rr = Math.floor(idx / cols);
-      var chip = cls("UIView").alloc().initWithFrame_([x0 + cx * (sw + gap), y0 + rr * (sw + gap), sw, sw]);
-      if (!chip) return;
-      chip.setBackgroundColor_(rgb(c[0], c[1], c[2], 1));
-      chip.setUserInteractionEnabled_(true);
-      chip.layer().setCornerRadius_(4);
-      chip.layer().setBorderWidth_(1);
-      chip.setTag_(tagBase + idx);
-      var luma = 0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2];
-      var dot = textLabel("•", 14, luma > 0.55 ? rgb(0.05, 0.05, 0.05, 0.95) : rgb(1, 1, 1, 0.95), "Tektur-Medium", 1);
-      if (dot) { dot.setFrame_([0, -1, sw, sw]); dot.setHidden_(true); chip.addSubview_(dot); }
-      var paint = function () {
-        var sel = Number(item.get()) === idx;
+    var gridW = COLOR_COLS * COLOR_SW + (COLOR_COLS - 1) * COLOR_GAP;
+    var x0 = Math.max(12, Math.floor((w - gridW) / 2));
+    var y0 = 4;
+    var L = row.layer();
+    var CellCls = cls("CALayer");
+    for (var i = 0; i < pal.length; i++) {
+      var c = pal[i];
+      if (!c) continue;
+      var cx = i % COLOR_COLS, rr = Math.floor(i / COLOR_COLS);
+      var fx = x0 + cx * (COLOR_SW + COLOR_GAP), fy = y0 + rr * (COLOR_SW + COLOR_GAP);
+      var cell = CellCls ? CellCls.layer() : null;
+      if (cell) {
+        cell.setFrame_([fx, fy, COLOR_SW, COLOR_SW]);
+        cell.setBackgroundColor_(rgb(c[0], c[1], c[2], 1).CGColor());
+        try { cell.setCornerRadius_(3); } catch (eCr) {}
+        L.addSublayer_(cell);
+      } else {
+        var cv = cls("UIView").alloc().initWithFrame_([fx, fy, COLOR_SW, COLOR_SW]);
+        if (!cv) continue;
+        cv.setBackgroundColor_(rgb(c[0], c[1], c[2], 1));
+        cv.setUserInteractionEnabled_(false);
+        row.addSubview_(cv);
+      }
+    }
+    var ring = CellCls ? CellCls.layer() : null;
+    var dot = CellCls ? CellCls.layer() : null;
+    if (ring) {
+      ring.setBackgroundColor_(clearColor().CGColor());
+      ring.setBorderWidth_(2);
+      ring.setCornerRadius_(5);
+      ring.setHidden_(true);
+      L.addSublayer_(ring);
+    }
+    if (dot) {
+      dot.setCornerRadius_(3);
+      dot.setHidden_(true);
+      L.addSublayer_(dot);
+    }
+    var paint = function () {
+      var sel = Number(item.get());
+      if (!(sel >= 0 && sel < pal.length)) {
+        if (ring) { try { ring.setHidden_(true); } catch (eH0) {} }
+        if (dot) { try { dot.setHidden_(true); } catch (eH1) {} }
+        return;
+      }
+      var scx = sel % COLOR_COLS, srr = Math.floor(sel / COLOR_COLS);
+      var sx = x0 + scx * (COLOR_SW + COLOR_GAP), sy = y0 + srr * (COLOR_SW + COLOR_GAP);
+      if (ring) {
         try {
-          chip.layer().setBorderColor_((sel ? rgb(1, 1, 1, 0.95) : rgb(1, 1, 1, 0.18)).CGColor());
-          chip.layer().setBorderWidth_(sel ? 2 : 1);
-          if (dot) dot.setHidden_(!sel);
-        } catch (eC) {}
-      };
-      chips.push(paint);
-      addGesture(chip, "tap", tapHandler(function () {
-        item.set(idx);
-        for (var k = 0; k < chips.length; k++) chips[k]();
-        popAnim(chip, 0.92, 0.12);
-      }));
-      row.addSubview_(chip);
+          ring.setFrame_([sx - 1, sy - 1, COLOR_SW + 2, COLOR_SW + 2]);
+          ring.setBorderColor_(rgb(1, 1, 1, 0.95).CGColor());
+          ring.setHidden_(false);
+        } catch (eR) {}
+      }
+      if (dot) {
+        var sc = pal[sel];
+        var luma = 0.299 * sc[0] + 0.587 * sc[1] + 0.114 * sc[2];
+        try {
+          dot.setFrame_([sx + COLOR_SW / 2 - 3, sy + COLOR_SW / 2 - 3, 6, 6]);
+          dot.setBackgroundColor_((luma > 0.55 ? rgb(0.05, 0.05, 0.05, 0.95) : rgb(1, 1, 1, 0.95)).CGColor());
+          dot.setHidden_(false);
+        } catch (eD) {}
+      }
     };
-    for (var i = 0; i < pal.length; i++) mk(i);
-    for (var q = 0; q < chips.length; q++) chips[q]();
+    addGesture(row, "tap", function (win, g) {
+      var s = 0;
+      try { s = Number(g.state()); } catch (e0) {}
+      if (s !== 3) return;
+      var pt = null;
+      try { pt = g.locationInView_(row); } catch (e1) {}
+      if (!pt) return;
+      var px = Number(pt[0]) - x0, py = Number(pt[1]) - y0;
+      if (px < 0 || py < 0) return;
+      var col = Math.floor(px / (COLOR_SW + COLOR_GAP));
+      var ri = Math.floor(py / (COLOR_SW + COLOR_GAP));
+      if (col < 0 || col >= COLOR_COLS || ri < 0) return;
+      if ((px - col * (COLOR_SW + COLOR_GAP)) > COLOR_SW) return;
+      if ((py - ri * (COLOR_SW + COLOR_GAP)) > COLOR_SW) return;
+      var idx = ri * COLOR_COLS + col;
+      if (idx >= pal.length) return;
+      after(0.02, guard("color", function () {
+        item.set(idx);
+        paint();
+      }));
+    });
+    paint();
     parent.addSubview_(row);
     return COLOR_ROW;
   }
@@ -779,12 +852,12 @@
     if (tab === 2) {
       return [
         { title: "MÀU ESP BOX", items: [
-          { kind: "colors", palette: ESP_COLORS, tagBase: 0x434F4C00,
+          { kind: "colors", palette: ESP_COLORS, rowTag: 0x434F4E00,
             get: function () { return OPTS.boxColor || 0; },
             set: function (v) { OPTS.boxColor = v; applyEspColors(); } }
         ] },
         { title: "MÀU ESP LINE", items: [
-          { kind: "colors", palette: ESP_COLORS, tagBase: 0x434F4D00,
+          { kind: "colors", palette: ESP_COLORS, rowTag: 0x434F4E01,
             get: function () { return OPTS.lineColor === undefined ? 1 : OPTS.lineColor; },
             set: function (v) { OPTS.lineColor = v; applyEspColors(); } }
         ] }
@@ -1012,7 +1085,7 @@
     v.setUserInteractionEnabled_(true);
     v.setBackgroundColor_(clearColor());
     v.setClipsToBounds_(false);
-    if (!plate(v, w, h, 18, 18, C_INK, rgb(1, 1, 1, 0.10), 1, true)) {
+    if (!plate(v, w, h, 18, 18, C_INK, rgb(1, 1, 1, 0.10), 1)) {
       v.setBackgroundColor_(C_INK);
       v.layer().setBorderWidth_(1);
       v.layer().setBorderColor_(rgb(1, 1, 1, 0.10).CGColor());

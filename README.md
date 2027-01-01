@@ -109,7 +109,7 @@ SpringBoard.
   như 4.4). Cần jinsb 2.4+ vì phải có `__jinsb.tools` (C/F/mem) và `__memory`/`__address`.
   - Tab ESP có công tắc riêng cho từng phần: `ESP BOX`, `ESP Tên`, `ESP Số thứ tự`, `ESP Máu`,
     `ESP Khoảng cách`, `ESP Line`, `ESP Đếm địch`. Tab **MÀU** có 2 thẻ chọn màu cho khung và line
-    (16 màu mỗi bên), áp dụng ngay khi chọn.
+    (63 màu mỗi bên), áp dụng ngay khi chọn.
   - Bảng tên là hình chữ nhật nền đen trong suốt đặt trên khung: ô số thứ tự nền xanh ở đầu
     (1, 2, 3…), tên người chơi chữ trắng căn giữa; khoảng cách (`m`) nằm dưới khung.
   - Thanh máu bên trái; khung viền đỏ; mọi phần đều ẩn/hiện độc lập theo công tắc.
@@ -150,10 +150,14 @@ SpringBoard.
     `TRÊN`. Bỏ gốc theo local player cũ; mỗi target vẫn chỉ 1 `setTransform`. Card nội dung tự
     dựng lại khi bật/tắt Line để hàng chọn ẩn/hiện; chiều cao panel tăng nhẹ (0,90×màn hình) để
     card 4 switch + hàng chọn vẫn vừa trên màn nhỏ.
-  - **4.10:** thêm tab **MÀU** (rail 04) gồm 2 thẻ **MÀU ESP BOX** và **MÀU ESP LINE**, mỗi thẻ
-    lưới 16 swatch 4×4; bấm là đổi ngay màu viền box/đường line cho mọi khung đang vẽ (không cần
-    bật lại ESP), chấm giữa swatch đánh dấu màu đang chọn. Mặc định box Đỏ, line Cam; palette nằm
-    trong `ESP_COLORS`. Icon rail của tab Màu là icon palette vẽ bằng `CAShapeLayer`.
+  - **4.10:** thêm tab **MÀU** (rail 03) gồm 2 thẻ **MÀU ESP BOX** và **MÀU ESP LINE**; bấm là đổi
+    ngay màu viền box/đường line cho mọi khung đang vẽ (không cần bật lại ESP), chấm giữa swatch
+    đánh dấu màu đang chọn. Mặc định box Đỏ, line Cam; palette nằm trong `ESP_COLORS`. Icon rail
+    của tab Màu là icon palette vẽ bằng `CAShapeLayer`.
+  - **4.11:** tab MÀU mở rộng lên **63 màu (7×9)** mỗi bên; lưới vẽ bằng `CALayer` (không tạo 63
+    UIView + 63 gesture mỗi bảng), cả bảng dùng **1 tap gesture** rồi tính swatch theo toạ độ. Bỏ
+    **shadow lớn của panel** (chỉ giữ viền hairline) để giảm tải GPU khi mở menu. Màu vẫn mặc định
+    đỏ/cam; 3 ô cuối là trắng/xám/đen.
   - **Tắt ghi log mặc định:** `logd` không ghi gì khi `LOG_ON=false` nên không có dòng log nào,
     không lưu bộ đệm (nút "Sao chép log" chỉ còn phần tiêu đề). Bật lại bằng công tắc **"Ghi log
     chẩn đoán"** trong tab HỆ THỐNG, hoặc bật switch `log` trong cấu hình jinsb.

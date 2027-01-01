@@ -489,14 +489,24 @@ assert.ok(findByText(panel, "ESP: thiếu image") || true, "chân menu có trạ
 tapView(findByText(panel, "MÀU")._superview);
 assert.ok(findByText(panel, "MÀU ESP BOX"), "tab Màu có thẻ box");
 assert.ok(findByText(panel, "MÀU ESP LINE"), "tab Màu có thẻ line");
-let swBox = null, swLine = null;
+let rowBox = null, rowLine = null;
 walk(panel, v => {
-  if (v._tag === 0x434F4C05) swBox = v;
-  if (v._tag === 0x434F4D0A) swLine = v;
+  if (v._tag === 0x434F4E00) rowBox = v;
+  if (v._tag === 0x434F4E01) rowLine = v;
 });
-assert.ok(swBox && swLine, "có đủ swatch màu box/line");
-tapView(swBox);
-tapView(swLine);
+assert.ok(rowBox && rowLine, "có bảng màu box/line");
+const gBoxColor = findGesture(rowBox, "UITapGestureRecognizer");
+const gLineColor = findGesture(rowLine, "UITapGestureRecognizer");
+assert.ok(gBoxColor && gLineColor, "bảng màu có tap gesture");
+const colorPoint = (row) => {
+  const w = row._frame[2];
+  const gx = Math.max(12, Math.floor((w - (7 * 18 + 6 * 3)) / 2));
+  return [gx + 3 * (18 + 3) + 9, 4 + 1 * (18 + 3) + 9];   // swatch #10
+};
+fire(gBoxColor, 3, colorPoint(rowBox));
+runTimers(rt.now + 100);
+fire(gLineColor, 3, colorPoint(rowLine));
+runTimers(rt.now + 100);
 assert.ok(!rt.logs.some(l => l.includes("ESP tick:")), "đổi màu không lỗi runtime");
 
 // --- trang bị/Hệ thống: chẩn đoán il2cpp

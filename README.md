@@ -83,10 +83,17 @@ Tweak thứ hai trong cùng repo, chạy **trong app Free Fire VN** (`com.garena
 SpringBoard.
 
 - **Nút Δ nổi** trên game: kéo để dời, thả thì bám mép trái/phải, chạm để mở/đóng menu.
-- **Menu kiểu mod menu** (theo bố cục tham chiếu): thanh trên có logo Δ + tên + nút ✕, thanh tab
-  (`ESP` · `Giao diện` · `Thông tin`), nội dung chia **2 cột thẻ** (card bo tròn, tiêu đề nhỏ),
-  hàng switch có tên + dòng mô tả, hàng thanh trượt kéo được có giá trị bên phải, chân menu là dòng
-  trạng thái ESP. Kéo thanh trên để dời menu.
+- **Giao diện Delta Client** (`v4.0`): nền than chì gần đen, ngôn ngữ **cắt vát** lấy từ hình tam
+  giác Δ (góc trên-phải và dưới-trái của panel, thẻ, nút, công tắc đều vát), viền hairline, chữ
+  mono cho nhãn/trạng thái, nhấn ember cam đỏ.
+  - Header: logo Δ vát phát sáng + wordmark `DELTA` / `CLIENT · FFVN`, chip phiên bản, nút ⧉ sao
+    chép log và ✕ đóng (kéo header để dời panel).
+  - **Rail dọc bên trái** (01 ESP · 02 GIAO DIỆN · 03 HỆ THỐNG) làm tab, vạch ember trượt theo tab.
+  - Nội dung **2 cột thẻ** (card vát góc, tiêu đề có gạch ember), hàng switch vát với knob vuông bo,
+    hàng thanh trượt với nút kim cương, hàng hành động (ví dụ *Sao chép log*) và hàng thông tin.
+  - Animation: panel mở bằng fade + trượt + scale nhẹ, đóng nhanh hơn; thẻ hiện so le khi đổi tab;
+    rail trượt vạch; công tắc đổi màu + knob trượt; chạm có pop nhẹ; nút Δ có vòng Δ vát thở.
+  - Chân panel: chấm trạng thái (ember/đỏ/xám) + dòng trạng thái ESP, tag `DELTA CLIENT · FFVN`.
 - Các mục: **Bám mép khi thả**, **Rung khi chạm**, **Khóa nút Δ**, **ESP người chơi**, và
   **Chẩn đoán il2cpp**. Mỗi mục là một phần tử trong `FEATURES` ở đầu `tweak.js`; thêm `apply(on)`
   là nối xong.

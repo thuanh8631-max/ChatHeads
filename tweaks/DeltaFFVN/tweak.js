@@ -17,15 +17,9 @@
 (function () {
   "use strict";
 
-  var VERSION = "3.2";
+  var VERSION = "4.0";
   var TAG = 0x444C5441;                 // "DLTA"
-  var ACCENT = [1.0, 0.32, 0.16];       // cam đỏ
-  var ROW_H = 44;
-  var ROW_GAP = 4;
-  var PAD = 10;
-  var HEADER_H = 44;
-  var FOOT_H = 16;
-
+  var ACCENT = [1.0, 0.34, 0.18];       // ember cam đỏ
   // Các mục trong menu. Mỗi mục là một switch; `apply(on)` (tuỳ chọn) chạy khi bật/tắt.
   // Muốn thêm tính năng game sau này: thêm một mục vào đây và nối `apply` của nó.
   var FEATURES = [
@@ -185,11 +179,26 @@
   }
 
   // ---------------- giao diện menu ----------------
-  // Menu kiểu mod menu: thanh trên (logo + tên + đóng), thanh tab, các thẻ (card) chứa hàng
-  // công tắc / thanh trượt / dòng chữ, chân menu là dòng trạng thái.
-  var ROW = 38, SLIDER_ROW = 50, CARD_TITLE = 22, CARD_GAP = 8, COL_GAP = 10;
-  var MENU = { tab: 0, tabs: ["ESP", "Giao diện", "Thông tin"], content: null, tabViews: [], foot: null, w: 0, h: 0 };
+  // Thiết kế "Delta Client": nền than chì gần đen, đường cắt vát (chamfer) đặc trưng lấy từ
+  // hình tam giác Δ, nét viền hairline, chữ mono cho số/trạng thái, nhấn ember cam đỏ.
+  // Bố cục: header thương hiệu + nút công cụ; rail dọc bên trái (01/02/03) làm tab; nội dung
+  // chia 2 cột thẻ vát góc; chân là thanh trạng thái. Có animation vào/ra, stagger thẻ, chuyển
+  // tab trượt, công tắc trượt knob, slider nút kim cương.
+  var ROW = 40, SLIDER_ROW = 52, CARD_TITLE = 26, CARD_GAP = 10, COL_GAP = 12;
+  var HEAD_H = 54, FOOT_H = 30, RAIL_W = 136;
+  var MENU = { tab: 0, tabs: ["ESP", "GIAO DIỆN", "HỆ THỐNG"], content: null, tabViews: [], rail: [], foot: null,
+               switches: {}, w: 0, h: 0, indicator: null, prevTab: 0, railY: 0 };
   var OPTS = { name: true, hp: true, size: null, opacity: null };
+
+  var C_INK = rgb(0.032, 0.036, 0.05, 0.965);
+  var C_SURF = rgb(0.055, 0.064, 0.088, 0.92);
+  var C_SURF2 = rgb(1, 1, 1, 0.04);
+  var C_LINE = rgb(1, 1, 1, 0.09);
+  var C_TXT = rgb(0.95, 0.96, 0.98, 1);
+  var C_MUT = rgb(0.55, 0.59, 0.68, 1);
+  var C_DIM = rgb(0.37, 0.41, 0.49, 1);
+  var C_OK = rgb(0.38, 1.0, 0.58, 1);
+  var C_ERR = rgb(1.0, 0.30, 0.26, 1);
 
   function optSize() {
     if (OPTS.size === null) OPTS.size = clamp(Math.round(numberValue(pref("size"), 52)), 40, 84);
@@ -200,58 +209,204 @@
     return OPTS.opacity;
   }
 
+  function uiFont(name, size, bold) {
+    try {
+      if (name) { var f = cls("UIFont").fontWithName_size_(name, size); if (f) return f; }
+    } catch (e) {}
+    return bold ? cls("UIFont").boldSystemFontOfSize_(size) : cls("UIFont").systemFontOfSize_(size);
+  }
+  function textLabel(text, size, color, fontName, align, bold) {
+    var l = null;
+    try { l = cls("UILabel").alloc().initWithFrame_([0, 0, 0, 0]); } catch (e) { return null; }
+    if (!l) return null;
+    try {
+      l.setText_(text || "");
+      l.setTextColor_(color);
+      l.setBackgroundColor_(clearColor());
+      l.setFont_(uiFont(fontName, size, !!bold));
+      if (align !== undefined && align !== null) l.setTextAlignment_(align);
+      l.setNumberOfLines_(1);
+    } catch (e2) {}
+    return l;
+  }
+
+  // Mode: hiệu ứng vẽ hình (không dùng block). Trả về true nếu gắn được.
+  function caAnim(view, keyPath, from, to, dur, timing, key) {
+    if (!view) return false;
+    try {
+      var A = cls("CABasicAnimation"), N = cls("NSNumber");
+      if (!A || !N) return false;
+      var a = A.animationWithKeyPath_(keyPath);
+      if (!a) return false;
+      if (from !== undefined && from !== null) a.setFromValue_(N.numberWithDouble_(from));
+      if (to !== undefined && to !== null) a.setToValue_(N.numberWithDouble_(to));
+      a.setDuration_(dur);
+      a.setRemovedOnCompletion_(true);
+      if (timing) {
+        var TF = cls("CAMediaTimingFunction");
+        if (TF) { var tf = TF.functionWithName_(timing); if (tf) a.setTimingFunction_(tf); }
+      }
+      view.layer().addAnimation_forKey_(a, key || ("delta." + keyPath));
+      return true;
+    } catch (e) { return false; }
+  }
+  function popAnim(view, peak, dur) {
+    if (!view) return;
+    try {
+      var A = cls("CAKeyframeAnimation"), N = cls("NSNumber");
+      if (!A || !N) return;
+      var a = A.animationWithKeyPath_("transform.scale");
+      if (!a) return;
+      var big = peak || 1.03;
+      a.setValues_([N.numberWithDouble_(1), N.numberWithDouble_(big), N.numberWithDouble_(1)]);
+      a.setKeyTimes_([0, 0.4, 1]);
+      a.setDuration_(dur || 0.22);
+      a.setRemovedOnCompletion_(true);
+      view.layer().addAnimation_forKey_(a, "delta.tap");
+    } catch (e) {}
+  }
+  function fadeSlide(view, dx, dy, dur) {
+    if (!view) return;
+    caAnim(view, "opacity", 0, 1, dur || 0.24, "easeOut", "delta.fade");
+    if (dx) caAnim(view, "transform.translation.x", dx, 0, dur || 0.24, "easeOut", "delta.slidex");
+    if (dy) caAnim(view, "transform.translation.y", dy, 0, dur || 0.24, "easeOut", "delta.slidey");
+  }
+
+  // Đường cắt vát đặc trưng: cắt 2 góc chéo (trên-phải và dưới-trái).
+  function chamferPath(w, h, cutTR, cutBL, radius) {
+    try {
+      var p = cls("UIBezierPath").bezierPath();
+      if (!p) return null;
+      var c1 = Math.max(0, Math.min(cutTR, Math.min(w, h) / 2));
+      var c2 = Math.max(0, Math.min(cutBL, Math.min(w, h) / 2));
+      p.moveToPoint_([0, 0]);
+      p.addLineToPoint_([w - c1, 0]);
+      if (c1 > 0) p.addLineToPoint_([w, c1]);
+      p.addLineToPoint_([w, h - c2]);
+      if (c2 > 0) p.addLineToPoint_([w - c2, h]);
+      p.addLineToPoint_([0, h]);
+      p.closePath();
+      return p;
+    } catch (e) { return null; }
+  }
+  // Đặt một tấm nền vát góc phía sau nội dung của view (sublayer index 0).
+  function plate(view, w, h, tr, bl, fill, stroke, sw, shadow) {
+    if (!view) return null;
+    try {
+      var p = chamferPath(w, h, tr, bl);
+      if (!p) return null;
+      var s = cls("CAShapeLayer").layer();
+      if (!s) return null;
+      s.setFrame_([0, 0, w, h]);
+      s.setPath_(p.CGPath());
+      s.setFillColor_(fill.CGColor());
+      if (stroke) { s.setStrokeColor_(stroke.CGColor()); s.setLineWidth_(sw || 1); }
+      if (shadow) {
+        var L = view.layer();
+        L.setShadowColor_(rgb(0, 0, 0, 1).CGColor());
+        L.setShadowOpacity_(0.55);
+        L.setShadowRadius_(24);
+        L.setShadowOffset_([0, 10]);
+        try { L.setShadowPath_(p.CGPath()); } catch (eSP) {}
+      }
+      view.layer().insertSublayer_atIndex_(s, 0);
+      return s;
+    } catch (e) { return null; }
+  }
+  function setOpaquePlate(view, w, h, tr, bl, fill, stroke, sw) {
+    // Dự phòng nếu CAShapeLayer không dùng được: nền chữ nhật + viền mảnh.
+    try {
+      view.setBackgroundColor_(fill);
+      view.layer().setBorderWidth_(sw || 1);
+      view.layer().setBorderColor_((stroke || fill).CGColor());
+      view.layer().setCornerRadius_(10);
+    } catch (e) {}
+  }
+
   // Sao chép log chẩn đoán: đưa vào bảng nhớ tạm rồi gọi UIPasteboard.
   function copyLog() {
     var text = "DeltaFFVN " + VERSION + "\n" + LOGBUF.join("\n");
+    var ok = false;
     try {
       var pb = cls("UIPasteboard").generalPasteboard();
-      if (pb && responds(pb, "setString:")) { pb.setString_(text); setStatus("Đã sao chép log (" + LOGBUF.length + " dòng)"); return; }
+      if (pb && responds(pb, "setString:")) { pb.setString_(text); ok = true; }
     } catch (e) {}
-    try {
-      var pb2 = cls("UIPasteboard").generalPasteboard();
-      if (pb2 && responds(pb2, "setString:") && pb2.setString_(text)) {
-        setStatus("Đã sao chép log (" + LOGBUF.length + " dòng)"); return;
-      }
-    } catch (e2) {}
+    if (ok) { setStatus("Đã sao chép " + LOGBUF.length + " dòng log"); return; }
     setStatus("Không sao chép được log");
   }
 
+  // Công tắc: track vát góc, knob vuông bo (không tròn generic), trượt có animation.
   function buildSwitch(on) {
-    var track = cls("UIView").alloc().initWithFrame_([0, 0, 44, 26]);
+    var track = cls("UIView").alloc().initWithFrame_([0, 0, 44, 24]);
     if (!track) return null;
-    track.setBackgroundColor_(rgb(0.22, 0.24, 0.29, 1));
-    track.layer().setCornerRadius_(13);
-    var knob = cls("UIView").alloc().initWithFrame_([2, 2, 22, 22]);
-    if (!knob) return null;
-    knob.setBackgroundColor_(rgb(1, 1, 1, 1));
-    knob.layer().setCornerRadius_(11);
+    track.setUserInteractionEnabled_(false);
+    var sw = { track: track, knob: null, on: !!on };
+    if (!plate(track, 44, 24, 7, 7, rgb(0.12, 0.145, 0.19, 1), rgb(1, 1, 1, 0.12), 1)) {
+      track.setBackgroundColor_(rgb(0.12, 0.145, 0.19, 1));
+      track.layer().setCornerRadius_(7);
+    }
+    var knob = cls("UIView").alloc().initWithFrame_([3, 3, 18, 18]);
+    if (!knob) return sw;
+    knob.setBackgroundColor_(rgb(0.97, 0.98, 1, 1));
+    knob.layer().setCornerRadius_(5);
+    try {
+      knob.layer().setShadowColor_(rgb(0, 0, 0, 1).CGColor());
+      knob.layer().setShadowOpacity_(0.35);
+      knob.layer().setShadowRadius_(4);
+      knob.layer().setShadowOffset_([0, 1]);
+    } catch (eK) {}
     track.addSubview_(knob);
-    var sw = { track: track, knob: knob };
+    sw.knob = knob;
     sw.paint = function (v) {
+      v = !!v;
+      var old = sw.on; sw.on = v;
       try {
-        track.setBackgroundColor_(v ? rgb(ACCENT[0], ACCENT[1], ACCENT[2], 1) : rgb(0.22, 0.24, 0.29, 1));
-        knob.setFrame_([v ? 20 : 2, 2, 22, 22]);
+        var tx = v ? 20 : 0;
+        knob.setTransform_([1, 0, 0, 1, tx, 0]);
+        caAnim(knob, "transform.translation.x", old === v ? tx : (v ? 0 : 20), tx, 0.18, "easeOut", "delta.knob");
+        if (sw._trackLayer) sw._trackLayer.setFillColor_((v ? rgb(ACCENT[0], ACCENT[1], ACCENT[2], 1) : rgb(0.12, 0.145, 0.19, 1)).CGColor());
+        else track.setBackgroundColor_(v ? rgb(ACCENT[0], ACCENT[1], ACCENT[2], 1) : rgb(0.12, 0.145, 0.19, 1));
       } catch (e) {}
+      try {
+        track.layer().setBorderColor_((v ? rgb(ACCENT[0], ACCENT[1], ACCENT[2], 0.9) : rgb(1, 1, 1, 0.12)).CGColor());
+      } catch (e2) {}
     };
+    sw._trackLayer = null;
+    try {
+      var stl = track.layer().sublayers();
+      var arr = asList(stl);
+      if (arr.length) sw._trackLayer = arr[0];
+    } catch (e3) {}
     sw.paint(!!on);
     return sw;
+  }
+
+  function sectionHead(parent, x, y, text, w) {
+    var tick = cls("UIView").alloc().initWithFrame_([x, y + 3, 3, 10]);
+    if (tick) { tick.setBackgroundColor_(rgb(ACCENT[0], ACCENT[1], ACCENT[2], 1)); parent.addSubview_(tick); }
+    var t = textLabel(text, 9, C_MUT, "Menlo-Bold", 0);
+    if (t) { t.setFrame_([x + 9, y, (w || 200) - 9, 16]); parent.addSubview_(t); }
   }
 
   function drawSwitchRow(parent, y, w, item) {
     var row = cls("UIView").alloc().initWithFrame_([0, y, w, ROW]);
     if (!row) return ROW;
     row.setUserInteractionEnabled_(true);
-    var title = makeLabel(item.title, 14, rgb(0.95, 0.96, 0.98, 1), false, 0);
-    if (title) { title.setFrame_([12, 3, w - 70, 18]); row.addSubview_(title); }
-    var desc = makeLabel(item.desc || "", 11, rgb(0.55, 0.58, 0.65, 1), false, 0);
-    if (desc) { desc.setFrame_([12, 21, w - 70, 14]); row.addSubview_(desc); }
+    var title = textLabel(item.title, 14, C_TXT, "AvenirNext-Medium", 0);
+    if (title) { title.setFrame_([12, 4, w - 66, 19]); row.addSubview_(title); }
+    var desc = textLabel(item.desc || "", 11, C_MUT, null, 0);
+    if (desc) { desc.setFrame_([12, 22, w - 66, 15]); row.addSubview_(desc); }
     var sw = buildSwitch(!!item.get());
-    if (sw) { sw.track.setFrame_([w - 56, 7, 44, 26]); row.addSubview_(sw.track); }
-    if (item.key && sw) MENU.switches[item.key] = sw;
+    if (sw) {
+      sw.track.setFrame_([w - 56, 8, 44, 24]);
+      row.addSubview_(sw.track);
+      if (item.key) MENU.switches[item.key] = sw;
+    }
     addGesture(row, "tap", tapHandler(function () {
       var v = !item.get();
       item.set(v);
       if (sw) sw.paint(v);
+      popAnim(sw ? sw.track : row, 1.06, 0.18);
     }));
     parent.addSubview_(row);
     return ROW;
@@ -261,28 +416,40 @@
     var row = cls("UIView").alloc().initWithFrame_([0, y, w, SLIDER_ROW]);
     if (!row) return SLIDER_ROW;
     row.setUserInteractionEnabled_(true);
-    var title = makeLabel(item.title, 14, rgb(0.95, 0.96, 0.98, 1), false, 0);
-    if (title) { title.setFrame_([12, 3, w - 100, 18]); row.addSubview_(title); }
-    var val = makeLabel("", 12, rgb(ACCENT[0], ACCENT[1], ACCENT[2], 1), true, 2);
-    if (val) { val.setFrame_([w - 100, 3, 88, 18]); row.addSubview_(val); }
-    var tw = w - 24;
-    var track = cls("UIView").alloc().initWithFrame_([12, 32, tw, 4]);
+    var title = textLabel(item.title, 14, C_TXT, "AvenirNext-Medium", 0);
+    if (title) { title.setFrame_([12, 4, w - 110, 19]); row.addSubview_(title); }
+    var val = textLabel("", 11, rgb(1.0, 0.55, 0.34, 1), "Menlo-Bold", 2);
+    if (val) { val.setFrame_([w - 104, 4, 88, 19]); row.addSubview_(val); }
+    var tw = w - 26;
+    var track = cls("UIView").alloc().initWithFrame_([13, 36, tw, 4]);
     if (!track) return SLIDER_ROW;
-    track.setBackgroundColor_(rgb(1, 1, 1, 0.14));
+    track.setBackgroundColor_(rgb(1, 1, 1, 0.10));
     track.setUserInteractionEnabled_(true);
     track.layer().setCornerRadius_(2);
     var fill = cls("UIView").alloc().initWithFrame_([0, 0, 2, 4]);
     if (fill) { fill.setBackgroundColor_(rgb(ACCENT[0], ACCENT[1], ACCENT[2], 1)); fill.layer().setCornerRadius_(2); track.addSubview_(fill); }
-    var knob = cls("UIView").alloc().initWithFrame_([0, -5, 14, 14]);
-    if (knob) { knob.setBackgroundColor_(rgb(1, 1, 1, 1)); knob.layer().setCornerRadius_(7); track.addSubview_(knob); }
-    var paint = function () {
+    var knob = cls("UIView").alloc().initWithFrame_([0, -6, 14, 14]);
+    if (knob) {
+      knob.setBackgroundColor_(rgb(0.97, 0.98, 1, 1));
+      knob.layer().setCornerRadius_(3);
+      knob.setTransform_([0.7071, 0.7071, -0.7071, 0.7071, 0, 0]);   // hình thoi 45°
+      track.addSubview_(knob);
+    }
+    var lastF = null;
+    var paint = function (animate) {
       var v = Number(item.get());
       var f = clamp((v - item.min) / Math.max(1, item.max - item.min), 0, 1);
+      var prev = lastF === null ? f : lastF;
+      lastF = f;
       if (fill) fill.setFrame_([0, 0, Math.max(2, tw * f), 4]);
-      if (knob) knob.setFrame_([clamp(tw * f - 7, -2, tw - 12), -5, 14, 14]);
+      if (knob) {
+        var kx = tw * f - 7;
+        knob.setTransform_([0.7071, 0.7071, -0.7071, 0.7071, kx, 0]);
+        if (animate) caAnim(knob, "transform.translation.x", tw * prev - 7, kx, 0.12, "easeOut", "delta.knobx");
+      }
       if (val) val.setText_(item.text(v));
     };
-    paint();
+    paint(false);
     addGesture(track, "pan", function (win, g) {
       var s = 0;
       try { s = Number(g.state()); } catch (e) {}
@@ -294,278 +461,440 @@
       var step = item.step || 1;
       var v = clamp(Math.round((item.min + (item.max - item.min) * f) / step) * step, item.min, item.max);
       item.set(v);
-      paint();
+      paint(true);
     });
     row.addSubview_(track);
     parent.addSubview_(row);
     return SLIDER_ROW;
   }
 
-  function drawTextRow(parent, y, w, item) {
+  function drawInfoRow(parent, y, w, item) {
     var row = cls("UIView").alloc().initWithFrame_([0, y, w, ROW]);
     if (!row) return ROW;
     row.setUserInteractionEnabled_(true);
-    var title = makeLabel(item.title, 14, rgb(0.95, 0.96, 0.98, 1), false, 0);
-    if (title) { title.setFrame_([12, 3, w - 24, 18]); row.addSubview_(title); }
-    var desc = makeLabel(item.desc || "", 11, rgb(0.55, 0.58, 0.65, 1), false, 0);
-    if (desc) { desc.setFrame_([12, 21, w - 24, 14]); row.addSubview_(desc); }
-    if (item.action) addGesture(row, "tap", tapHandler(function () { item.action(); }));
+    var title = textLabel(item.title, 13, C_TXT, "AvenirNext-Medium", 0);
+    if (title) { title.setFrame_([12, 4, w - 26, 19]); row.addSubview_(title); }
+    var desc = textLabel(item.desc || "", 11, C_MUT, null, 0);
+    if (desc) { desc.setFrame_([12, 22, w - 26, 15]); row.addSubview_(desc); }
+    if (item.action) addGesture(row, "tap", tapHandler(function () { item.action(); popAnim(row, 0.99, 0.16); }));
     parent.addSubview_(row);
     return ROW;
   }
 
-  function drawCard(parent, x, y, cw, title, items) {
-    var h = CARD_TITLE + 6;
-    for (var i = 0; i < items.length; i++) h += (items[i].kind === "slider" ? SLIDER_ROW : ROW);
-    var card = cls("UIView").alloc().initWithFrame_([x, y, cw, h]);
-    if (!card) return y + h + CARD_GAP;
-    card.setBackgroundColor_(rgb(1, 1, 1, 0.045));
-    card.setUserInteractionEnabled_(true);
-    card.layer().setCornerRadius_(12);
-    var t = makeLabel(title, 11, rgb(0.55, 0.58, 0.65, 1), true, 0);
-    if (t) { t.setFrame_([12, 7, cw - 24, 14]); card.addSubview_(t); }
-    var ry = CARD_TITLE;
-    for (var j = 0; j < items.length; j++) {
-      var it = items[j];
-      if (it.kind === "slider") ry += drawSliderRow(card, ry, cw, it);
-      else if (it.kind === "info") ry += drawTextRow(card, ry, cw, it);
-      else ry += drawSwitchRow(card, ry, cw, it);
-    }
-    parent.addSubview_(card);
-    return y + h + CARD_GAP;
+  function drawActionRow(parent, y, w, item) {
+    var row = cls("UIView").alloc().initWithFrame_([0, y, w, ROW]);
+    if (!row) return ROW;
+    row.setUserInteractionEnabled_(true);
+    var title = textLabel(item.title, 13, rgb(1.0, 0.56, 0.36, 1), "AvenirNext-DemiBold", 0);
+    if (title) { title.setFrame_([12, 4, w - 34, 19]); row.addSubview_(title); }
+    var desc = textLabel(item.desc || "", 11, C_MUT, null, 0);
+    if (desc) { desc.setFrame_([12, 22, w - 34, 15]); row.addSubview_(desc); }
+    var chev = textLabel("›", 20, rgb(1.0, 0.56, 0.36, 1), "Menlo-Bold", 2);
+    if (chev) { chev.setFrame_([w - 26, 4, 16, 24]); row.addSubview_(chev); }
+    addGesture(row, "tap", tapHandler(function () { if (item.action) item.action(); popAnim(row, 0.99, 0.16); }));
+    parent.addSubview_(row);
+    return ROW;
   }
 
-  // Nội dung từng tab: mảng cột, mỗi cột là mảng thẻ (card). Bố cục 2 cột như mod menu.
+  function cardHeight(items) {
+    var h = CARD_TITLE + 4;
+    for (var i = 0; i < items.length; i++) h += (items[i].kind === "slider" ? SLIDER_ROW : ROW);
+    return h + 8;
+  }
+  function drawCard(parent, x, y, cw, card) {
+    var h = cardHeight(card.items);
+    var view = cls("UIView").alloc().initWithFrame_([x, y, cw, h]);
+    if (!view) return null;
+    view.setUserInteractionEnabled_(true);
+    if (!plate(view, cw, h, 12, 0, C_SURF, C_LINE, 1)) setOpaquePlate(view, cw, h, 12, 0, C_SURF, C_LINE, 1);
+    sectionHead(view, 12, 8, card.title, cw - 24);
+    var ry = CARD_TITLE;
+    for (var i = 0; i < card.items.length; i++) {
+      var it = card.items[i];
+      if (it.kind === "slider") ry += drawSliderRow(view, ry, cw, it);
+      else if (it.kind === "action") ry += drawActionRow(view, ry, cw, it);
+      else if (it.kind === "info") ry += drawInfoRow(view, ry, cw, it);
+      else ry += drawSwitchRow(view, ry, cw, it);
+    }
+    parent.addSubview_(view);
+    return view;
+  }
+
+  // Nội dung từng tab: mảng thẻ (card).
   function menuItems(tab) {
     if (tab === 0) {
       return [
-        [ { title: "ESP", items: [
-            { kind: "switch", title: "ESP người chơi", key: "esp", desc: "Khung + tên + HP",
-              get: function () { return featureOn("esp"); }, set: function (v) { setFeature("esp", v); } },
-            { kind: "switch", title: "Hiện tên", desc: "Tên trên khung",
-              get: function () { return !!OPTS.name; }, set: function (v) { OPTS.name = v; } },
-            { kind: "switch", title: "Hiện HP", desc: "HP cạnh tên",
-              get: function () { return !!OPTS.hp; }, set: function (v) { OPTS.hp = v; } }
-          ] } ],
-        [ { title: "Chẩn đoán", items: [
-            { kind: "switch", title: "Chẩn đoán il2cpp", key: "probe", desc: "Ghi log API + player",
-              get: function () { return featureOn("probe"); }, set: function (v) { setFeature("probe", v); } }
-          ] } ]
+        { title: "NHẬN DIỆN", items: [
+          { kind: "switch", title: "ESP người chơi", key: "esp", desc: "Khung + tên + khoảng cách",
+            get: function () { return featureOn("esp"); }, set: function (v) { setFeature("esp", v); } },
+          { kind: "switch", title: "Hiện tên", desc: "Tên trên khung",
+            get: function () { return !!OPTS.name; }, set: function (v) { OPTS.name = v; } },
+          { kind: "switch", title: "Hiện HP", desc: "Thanh máu cạnh khung",
+            get: function () { return !!OPTS.hp; }, set: function (v) { OPTS.hp = v; } }
+        ] },
+        { title: "TRẠNG THÁI", items: [
+          { kind: "info", title: ESP.status || "ESP: tắt", desc: "Kênh dữ liệu il2cpp" },
+          { kind: "info", title: "Camera " + (ESP.camPick ? "đã bắt" : "chưa bắt"), desc: "allCameras → pixel lớn nhất" }
+        ] }
       ];
     }
     if (tab === 1) {
       return [
-        [ { title: "Nút Δ", items: [
-            { kind: "switch", title: "Bám mép khi thả", key: "snap", desc: "Bám mép trái/phải",
-              get: function () { return featureOn("snap"); }, set: function (v) { setFeature("snap", v); } },
-            { kind: "switch", title: "Rung khi chạm", key: "haptic", desc: "Rung nhẹ khi bấm",
-              get: function () { return featureOn("haptic"); }, set: function (v) { setFeature("haptic", v); } },
-            { kind: "switch", title: "Khóa nút Δ", key: "lock", desc: "Không kéo được nút",
-              get: function () { return featureOn("lock"); }, set: function (v) { setFeature("lock", v); } }
-          ] } ],
-        [ { title: "Kích thước", items: [
-            { kind: "slider", title: "Kích thước nút", min: 40, max: 84, step: 4,
-              text: function (v) { return v + " pt"; },
-              get: function () { return optSize(); }, set: function (v) { OPTS.size = v; refreshButton(); } },
-            { kind: "slider", title: "Độ đậm nút", min: 40, max: 100, step: 5,
-              text: function (v) { return v + "%"; },
-              get: function () { return optOpacity(); }, set: function (v) { OPTS.opacity = v; refreshButton(); } }
-          ] } ]
+        { title: "NÚT NỔI", items: [
+          { kind: "switch", title: "Bám mép khi thả", key: "snap", desc: "Bám mép trái/phải",
+            get: function () { return featureOn("snap"); }, set: function (v) { setFeature("snap", v); } },
+          { kind: "switch", title: "Rung khi chạm", key: "haptic", desc: "Rung nhẹ khi bấm",
+            get: function () { return featureOn("haptic"); }, set: function (v) { setFeature("haptic", v); } },
+          { kind: "switch", title: "Khóa nút Δ", key: "lock", desc: "Không kéo được nút",
+            get: function () { return featureOn("lock"); }, set: function (v) { setFeature("lock", v); } }
+        ] },
+        { title: "KÍCH THƯỚC", items: [
+          { kind: "slider", title: "Kích thước nút", min: 40, max: 84, step: 4,
+            text: function (v) { return v + " pt"; },
+            get: function () { return optSize(); }, set: function (v) { OPTS.size = v; refreshButton(); } },
+          { kind: "slider", title: "Độ đậm nút", min: 40, max: 100, step: 5,
+            text: function (v) { return v + "%"; },
+            get: function () { return optOpacity(); }, set: function (v) { OPTS.opacity = v; refreshButton(); } }
+        ] }
       ];
     }
     return [
-      [ { title: "Delta FFVN", items: [
-          { kind: "info", title: "Phiên bản " + VERSION, desc: "Menu nổi cho Free Fire VN" },
-          { kind: "info", title: "jinsb tools: " + (toolsOf() ? "có" : "không"), desc: "__jinsb.tools / __memory" },
-          { kind: "info", title: "Thiết bị " + (device.model || "?"), desc: "iOS " + (device.system || "?") + " · " + st.sw + "x" + st.sh },
-          { kind: "info", title: ESP.status || "ESP: tắt", desc: "Trạng thái ESP" }
-        ] } ]
+      { title: "CÔNG CỤ", items: [
+        { kind: "action", title: "Sao chép log chẩn đoán", desc: LOGBUF.length + " dòng trong bộ đệm · UIPasteboard", action: function () { copyLog(); } },
+        { kind: "switch", title: "Chẩn đoán il2cpp", key: "probe", desc: "Ghi log API + danh sách player",
+          get: function () { return featureOn("probe"); }, set: function (v) { setFeature("probe", v); } }
+      ] },
+      { title: "THIẾT BỊ", items: [
+        { kind: "info", title: "Delta Client v" + VERSION, desc: "Free Fire VN · com.garena.ffvn" },
+        { kind: "info", title: (device.model || "?") + " · iOS " + (device.system || "?"), desc: st.sw + "×" + st.sh + " pt" },
+        { kind: "info", title: toolsOf() ? "il2cpp tools: sẵn sàng" : "il2cpp tools: thiếu", desc: "__jinsb.tools / __memory" }
+      ] }
     ];
   }
 
-  function updateTabPaint() {
-    for (var i = 0; i < MENU.tabViews.length; i++) {
-      var t = MENU.tabViews[i];
-      var on = i === MENU.tab;
+  // Rail trái: 01/02/03 + nhãn; tab đang chọn có vạch ember và tấm nền vát.
+  function paintRail() {
+    for (var i = 0; i < MENU.rail.length; i++) {
+      var r = MENU.rail[i], on = i === MENU.tab;
       try {
-        t.bg.setBackgroundColor_(on ? rgb(1, 1, 1, 0.10) : rgb(1, 1, 1, 0));
-        t.label.setTextColor_(on ? rgb(1, 1, 1, 1) : rgb(0.55, 0.58, 0.65, 1));
+        r.bar.setHidden_(!on);
+        r.label.setTextColor_(on ? C_TXT : C_MUT);
+        r.num.setTextColor_(on ? rgb(1.0, 0.56, 0.36, 1) : C_DIM);
+        r.bg.setHidden_(!on);
       } catch (e) {}
     }
   }
 
-  function cardHeight(items) {
-    var h = CARD_TITLE + 6;
-    for (var i = 0; i < items.length; i++) h += (items[i].kind === "slider" ? SLIDER_ROW : ROW);
-    return h;
-  }
-
-  function buildContent() {
-    var p = st.panel;
-    if (!p) return;
-    var cw = p.w - 20;
-    var ch = p.h - 86 - 34;
-    var c = cls("UIView").alloc().initWithFrame_([10, 86, cw, ch]);
-    if (!c) return;
-    c.setBackgroundColor_(clearColor());
-    c.setUserInteractionEnabled_(true);
-    MENU.switches = {};
-    var cols = menuItems(MENU.tab);
-    var wide = cols.length > 1 && cw >= 420;
-    if (!wide) {                                  // một cột: gom hết thẻ lại
-      var all = [];
-      for (var i = 0; i < cols.length; i++) for (var j = 0; j < cols[i].length; j++) all.push(cols[i][j]);
-      cols = [all];
-    }
-    var colW = wide ? Math.floor((cw - COL_GAP * (cols.length - 1)) / cols.length) : cw;
-    for (var ci = 0; ci < cols.length; ci++) {
-      var x = ci * (colW + COL_GAP);
-      var y = 0;
-      for (var k = 0; k < cols[ci].length; k++) {
-        var card = cols[ci][k];
-        y = drawCard(c, x, y, colW, card.title, card.items) - CARD_GAP;
+  function selectTab(idx, animate) {
+    var old = MENU.tab;
+    MENU.tab = idx;
+    paintRail();
+    try {
+      if (MENU.indicator) {
+        var ny = 10 + idx * 50;
+        var py = 10 + old * 50;
+        MENU.indicator.setFrame_([8, ny, 3, 26]);
+        caAnim(MENU.indicator, "transform.translation.y", py - ny, 0, 0.22, "easeOut", "delta.tab");
       }
-    }
-    p.view.addSubview_(c);
-    MENU.content = c;
-    updateTabPaint();
+    } catch (e0) {}
+    refreshContent(idx >= old ? 22 : -22);
+    haptic();
   }
 
-  function refreshContent() {
-    if (!st.panel) return;
-    if (MENU.content) { try { MENU.content.removeFromSuperview(); } catch (e) {} MENU.content = null; }
-    buildContent();
+  function buildRail(bar) {
+    MENU.rail = [];
+    for (var i = 0; i < MENU.tabs.length; i++) {
+      (function (idx) {
+        var y = 10 + idx * 50;
+        var item = cls("UIView").alloc().initWithFrame_([0, y, RAIL_W, 42]);
+        if (!item) return;
+        item.setUserInteractionEnabled_(true);
+        var bg = cls("UIView").alloc().initWithFrame_([8, 0, RAIL_W - 16, 42]);
+        if (bg) {
+          bg.setBackgroundColor_(rgb(1, 1, 1, 0.045));
+          bg.setUserInteractionEnabled_(false);
+          bg.layer().setCornerRadius_(6);
+          item.addSubview_(bg);
+        }
+        var num = textLabel("0" + (idx + 1), 9, C_DIM, "Menlo-Regular", 0);
+        if (num) { num.setFrame_([18, 5, 30, 14]); item.addSubview_(num); }
+        var lab = textLabel(MENU.tabs[idx], 11, C_MUT, "Menlo-Bold", 0);
+        if (lab) { lab.setFrame_([18, 19, RAIL_W - 26, 17]); item.addSubview_(lab); }
+        var b = cls("UIView").alloc().initWithFrame_([8, 8, 3, 26]);
+        if (b) { b.setBackgroundColor_(rgb(ACCENT[0], ACCENT[1], ACCENT[2], 1)); b.setUserInteractionEnabled_(false); item.addSubview_(b); }
+        bar.addSubview_(item);
+        MENU.rail.push({ item: item, bg: bg, bar: b, num: num, label: lab });
+        addGesture(item, "tap", tapHandler(function () {
+          if (MENU.tab === idx) return;
+          selectTab(idx, true);
+        }));
+      })(i);
+    }
+    paintRail();
+  }
+
+  function headerButton(parent, x, glyph, fn, w) {
+    var b = cls("UIView").alloc().initWithFrame_([x, 12, 30, 30]);
+    if (!b) return;
+    b.setUserInteractionEnabled_(true);
+    if (!plate(b, 30, 30, 7, 7, rgb(1, 1, 1, 0.045), rgb(1, 1, 1, 0.14), 1)) setOpaquePlate(b, 30, 30, 7, 7, rgb(1, 1, 1, 0.045), rgb(1, 1, 1, 0.14), 1);
+    var l = textLabel(glyph, 14, rgb(0.9, 0.92, 0.97, 1), "Menlo-Bold", 1);
+    if (l) { l.setFrame_([0, 0, 30, 30]); b.addSubview_(l); }
+    parent.addSubview_(b);
+    addGesture(b, "tap", tapHandler(function () { fn(); popAnim(b, 0.93, 0.16); }));
   }
 
   function buildPanel() {
-    var w = clamp(Math.round(st.sw * 0.62), 480, 640);
+    var w = clamp(Math.round(st.sw * 0.74), 520, 700);
     w = Math.min(w, st.sw - 24);
-    var h = clamp(Math.round(st.sh * 0.78), 240, 380);
+    var h = clamp(Math.round(st.sh * 0.86), 270, 400);
     h = Math.min(h, st.sh - 24);
     MENU.w = w; MENU.h = h;
     MENU.content = null;
     var v = cls("UIView").alloc().initWithFrame_([0, 0, w, h]);
     if (!v) return null;
     v.setTag_(TAG + 2);
-    v.setBackgroundColor_(rgb(0.045, 0.05, 0.065, 0.94));
     v.setUserInteractionEnabled_(true);
-    var lay = v.layer();
-    lay.setCornerRadius_(16);
-    lay.setBorderWidth_(1);
-    lay.setBorderColor_(rgb(1, 1, 1, 0.08).CGColor());
-    lay.setShadowColor_(rgb(0, 0, 0, 1).CGColor());
-    lay.setShadowOpacity_(0.55);
-    lay.setShadowRadius_(20);
-    lay.setShadowOffset_([0, 8]);
-    lay.setMasksToBounds_(false);
+    v.setBackgroundColor_(clearColor());
+    v.setClipsToBounds_(false);
+    if (!plate(v, w, h, 18, 18, C_INK, rgb(1, 1, 1, 0.10), 1, true)) {
+      v.setBackgroundColor_(C_INK);
+      v.layer().setBorderWidth_(1);
+      v.layer().setBorderColor_(rgb(1, 1, 1, 0.10).CGColor());
+      v.layer().setCornerRadius_(16);
+    }
 
-    // Thanh trên: logo, tên, nút đóng. Kéo thanh này để dời menu.
-    var header = cls("UIView").alloc().initWithFrame_([0, 0, w, 46]);
-    if (!header) return null;
-    header.setBackgroundColor_(clearColor());
-    header.setUserInteractionEnabled_(true);
-    v.addSubview_(header);
+    // Header: logo vát + wordmark + phiên bản + nút công cụ.
+    var head = cls("UIView").alloc().initWithFrame_([0, 0, w, HEAD_H]);
+    if (!head) return null;
+    head.setUserInteractionEnabled_(true);
+    v.addSubview_(head);
 
-    var logo = cls("UIView").alloc().initWithFrame_([14, 10, 26, 26]);
+    var logo = cls("UIView").alloc().initWithFrame_([14, 12, 30, 30]);
     if (logo) {
-      logo.setBackgroundColor_(rgb(ACCENT[0], ACCENT[1], ACCENT[2], 1));
-      logo.layer().setCornerRadius_(8);
-      var dl = makeLabel("Δ", 16, rgb(1, 1, 1, 1), true, 1);
-      if (dl) { dl.setFrame_([0, 0, 26, 26]); logo.addSubview_(dl); }
-      header.addSubview_(logo);
-    }
-    var title = makeLabel("DELTA FFVN", 15, rgb(1, 1, 1, 1), true, 0);
-    if (title) { title.setFrame_([48, 8, 200, 18]); header.addSubview_(title); }
-    var ver = makeLabel("v" + VERSION, 10, rgb(0.55, 0.58, 0.65, 1), false, 0);
-    if (ver) { ver.setFrame_([48, 26, 140, 12]); header.addSubview_(ver); }
-
-    var copy = cls("UIView").alloc().initWithFrame_([w - 78, 8, 30, 30]);
-    if (copy) {
-      copy.setBackgroundColor_(rgb(1, 1, 1, 0.08));
-      copy.setUserInteractionEnabled_(true);
-      copy.layer().setCornerRadius_(15);
-      var cl = makeLabel("⧉", 14, rgb(0.9, 0.9, 0.95, 1), true, 1);
-      if (cl) { cl.setFrame_([0, 0, 30, 30]); copy.addSubview_(cl); }
-      header.addSubview_(copy);
-      addGesture(copy, "tap", tapHandler(function () { copyLog(); }));
-    }
-
-    var close = cls("UIView").alloc().initWithFrame_([w - 42, 8, 30, 30]);
-    if (close) {
-      close.setBackgroundColor_(rgb(1, 1, 1, 0.08));
-      close.setUserInteractionEnabled_(true);
-      close.layer().setCornerRadius_(15);
-      var xl = makeLabel("✕", 14, rgb(0.9, 0.9, 0.95, 1), true, 1);
-      if (xl) { xl.setFrame_([0, 0, 30, 30]); close.addSubview_(xl); }
-      header.addSubview_(close);
-      addGesture(close, "tap", tapHandler(function () { closePanel(); }));
-    }
-    addGesture(header, "pan", panHandler("panel"));
-
-    // Thanh tab
-    var tabBar = cls("UIView").alloc().initWithFrame_([0, 46, w, 34]);
-    if (tabBar) {
-      tabBar.setBackgroundColor_(clearColor());
-      tabBar.setUserInteractionEnabled_(true);
-      v.addSubview_(tabBar);
-      MENU.tabViews = [];
-      var tw = 92;
-      for (var i = 0; i < MENU.tabs.length; i++) {
-        (function (idx) {
-          var pill = cls("UIView").alloc().initWithFrame_([12 + idx * (tw + 6), 4, tw, 26]);
-          if (!pill) return;
-          pill.setBackgroundColor_(rgb(1, 1, 1, 0));
-          pill.setUserInteractionEnabled_(true);
-          pill.layer().setCornerRadius_(9);
-          var lab = makeLabel(MENU.tabs[idx], 13, rgb(0.55, 0.58, 0.65, 1), false, 1);
-          if (lab) { lab.setFrame_([0, 0, tw, 26]); pill.addSubview_(lab); }
-          tabBar.addSubview_(pill);
-          MENU.tabViews.push({ bg: pill, label: lab });
-          addGesture(pill, "tap", tapHandler(function () {
-            if (MENU.tab === idx) return;
-            MENU.tab = idx;
-            refreshContent();
-          }));
-        })(i);
+      if (!plate(logo, 30, 30, 9, 9, rgb(ACCENT[0], ACCENT[1], ACCENT[2], 1))) {
+        logo.setBackgroundColor_(rgb(ACCENT[0], ACCENT[1], ACCENT[2], 1));
+        logo.layer().setCornerRadius_(8);
       }
+      var dl = textLabel("Δ", 16, rgb(1, 1, 1, 1), null, 1, true);
+      if (dl) { dl.setFrame_([0, 0, 30, 30]); logo.addSubview_(dl); }
+      try {
+        logo.layer().setShadowColor_(rgb(ACCENT[0], ACCENT[1], ACCENT[2], 1).CGColor());
+        logo.layer().setShadowOpacity_(0.55);
+        logo.layer().setShadowRadius_(10);
+        logo.layer().setShadowOffset_([0, 0]);
+      } catch (eL) {}
+      head.addSubview_(logo);
+    }
+    var word = textLabel("DELTA", 17, C_TXT, "HelveticaNeue-CondensedBlack", 0);
+    if (word) { word.setFrame_([52, 8, 120, 22]); head.addSubview_(word); }
+    var sub = textLabel("C L I E N T   ·   F F V N", 8, rgb(1.0, 0.56, 0.36, 1), "Menlo-Bold", 0);
+    if (sub) { sub.setFrame_([53, 29, 180, 12]); head.addSubview_(sub); }
+
+    var verChip = cls("UIView").alloc().initWithFrame_([w - 120, 15, 48, 22]);
+    if (verChip) {
+      plate(verChip, 46, 22, 5, 5, rgb(1, 1, 1, 0.03), rgb(1, 1, 1, 0.12), 1);
+      var vl = textLabel("v" + VERSION, 9, C_MUT, "Menlo-Regular", 1);
+      if (vl) { vl.setFrame_([0, 0, 46, 22]); verChip.addSubview_(vl); }
+      verChip.setUserInteractionEnabled_(false);
+      head.addSubview_(verChip);
+    }
+    headerButton(head, w - 76, "⧉", function () { copyLog(); });
+    headerButton(head, w - 40, "✕", function () { closePanel(); });
+
+    // Nét ngăn header (hairline) + dấu góc trang trí.
+    var hl = cls("UIView").alloc().initWithFrame_([0, HEAD_H, w, 1]);
+    if (hl) { hl.setBackgroundColor_(rgb(1, 1, 1, 0.085)); head.addSubview_(hl); }
+    var diag = cls("UIView").alloc().initWithFrame_([w - 160, HEAD_H - 8, 46, 1]);
+    if (diag) {
+      diag.setBackgroundColor_(rgb(1, 1, 1, 0.10));
+      diag.setTransform_([0.866, 0.5, -0.5, 0.866, 0, 0]);
+      head.addSubview_(diag);
     }
 
-    // Chân menu: trạng thái
-    var foot = makeLabel("", 11, rgb(0.55, 0.58, 0.65, 1), false, 0);
-    if (foot) { foot.setFrame_([14, h - 26, w - 28, 16]); v.addSubview_(foot); }
+    // Rail trái
+    var rail = cls("UIView").alloc().initWithFrame_([0, HEAD_H + 1, RAIL_W, h - HEAD_H - FOOT_H - 1]);
+    if (rail) {
+      rail.setUserInteractionEnabled_(true);
+      v.addSubview_(rail);
+      buildRail(rail);
+      var ind = cls("UIView").alloc().initWithFrame_([8, 10, 3, 26]);
+      if (ind) {
+        ind.setBackgroundColor_(rgb(ACCENT[0], ACCENT[1], ACCENT[2], 1));
+        ind.setUserInteractionEnabled_(false);
+        rail.addSubview_(ind);
+        MENU.indicator = ind;
+        // Vạch tab mới nằm trên rail item? rail item bg nằm đè, đưa indicator lên trên cùng.
+        try { rail.bringSubviewToFront_(ind); } catch (eI) {}
+      }
+      var railLine = cls("UIView").alloc().initWithFrame_([RAIL_W - 1, HEAD_H + 1, 1, h - HEAD_H - FOOT_H - 1]);
+      if (railLine) { railLine.setBackgroundColor_(rgb(1, 1, 1, 0.055)); v.addSubview_(railLine); }
+    }
 
+    // Footer
+    var footLine = cls("UIView").alloc().initWithFrame_([0, h - FOOT_H, w, 1]);
+    if (footLine) { footLine.setBackgroundColor_(rgb(1, 1, 1, 0.06)); v.addSubview_(footLine); }
+    var dot = cls("UIView").alloc().initWithFrame_([14, h - 19, 7, 7]);
+    if (dot) { dot.setBackgroundColor_(C_DIM); dot.layer().setCornerRadius_(3.5); v.addSubview_(dot); }
+    var foot = textLabel("", 10, C_MUT, "Menlo-Regular", 0);
+    if (foot) { foot.setFrame_([28, h - 26, w - 140, 18]); v.addSubview_(foot); }
+    var tag = textLabel("DELTA CLIENT  ·  FFVN", 8, C_DIM, "Menlo-Bold", 2);
+    if (tag) { tag.setFrame_([w - 160, h - 24, 146, 16]); v.addSubview_(tag); }
     MENU.foot = foot;
-    return { view: v, w: w, h: h, x: 0, y: 0, foot: foot };
+    MENU.dot = dot;
+    MENU.paintStatus = function (text) {
+      var t = String(text || "");
+      var color = C_DIM;
+      if (t.indexOf("lỗi") >= 0 || t.indexOf("thiếu") >= 0 || t.indexOf("Không") >= 0) color = C_ERR;
+      else if (t.indexOf("tắt") >= 0) color = C_DIM;
+      else color = rgb(ACCENT[0], ACCENT[1], ACCENT[2], 1);
+      try { if (MENU.dot) MENU.dot.setBackgroundColor_(color); } catch (eD) {}
+    };
+    var footPane = { view: v, w: w, h: h, x: 0, y: 0, foot: foot, dot: dot };
+    return footPane;
   }
 
+  function buildContent(slideDir) {
+    var p = st.panel;
+    if (!p) return;
+    var cw = p.w - RAIL_W - 28;
+    var ch = p.h - HEAD_H - FOOT_H - 20;
+    var c = cls("UIView").alloc().initWithFrame_([RAIL_W + 14, HEAD_H + 10, cw, ch]);
+    if (!c) return;
+    c.setBackgroundColor_(clearColor());
+    c.setUserInteractionEnabled_(true);
+    MENU.switches = {};
+    var cards = menuItems(MENU.tab);
+    // Chia 2 cột theo chiều cao ước tính (tham lam), mỗi cột xếp dọc.
+    var cols = [[], []], hs = [0, 0];
+    for (var i = 0; i < cards.length; i++) {
+      var ci = hs[0] <= hs[1] ? 0 : 1;
+      cols[ci].push(cards[i]);
+      hs[ci] += cardHeight(cards[i].items) + CARD_GAP;
+    }
+    var colW = Math.floor((cw - COL_GAP) / 2);
+    var views = [];
+    for (var k = 0; k < 2; k++) {
+      var y = 0;
+      for (var j = 0; j < cols[k].length; j++) {
+        var cv = drawCard(c, k * (colW + COL_GAP), y, colW, cols[k][j]);
+        if (cv) views.push(cv);
+        y += cardHeight(cols[k][j].items) + CARD_GAP;
+      }
+    }
+    p.view.addSubview_(c);
+    MENU.content = c;
+    // Chuyển tab: nội dung trượt nhẹ + thẻ hiện so le.
+    try {
+      if (slideDir) caAnim(c, "transform.translation.x", slideDir, 0, 0.22, "easeOut", "delta.content");
+      for (var q = 0; q < views.length; q++) {
+        (function (view, idx) {
+          try { view.setAlpha_(0); } catch (eA) {}
+          after(0.03 + idx * 0.045, guard("menu.reveal", function () {
+            try { view.setAlpha_(1); } catch (eB) {}
+            fadeSlide(view, 0, 8, 0.26);
+          }));
+        })(views[q], q);
+      }
+    } catch (eR) {}
+    MENU.slideDir = slideDir || 0;
+  }
 
-  // Nút Δ nổi trên game.
+  function refreshContent(slideDir) {
+    if (!st.panel) return;
+    if (MENU.content) { try { MENU.content.removeFromSuperview(); } catch (e) {} MENU.content = null; }
+    buildContent(slideDir);
+  }
+
+  function panelIntro() {
+    var p = st.panel;
+    if (!p) return;
+    try {
+      // Model giữ giá trị cuối (alpha 1, transform gốc) — animation chỉ là pha vào.
+      p.view.setTransform_([1, 0, 0, 1, 0, 0]);
+      p.view.setAlpha_(1);
+      caAnim(p.view, "opacity", 0, 1, 0.22, "easeOut", "delta.inFade");
+      caAnim(p.view, "transform.translation.y", 12, 0, 0.26, "easeOut", "delta.inSlide");
+      caAnim(p.view, "transform.scale", 0.96, 1, 0.28, "easeOut", "delta.inScale");
+    } catch (e) {}
+  }
+
+  function panelOut(done) {
+    var p = st.panel;
+    if (!p) { if (done) done(); return; }
+    try {
+      caAnim(p.view, "opacity", 1, 0, 0.14, "easeIn", "delta.outFade");
+      caAnim(p.view, "transform.scale", 1, 0.97, 0.14, "easeIn", "delta.outScale");
+    } catch (e) {}
+    after(0.14, guard("menu.out", function () {
+      if (st.open) return;
+      try { p.view.setAlpha_(1); } catch (eA) {}
+      try { p.view.removeFromSuperview(); } catch (e2) {}
+    }));
+  }
+
+  // Nút Δ: viên kim cương vát góc, vòng sáng nhấp thở, glyph Δ + nhãn FFVN.
   function buildButton() {
     var size = optSize();
     var alpha = optOpacity() / 100;
     var v = cls("UIView").alloc().initWithFrame_([0, 0, size, size]);
     if (!v) return null;
     v.setTag_(TAG + 1);
-    v.setBackgroundColor_(rgb(0.06, 0.07, 0.10, alpha));
     v.setUserInteractionEnabled_(true);
+    v.setBackgroundColor_(clearColor());
     var lay = v.layer();
-    lay.setCornerRadius_(size / 2);
-    lay.setBorderWidth_(2);
-    lay.setBorderColor_(rgb(ACCENT[0], ACCENT[1], ACCENT[2], 0.95).CGColor());
     lay.setShadowColor_(rgb(0, 0, 0, 1).CGColor());
-    lay.setShadowOpacity_(0.45);
+    lay.setShadowOpacity_(0.5);
     lay.setShadowRadius_(10);
     lay.setShadowOffset_([0, 3]);
     lay.setMasksToBounds_(false);
+    if (!plate(v, size, size, Math.round(size * 0.28), Math.round(size * 0.28),
+               rgb(0.045, 0.05, 0.07, alpha), rgb(ACCENT[0], ACCENT[1], ACCENT[2], 0.95), 2)) {
+      v.setBackgroundColor_(rgb(0.045, 0.05, 0.07, alpha));
+      v.layer().setCornerRadius_(size / 2);
+      v.layer().setBorderWidth_(2);
+      v.layer().setBorderColor_(rgb(ACCENT[0], ACCENT[1], ACCENT[2], 0.95).CGColor());
+    }
 
-    var d = makeLabel("Δ", Math.round(size * 0.52), rgb(1, 1, 1, 1), true, 1);
-    if (d) { d.setFrame_([0, Math.round(size * 0.05), size, Math.round(size * 0.56)]); v.addSubview_(d); }
-    var sub = makeLabel("FFVN", Math.max(8, Math.round(size * 0.19)), rgb(ACCENT[0], ACCENT[1], ACCENT[2], 1), true, 1);
-    if (sub) { sub.setFrame_([0, Math.round(size * 0.60), size, Math.round(size * 0.24)]); v.addSubview_(sub); }
+    // Vòng thở quanh nút: tấm vát góc cùng ngôn ngữ Δ, nhấp nhẹ theo nhịp.
+    try {
+      var halo = cls("CAShapeLayer").layer();
+      var hp = chamferPath(size + 12, size + 12, Math.round(size * 0.28) + 4, Math.round(size * 0.28) + 4);
+      if (halo && hp) {
+        halo.setFrame_([-6, -6, size + 12, size + 12]);
+        halo.setPath_(hp.CGPath());
+        halo.setFillColor_(clearColor().CGColor());
+        halo.setStrokeColor_(rgb(ACCENT[0], ACCENT[1], ACCENT[2], 0.55).CGColor());
+        halo.setLineWidth_(1.2);
+        v.layer().insertSublayer_atIndex_(halo, 0);
+        var A = cls("CABasicAnimation"), N = cls("NSNumber");
+        if (A && N) {
+          var a1 = A.animationWithKeyPath_("transform.scale");
+          a1.setFromValue_(N.numberWithDouble_(1));
+          a1.setToValue_(N.numberWithDouble_(1.22));
+          a1.setDuration_(2.2);
+          a1.setRemovedOnCompletion_(false);
+          a1.setRepeatCount_(1e9);
+          halo.addAnimation_forKey_(a1, "delta.haloScale");
+          var a2 = A.animationWithKeyPath_("opacity");
+          a2.setFromValue_(N.numberWithDouble_(0.6));
+          a2.setToValue_(N.numberWithDouble_(0));
+          a2.setDuration_(2.2);
+          a2.setRemovedOnCompletion_(false);
+          a2.setRepeatCount_(1e9);
+          halo.addAnimation_forKey_(a2, "delta.haloFade");
+        }
+      }
+    } catch (eRing) {}
+
+    var d = textLabel("Δ", Math.round(size * 0.50), rgb(1, 1, 1, 1), null, 1, true);
+    if (d) { d.setFrame_([0, Math.round(size * 0.06), size, Math.round(size * 0.54)]); v.addSubview_(d); }
+    var sub = textLabel("FFVN", Math.max(7, Math.round(size * 0.17)), rgb(1.0, 0.56, 0.36, 1), "Menlo-Bold", 1);
+    if (sub) { sub.setFrame_([0, Math.round(size * 0.60), size, Math.round(size * 0.22)]); v.addSubview_(sub); }
 
     var b = { view: v, w: size, h: size, x: 0, y: 0, placed: false };
     addGesture(v, "pan", panHandler("btn"));
-    addGesture(v, "tap", tapHandler(function () { togglePanel(); }));
+    addGesture(v, "tap", tapHandler(function () { popAnim(v, 1.10, 0.2); togglePanel(); }));
     return b;
   }
 
@@ -581,7 +910,6 @@
     placeButton();
     if (st.win && !attached(st.btn.view)) st.win.addSubview_(st.btn.view);
   }
-
   // ---------------- tính năng ----------------
   function featureDef(key) {
     for (var i = 0; i < FEATURES.length; i++) if (FEATURES[i].key === key) return FEATURES[i];
@@ -617,6 +945,7 @@
   function setStatus(text) {
     ESP.status = text;
     if (MENU.foot) { try { MENU.foot.setText_(text); } catch (e) {} }
+    try { if (MENU.paintStatus) MENU.paintStatus(text); } catch (eS) {}
   }
 
   function toggleFeature(key) {
@@ -1338,11 +1667,13 @@
     if (!st.panel) return;
     st.open = true;
     win.addSubview_(st.panel.view);
-    buildContent();
+    buildContent(0);
     if (MENU.foot) {
       try { MENU.foot.setText_(ESP.status || (featureOn("esp") ? "ESP: đang chạy" : "ESP: tắt")); } catch (eF) {}
+      try { if (MENU.paintStatus) MENU.paintStatus(ESP.status || (featureOn("esp") ? "ESP: đang chạy" : "ESP: tắt")); } catch (eF2) {}
     }
     positionPanel();
+    panelIntro();
     if (st.btn && attached(st.btn.view)) {
       try { win.bringSubviewToFront_(st.btn.view); } catch (e) {}
     }
@@ -1350,9 +1681,7 @@
 
   function closePanel() {
     st.open = false;
-    if (st.panel && st.panel.view) {
-      try { st.panel.view.removeFromSuperview(); } catch (e) {}
-    }
+    panelOut();
   }
 
   function togglePanel() { if (st.open) closePanel(); else openPanel(); }

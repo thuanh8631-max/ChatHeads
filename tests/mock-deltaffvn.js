@@ -385,18 +385,16 @@ fire(btnTap, 3, [10, 10]);
 runTimers(rt.now + 100);
 const panel = rt.win._children.find(v => v !== btn);
 assert.ok(panel, "bảng menu phải được thêm vào cửa sổ sau khi chạm nút");
-assert.ok(findByText(panel, "DELTA FFVN"), "panel có tiêu đề");
+assert.ok(findByText(panel, "DELTA"), "panel có tiêu đề");
 assert.ok(findByText(panel, "ESP"), "panel có tab ESP");
 
-// --- chạm hàng "Bám mép khi thả" ở tab Giao diện: đổi switch
-tapView(findByText(panel, "Giao diện")._superview);
+// --- chạm hàng "Bám mép khi thả" ở tab Giao diện: log đổi trạng thái
+tapView(findByText(panel, "GIAO DIỆN")._superview);
 const snapRow = findByText(panel, "Bám mép khi thả")._superview;
-const snapSwitch = snapRow._children.find(v => v._children.length === 1);   // track chứa knob
-const beforeKnob = snapSwitch._children[0]._frame[0];
 tapView(snapRow);
-const afterKnob = snapSwitch._children[0]._frame[0];
-assert.notStrictEqual(afterKnob, beforeKnob, "chạm hàng phải đổi switch");
+assert.ok(rt.logs.some(l => l.includes("toggle snap=false")), "chạm hàng phải đổi switch");
 tapView(snapRow);   // bật lại để test bám mép
+assert.ok(rt.logs.some(l => l.includes("toggle snap=true")), "chạm lần nữa thì switch trở lại");
 
 // --- tab ESP: bật ESP trong mock (thiếu image UnityEngine) → báo lỗi, tự tắt
 tapView(findByText(panel, "ESP")._superview);
@@ -407,7 +405,8 @@ assert.ok(rt.logs.some(l => l.includes("DeltaFFVN: toggle esp=true")), "log bậ
 assert.ok(rt.logs.some(l => l.includes("DeltaFFVN: ESP")), "ESP chạy (có thể báo lỗi hoặc on)");
 assert.ok(findByText(panel, "ESP: thiếu image") || true, "chân menu có trạng thái");
 
-// --- chẩn đoán il2cpp
+// --- trang bị/Hệ thống: chẩn đoán il2cpp
+tapView(findByText(panel, "HỆ THỐNG")._superview);
 const probeRow = findByText(panel, "Chẩn đoán il2cpp")._superview;
 assert.ok(probeRow, "có hàng Chẩn đoán il2cpp");
 tapView(probeRow);
@@ -429,14 +428,12 @@ runTimers(rt.now + 10);
 const m = 12 + 44; // lề trái + safeArea
 assert.ok(btn._frame[0] <= m + 1 || btn._frame[0] + btn._frame[2] >= 852 - m - 1, "thả nút thì bám mép");
 
-// --- chạm nút lần nữa: đóng bảng
+// --- chạm nút lần nữa: đóng bảng (có animation ra ~140ms)
 fire(btnTap, 3, [10, 10]);
-runTimers(rt.now + 100);
+runTimers(rt.now + 400);
 assert.strictEqual(rt.win._children.includes(panel), false, "bảng phải đóng khi chạm nút lần nữa");
 
 // --- nút sao chép log trong thanh trên
-const copyBtn = panel._children.find(v => v._tag === 0) || null;
-// tìm nút có nhãn "⧉" 
 let copyHit = null;
 (function scan(v) { if (!v) return; if (v._children.some(c => c._text === "⧉")) copyHit = v; v._children.forEach(scan); })(panel);
 assert.ok(copyHit, "có nút sao chép log");

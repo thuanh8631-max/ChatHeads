@@ -2,7 +2,7 @@
 (function () {
   "use strict";
 
-  var VERSION = "4.30";
+  var VERSION = "4.31";
   var LOG_ON = false;                   // tắt ghi log (bật lại bằng công tắc trong tab HỆ THỐNG)
   var TAG = 0x444C5441;                 // "DLTA"
   var ACCENT = [1.0, 0.34, 0.18];       // ember cam đỏ

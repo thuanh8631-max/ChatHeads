@@ -16,15 +16,15 @@
   {
    "id": "com.tweakhay.deltaffvn",
    "name": "Delta FFVN",
-   "version": "4.30",
+   "version": "4.31",
    "author": "Trần Hữu Long",
    "description": "Mô Hình Sáng Tạo Thiết Kế Phần Mềm Hỗ Trợ Kéo Tâm Cho Free Fire VN :3",
    "section": "Free Fire",
    "app": "com.garena.ffvn",
-   "file": "packages/com.tweakhay.deltaffvn-4.30.json",
-   "sha256": "56bc41080fff00de14b42010a24188b73226b41bb0c46d9396a38d092527f246",
+   "file": "packages/com.tweakhay.deltaffvn-4.31.json",
+   "sha256": "62ec12fb7662eebca9f1a20e54dbf3434b3adad8061f84ad6242151d9bebf087",
    "icon": "icons/com.tweakhay.deltaffvn.png"
   }
  ],
- "icon": "icon.png"
+ "icon": "icon.png?h=5184d22c"
 }

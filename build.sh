@@ -11,6 +11,16 @@ if [ ! -f "$JINSB/tools/make_source.py" ]; then
 fi
 rm -rf docs
 python3 "$JINSB/tools/make_source.py" . -o docs
+# Đổi URL icon theo nội dung icon để jinsb không dùng cache ảnh cũ của source.
+python3 - <<'PY'
+import hashlib, json, os
+p = "docs/repo.json"
+if os.path.isfile(p) and os.path.isfile("docs/icon.png"):
+    d = json.load(open(p, encoding="utf-8"))
+    h = hashlib.sha256(open("docs/icon.png", "rb").read()).hexdigest()[:8]
+    d["icon"] = "icon.png?h=" + h
+    json.dump(d, open(p, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+PY
 # Trang giới thiệu nhỏ để mở địa chỉ gốc của GitHub Pages (repo.json vẫn là file source chính).
 # Trang đọc thẳng repo.json nên tự liệt kê mọi tweak trong tweaks/.
 python3 - <<'PY'

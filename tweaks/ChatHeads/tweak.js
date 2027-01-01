@@ -2044,6 +2044,19 @@
     return [Math.min(p1[0], p2[0]), Math.min(p1[1], p2[1]),
             Math.abs(p2[0] - p1[0]), Math.abs(p2[1] - p1[1])];
   }
+  // Đặt vị trí cửa sổ theo tâm thật trên màn hình, kể cả khi panel đang bị xoay.
+  function setFloatScreenCenter(f, wcx, wcy) {
+    var W = f.w, H = f.h + TITLE_H;
+    var cx = wcx, cy = wcy;
+    if (panelIsRotated(f)) {
+      var o = st.orientation;
+      if (o === 2) { cx = st.sw - wcx; cy = st.sh - wcy; }
+      else if (o === 3) { cx = wcy; cy = st.sw - wcx; }
+      else if (o === 4) { cx = st.sh - wcy; cy = wcx; }
+    }
+    f.ix = cx - W / 2;
+    f.iy = cy - H / 2;
+  }
   function layoutFloat(f) {
     if (!f) return;
     var W = f.w, H = f.h + TITLE_H;
@@ -3312,9 +3325,15 @@
           var fo = st.float;
           var oldFIsz = pF ? [pW, pH] : [pH, pW];
           var newFIsz = interfaceSize();
-          if (oldFIsz[0] > 0 && oldFIsz[1] > 0) {
-            fo.ix = (fo.ix / oldFIsz[0]) * newFIsz[0];
-            fo.iy = (fo.iy / oldFIsz[1]) * newFIsz[1];
+          var oldWinFrame = null;
+          try { oldWinFrame = fo.win.frame(); } catch (eWF) {}
+          var relCx = 0.5, relCy = 0.5;
+          if (oldWinFrame && oldFIsz[0] > 0 && oldFIsz[1] > 0) {
+            var oldIp = toInterfacePoint(oldWinFrame[0] + oldWinFrame[2] / 2,
+                                         oldWinFrame[1] + oldWinFrame[3] / 2,
+                                         pF, pW, pH, pO);
+            relCx = oldIp[0] / oldFIsz[0];
+            relCy = oldIp[1] / oldFIsz[1];
           }
           if (fo.scene) {
             fo.ref = floatSceneFrame(fo.scene);
@@ -3329,6 +3348,9 @@
               fo.h = Math.min(fo.h, Math.max(MIN_FLOAT_H, fizz[1] - 16 - TITLE_H));
             }
           }
+          var newIp = [relCx * newFIsz[0], relCy * newFIsz[1]];
+          var newWp = toWindowPoint(newIp[0], newIp[1], st.windowFollows, st.sw, st.sh, st.orientation);
+          setFloatScreenCenter(fo, newWp[0], newWp[1]);
           try { fo.win.setHidden_(!!st.locked); } catch (e2) {}
           if (fo.scene && fo.lastOrientation !== st.orientation) {
             fo.lastOrientation = st.orientation;
@@ -3340,16 +3362,24 @@
         if (st.launcher) {
           var oldL = pF ? [pW, pH] : [pH, pW];
           var newL = interfaceSize();
-          if (oldL[0] > 0 && oldL[1] > 0) {
-            st.launcher.ix = (st.launcher.ix / oldL[0]) * newL[0];
-            st.launcher.iy = (st.launcher.iy / oldL[1]) * newL[1];
+          var oldLFrame = null;
+          try { oldLFrame = st.launcher.win.frame(); } catch (eLF) {}
+          var lRelX = 0.5, lRelY = 0.5;
+          if (oldLFrame && oldL[0] > 0 && oldL[1] > 0) {
+            var oldLIp = toInterfacePoint(oldLFrame[0] + oldLFrame[2] / 2,
+                                          oldLFrame[1] + oldLFrame[3] / 2,
+                                          pF, pW, pH, pO);
+            lRelX = oldLIp[0] / oldL[0];
+            lRelY = oldLIp[1] / oldL[1];
           }
           st.launcher.contentOrientation = st.orientation;
           if (!st.launcher.userSized) {
             var lsz = launcherSize();
             st.launcher.w = lsz[0]; st.launcher.h = lsz[1];
           }
-          layoutFloat(st.launcher);
+          var newLIp = [lRelX * newL[0], lRelY * newL[1]];
+          var newLWp = toWindowPoint(newLIp[0], newLIp[1], st.windowFollows, st.sw, st.sh, st.orientation);
+          setFloatScreenCenter(st.launcher, newLWp[0], newLWp[1]);
           clampFloat(st.launcher);
         }
       }
@@ -3381,21 +3411,17 @@
                 logOnce("co:" + st.float.key + ":" + coNow,
                         "ChatHeads: content orientation " + coNow + " for " + st.float.def.name);
               }
-              var oldW = st.float.w, oldH = st.float.h;
-              var cx = st.float.ix + oldW / 2, cy = st.float.iy + oldH / 2;
+              var oldFrame = floatWindowFrame(st.float);
+              var wcx = oldFrame[0] + oldFrame[2] / 2;
+              var wcy = oldFrame[1] + oldFrame[3] / 2;
               st.float.contentOrientation = coNow;
               st.float.ref = rfNow;
               if (!st.float.userSized) {
                 var nsz = floatSizeFor(rfNow, coNow);
                 st.float.w = nsz[0]; st.float.h = nsz[1];
               }
-              if (st.float.w !== oldW || st.float.h !== oldH) {
-                st.float.ix = cx - st.float.w / 2;
-                st.float.iy = cy - st.float.h / 2;
-                clampFloat(st.float, true);
-              } else {
-                layoutFloat(st.float);
-              }
+              setFloatScreenCenter(st.float, wcx, wcy);
+              clampFloat(st.float, true);
             }
             if (!st.floatDrag && !st.floatResize && !st.float.kbSaved && st.float.scene) {
               var curAspect = st.float.w / st.float.h;
@@ -3591,7 +3617,7 @@
 
   // ---------------- bắt đầu ----------------
   try {
-    log("ChatHeads 1.8.11 on " + device.model + " (iOS " + device.system + ") floatPref=" + floatEnabled() +
+    log("ChatHeads 1.8.12 on " + device.model + " (iOS " + device.system + ") floatPref=" + floatEnabled() +
         " sceneManager=" + (sceneManager() ? "yes" : "none") +
         " hostContainer=" + (cls("_UISceneLayerHostContainerView") ? "yes" : "none") +
         " assertClass=" + (cls("RBSAssertion") ? "yes" : "none") +

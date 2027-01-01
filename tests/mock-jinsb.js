@@ -1619,6 +1619,31 @@ if (require.main === module) {
     assert.ok(after[1] > before[1] + 40, "cửa sổ đi xuống, không bị ngược");
   });
 
+  test("đổi hướng nội dung app sau khi kéo cửa sổ không làm cửa sổ nhảy chỗ khác", () => {
+    load();
+    const sc = newScene("vn.com.vng.zingalo");
+    openApp("vn.com.vng.zingalo");
+    rt.orientation = 3;
+    rt.windowLandscape = false;
+    rt.sceneOrientation = 1;
+    sc._settings._o = 3;
+    advance(700);
+    const fw = rt.windows.find(w => w._tag === 0x43484162);
+    const head = headOf(fw);
+    const pan = head._gestures.find(g => g._cls === "UIPanGestureRecognizer");
+    const h = rt.hooks.find(h => h.cls === "UIWindow" && h.sel === "addGestureRecognizer:");
+    const loc0 = [20, 20];
+    const fire = (state, dx, dy) => { pan._state = state; pan._loc = [loc0[0] + dx, loc0[1] + dy]; h.fn(wrap(fw), () => {}, wrap(pan)); };
+    fire(1, 0, 0);
+    fire(2, -60, -60);
+    fire(3, -60, -60);
+    const c1 = [fw._frame[0] + fw._frame[2] / 2, fw._frame[1] + fw._frame[3] / 2];
+    sc._settings._o = 1;
+    advance(2000);
+    const c2 = [fw._frame[0] + fw._frame[2] / 2, fw._frame[1] + fw._frame[3] / 2];
+    assert.ok(Math.abs(c2[0] - c1[0]) < 3 && Math.abs(c2[1] - c1[1]) < 3, "giữ đúng tâm sau khi đổi hướng nội dung");
+  });
+
   test("bong bóng có animation khi dựng và khi chạm", () => {
     load();
     assert.ok(rt.animated.length > 0, "bong bóng có hiệu ứng vào");

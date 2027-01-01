@@ -1,0 +1,20 @@
+{
+  "id": "com.tweakhay.chatheads",
+  "name": "ChatHeads",
+  "version": "1.0",
+  "author": "TweakHay",
+  "section": "Floating Windows",
+  "description": "Bong bóng chat nổi (chat head) của Messages, Zalo, Messenger và Telegram, nằm trên mọi app. Kéo để di chuyển, thả ra thì bám mép, chạm để mở app.",
+  "prefs": [
+    { "key": "messages",  "title": "Bật bong bóng Messages",     "kind": "switch", "default": true },
+    { "key": "zalo",      "title": "Bật bong bóng Zalo",         "kind": "switch", "default": true },
+    { "key": "messenger", "title": "Bật bong bóng Messenger",    "kind": "switch", "default": true },
+    { "key": "telegram",  "title": "Bật bong bóng Telegram",     "kind": "switch", "default": true },
+    { "key": "unread",    "title": "Hiện số tin chưa đọc",       "kind": "switch", "default": true },
+    { "key": "snap",      "title": "Thả ra thì bám mép màn hình", "kind": "switch", "default": true },
+    { "key": "haptic",    "title": "Rung khi thả bong bóng",     "kind": "switch", "default": true },
+    { "key": "size",      "title": "Kích thước bong bóng (pt)",  "kind": "slider", "default": 56, "min": 44, "max": 72, "step": 4 },
+    { "key": "opacity",   "title": "Độ đậm (%)",                 "kind": "slider", "default": 100, "min": 30, "max": 100, "step": 5 },
+    { "kind": "note",     "title": "Bong bóng là một cửa sổ nhỏ của SpringBoard: chạm để mở app, giữ và kéo để đổi chỗ. Số chưa đọc lấy từ huy hiệu của app trên màn hình chính. Cài đặt đổi ngay, không cần Inject lại; bật/tắt tweak trong tab Tweaks." }
+  ]
+}

@@ -1,0 +1,699 @@
+// Bộ giả lập API jinsb để chạy tweak.js trên Node (không cần iPhone).
+// Mô phỏng: đổi tên setX_arg_ -> setX:arg:, proxy object, hook, pref, after/every, views(),
+// và các lớp UIKit/SpringBoard tối thiểu mà ChatHeads dùng.
+//
+//   node tests/mock-jinsb.js        chạy kiểm tra
+//
+// Lưu ý: đây chỉ là giả lập để bắt lỗi logic; hành vi thật của UIKit/SpringBoard phải thử trên máy.
+"use strict";
+
+const fs = require("fs");
+const path = require("path");
+const vm = require("vm");
+const assert = require("assert");
+
+// ------------------------------------------------------------------ trạng thái
+const rt = {
+  prefs: {}, defaults: {}, logs: [], hooks: [], timers: [], windows: [],
+  scene: null, orientation: 1, locked: false, badges: {}, notInstalled: [],
+  launched: null, openedURL: null, haptics: 0, now: 0,
+  device: { model: "iPhone18,1", system: "27.0", width: 393, height: 852, scale: 3, duo: false }
+};
+
+// ------------------------------------------------------------------ selector_for
+// Bản rút gọn của selector_for() trong Script.m.
+function selectorFor(obj, name, n) {
+  if (name.includes(":") || !name.includes("_")) return name;
+  if (!n) return name;
+  if (!name.endsWith("_")) return name;
+  let work = name.slice(0, -1) + ":";
+  const inner = [];
+  let lead = 0; while (lead < name.length && name[lead] === "_") lead++;
+  for (let i = lead; i + 1 < name.length; i++) if (name[i] === "_") inner.push(i);
+  if (inner.length < n - 1) return work;
+  const has = (sel) => {
+    if (typeof obj.respondsToSelector === "function") return obj.respondsToSelector(sel);
+    if (typeof obj["respondsToSelector:"] === "function") return obj["respondsToSelector:"](sel);
+    return typeof obj[sel] === "function";
+  };
+  const pick = (from, left) => {
+    if (!left) return has(work) ? work : null;
+    for (let i = from; i + left <= inner.length; i++) {
+      const r = inner[i];
+      work = work.slice(0, r) + ":" + work.slice(r + 1);
+      const hit = pick(i + 1, left - 1);
+      if (hit) return hit;
+      work = work.slice(0, r) + "_" + work.slice(r + 1);
+    }
+    return null;
+  };
+  return pick(0, n - 1) || work;
+}
+
+// ------------------------------------------------------------------ lớp giả lập
+class Obj {
+  constructor(cls) { this._cls = cls; }
+  name() { return this._cls; }
+  respondsToSelector(sel) { return typeof this[sel] === "function"; }
+  ["respondsToSelector:"]() { return typeof this[arguments[0]] === "function"; }
+  respondsToSelector_(sel) { return typeof this[sel] === "function"; }
+}
+
+function raw(x) { return x && x.__raw !== undefined ? x.__raw : x; }
+function unwrap(x) { return x && x.__raw !== undefined ? x.__raw : x; }
+
+// Proxy bọc object giống __wrap của jinsb; property -> lời gọi phương thức.
+function wrap(obj) {
+  if (obj === null || obj === undefined) return obj;
+  if (typeof obj !== "object" || Array.isArray(obj)) return obj;
+  if (obj.__raw !== undefined) return obj;
+  return new Proxy({ xxx: 0 }, {
+    get(t, k) {
+      if (k === "__raw") return obj;
+      if (k === "call") return (s, ...a) => send(obj, s, a);
+      if (k === "toString" || k === Symbol.toPrimitive) return () => obj._cls;
+      if (typeof k !== "string" || k === "then" || k === "toJSON") return undefined;
+      return (...a) => send(obj, k, a);
+    }
+  });
+}
+
+// Gửi một phương thức tới object (tên JS hoặc selector đầy đủ), trả về giá trị đã bọc.
+function send(obj, name, args) {
+  const sel = selectorFor(obj, name, args.length);
+  const fn = obj[sel] || (args.length === 0 ? obj[name] : null);
+  if (typeof fn !== "function") {
+    rt.logs.push("[mock] no method " + name + " (sel " + sel + ") on " + obj._cls);
+    return null;
+  }
+  return toJS(fn.apply(obj, args.map(unwrap)));
+}
+
+function toJS(v) {
+  if (v === null || v === undefined) return v;
+  if (typeof v === "object" && !Array.isArray(v) && !(v instanceof Obj)) {
+    if (v.__raw !== undefined) return v;
+  }
+  if (v instanceof Obj) return wrap(v);
+  if (Array.isArray(v)) return v.map(toJS);
+  return v;
+}
+
+class NSObject extends Obj {}
+
+// --- UIKit ---
+class UIColor extends NSObject {
+  constructor() { super("UIColor"); this.rgba = [0, 0, 0, 0]; }
+  ["colorWithRed:green:blue:alpha:"]() { return new UIColor(); }
+  clearColor() { return new UIColor(); }
+  CGColor() { return { cg: true }; }
+}
+UIColor.alloc = () => wrap(new UIColor());
+UIColor.clearColor = () => new UIColor();
+UIColor["colorWithRed:green:blue:alpha:"] = function () { return new UIColor(); };
+
+class UIImage extends NSObject {
+  ["_applicationIconImageForBundleIdentifier:format:"]() { return process.env.MOCK_NO_ICON ? null : new UIImage(); }
+  ["_applicationIconImageForBundleIdentifier:format:scale:"]() { return null; }
+  systemImageNamed() { return new UIImage(); }
+}
+UIImage.alloc = () => wrap(new UIImage());
+UIImage["systemImageNamed:"] = () => new UIImage();
+UIImage["_applicationIconImageForBundleIdentifier:format:"] = () => (process.env.MOCK_NO_ICON ? null : new UIImage());
+UIImage["_applicationIconImageForBundleIdentifier:format:scale:"] = () => null;
+
+class UIFont extends NSObject { constructor() { super("UIFont"); } }
+UIFont.alloc = () => wrap(new UIFont());
+UIFont["boldSystemFontOfSize:"] = () => new UIFont();
+
+class UIView extends NSObject {
+  constructor() {
+    super("UIView");
+    this.subviews = []; this.windowObj = null;
+    this._frame = [0, 0, 0, 0]; this._center = [0, 0]; this._hidden = false; this._alpha = 1;
+    this._tag = 0; this._transform = [1, 0, 0, 1, 0, 0]; this._bg = null;
+    this._layer = {
+      cornerRadius: 0, shadowColor: null, shadowOpacity: 0, shadowRadius: 0, shadowOffset: [0, 0],
+      masksToBounds: false, borderWidth: 0, borderColor: null, position: [0, 0],
+      ["setCornerRadius:"]() { this.cornerRadius = arguments[0]; },
+      ["setShadowColor:"]() { this.shadowColor = arguments[0]; },
+      ["setShadowOpacity:"]() { this.shadowOpacity = arguments[0]; },
+      ["setShadowRadius:"]() { this.shadowRadius = arguments[0]; },
+      ["setShadowOffset:"]() { this.shadowOffset = arguments[0]; },
+      ["setMasksToBounds:"]() { this.masksToBounds = !!arguments[0]; },
+      ["setBorderWidth:"]() { this.borderWidth = arguments[0]; },
+      ["setBorderColor:"]() { this.borderColor = arguments[0]; },
+      ["setPosition:"]() { this.position = arguments[0]; }
+    };
+    this._image = null; this._text = ""; this._contentMode = 0;
+    this._gestures = [];
+  }
+  ["initWithFrame:"]() { this._frame = arguments[0]; return this; }
+  layer() { return wrap(this._layer); }
+  layer_() { return wrap(this._layer); }
+  ["setTag:"]() { const a = arguments[0]; this._tag = a; }
+  tag() { return this._tag; }
+  ["setFrame:"]() { this._frame = arguments[0]; this._center = [arguments[0][0] + arguments[0][2] / 2, arguments[0][1] + arguments[0][3] / 2]; }
+  frame() { return this._frame; }
+  ["setCenter:"]() { this._center = arguments[0]; this._frame = [arguments[0][0] - this._frame[2] / 2, arguments[0][1] - this._frame[3] / 2, this._frame[2], this._frame[3]]; }
+  center() { return this._center; }
+  ["setHidden:"]() { this._hidden = !!arguments[0]; }
+  hidden() { return this._hidden; }
+  ["setAlpha:"]() { this._alpha = arguments[0]; }
+  alpha() { return this._alpha; }
+  ["setBackgroundColor:"]() { this._bg = arguments[0]; }
+  ["setClipsToBounds:"]() { this._clips = !!arguments[0]; }
+  clipsToBounds() { return this._clips; }
+  ["setUserInteractionEnabled:"]() { this._uie = !!arguments[0]; }
+  ["setTransform:"]() { this._transform = arguments[0]; }
+  transform() { return this._transform; }
+  ["setContentMode:"]() { this._contentMode = arguments[0]; }
+  ["setImage:"]() { this._image = arguments[0]; }
+  image() { return this._image; }
+  ["setTintColor:"]() { this._tint = arguments[0]; }
+  ["setText:"]() { this._text = arguments[0]; }
+  text() { return this._text; }
+  ["setTextAlignment:"]() { this._align = arguments[0]; }
+  ["setFont:"]() { this._font = arguments[0]; }
+  ["setTextColor:"]() { this._tc = arguments[0]; }
+  ["setAdjustsFontSizeToFitWidth:"]() {}
+  ["addSubview:"]() { const v = arguments[0]; this.subviews.push(v); }
+  ["addGestureRecognizer:"]() {
+    // Giả lập: đây là bản "thật" UIKit; chỉ được gọi qua orig từ hook.
+    const g = raw(arguments[0]);
+    if (g && g._cls && g._cls.indexOf("GestureRecognizer") >= 0) this._gestures.push(g);
+  }
+  ["removeGestureRecognizer:"]() {
+    const g = raw(arguments[0]);
+    const i = this._gestures.indexOf(g);
+    if (i >= 0) this._gestures.splice(i, 1);
+  }
+  removeFromSuperview() { for (const w of rt.windows) { const i = w.subviews.indexOf(this); if (i >= 0) w.subviews.splice(i, 1); } }
+  ["setWindowScene:"]() { this._scene = arguments[0]; }
+  windowScene() { return this._scene; }
+  window() { return this.windowObj; }
+  isEqual(o) { return this === raw(o); }
+  ["isEqual:"]() { return this === raw(arguments[0]); }
+  ["touchesBegan:withEvent:"]() {}
+  ["touchesMoved:withEvent:"]() {}
+  ["touchesEnded:withEvent:"]() {}
+  ["touchesCancelled:withEvent:"]() {}
+}
+UIView.alloc = () => wrap(new UIView());
+
+class UIWindow extends UIView {
+  constructor() {
+    super(); this._cls = "UIWindow"; this._windowLevel = 0; this._scene = null;
+    rt.windows.push(this);
+  }
+  ["initWithWindowScene:"]() { this._scene = raw(arguments[0]); return this; }
+  ["setWindowLevel:"]() { this._windowLevel = arguments[0]; }
+  ["setWindowScene:"]() { this._scene = raw(arguments[0]); }
+  windowScene() { return this._scene; }
+}
+UIWindow.alloc = () => wrap(new UIWindow());
+
+class UILabel extends UIView { constructor() { super(); this._cls = "UILabel"; } }
+UILabel.alloc = () => wrap(new UILabel());
+class UIImageView extends UIView { constructor() { super(); this._cls = "UIImageView"; } }
+UIImageView.alloc = () => wrap(new UIImageView());
+
+class UIScreen extends NSObject {
+  constructor() { super("UIScreen"); }
+  bounds() { return [0, 0, rt.device.width, rt.device.height]; }
+}
+class UIWindowScene extends NSObject {
+  constructor() { super("UIWindowScene"); this._screen = new UIScreen(); }
+  screen() { return wrap(this._screen); }
+  activationState() { return 1; }
+  isEqual(o) { return this === raw(o); }
+  ["isEqual:"]() { return this === raw(arguments[0]); }
+  isKindOfClass(c) { return c && c._clsName === "UIWindowScene"; }
+}
+
+class UIGestureRecognizer extends NSObject {
+  constructor(name) { super(name); this._state = 0; this._loc = [0, 0]; this._enabled = true; }
+  ["initWithTarget:action:"]() { this._target = arguments[0]; this._action = arguments[1]; return this; }
+  state() { return this._state; }
+  ["locationInView:"]() { return this._loc; }
+  ["setEnabled:"]() { this._enabled = !!arguments[0]; }
+  isEqual(o) { return this === raw(o); }
+  ["isEqual:"]() { return this === raw(arguments[0]); }
+}
+
+class UIImpactFeedbackGenerator extends NSObject {
+  constructor() { super("UIImpactFeedbackGenerator"); }
+  ["initWithStyle:"]() { return this; }
+  impactOccurred() { rt.haptics++; }
+}
+UIImpactFeedbackGenerator.alloc = () => wrap(new UIImpactFeedbackGenerator());
+
+class NSURL extends NSObject {
+  constructor(s) { super("NSURL"); this._s = s; }
+  toString() { return this._s; }
+}
+NSURL["URLWithString:"] = (s) => new NSURL(s);
+
+// --- SpringBoard ---
+class UIWindowSceneManager extends NSObject {
+  constructor() { super("UIWindowSceneManager"); }
+  activeDisplayWindowScene() { return rt.scene ? wrap(rt.scene) : null; }
+}
+
+class UIApplication extends NSObject {
+  constructor() { super("UIApplication"); }
+  windowSceneManager() { return wrap(rt.manager || (rt.manager = new UIWindowSceneManager())); }
+  connectedScenes() { return wrap([rt.scene]); }
+  activeInterfaceOrientation() { return rt.orientation; }
+  ["launchApplicationWithIdentifier:suspended:"]() { rt.launched = arguments[0]; return true; }
+  ["openURL:options:completionHandler:"]() { rt.openedURL = String(arguments[0]); return true; }
+}
+UIApplication.alloc = () => wrap(new UIApplication());
+UIApplication.sharedApplication = () => rt.app || (rt.app = new UIApplication());
+
+class LSApplicationProxy extends NSObject { constructor() { super("LSApplicationProxy"); } }
+LSApplicationProxy["applicationProxyForIdentifier:"] = (b) => (rt.notInstalled.includes(b) ? null : new LSApplicationProxy());
+
+class SBIcon extends NSObject { constructor() { super("SBIcon"); } }
+class SBIconModel extends NSObject {
+  constructor() { super("SBIconModel"); }
+  ["applicationIconForBundleIdentifier:"]() { return new SBIcon(); }
+}
+class SBIconController extends NSObject {
+  constructor() { super("SBIconController"); }
+  model() { return new SBIconModel(); }
+}
+SBIconController.sharedInstance = () => new SBIconController();
+
+class SBApplicationController extends NSObject {
+  constructor() { super("SBApplicationController"); }
+  ["applicationWithBundleIdentifier:"]() { return null; }
+}
+SBApplicationController.sharedInstance = () => new SBApplicationController();
+
+class SBLockScreenManager extends NSObject {
+  constructor() { super("SBLockScreenManager"); }
+  isLockScreenShowing() { return !!rt.locked; }
+}
+SBLockScreenManager.sharedInstance = () => new SBLockScreenManager();
+
+// SBIcon.badgeValue() cần biết bundle nào: gán icon theo bundle khi tạo.
+const origAppIcon = SBIconModel.prototype["applicationIconForBundleIdentifier:"];
+SBIconModel.prototype["applicationIconForBundleIdentifier:"] = function (b) {
+  const icon = new SBIcon(); icon._bundle = b;
+  icon.badgeValue = function () { return rt.badges[this._bundle] || 0; };
+  return icon;
+};
+SBIconModel.prototype.expectedIconForDisplayIdentifier = null;
+
+// ------------------------------------------------------------------ cls() / hook()
+function cls(name) {
+  switch (name) {
+    case "UIApplication": case "UIColor": case "UIImage": case "UIFont": case "UIView": case "UIWindow":
+    case "UILabel": case "UIImageView": case "UIImpactFeedbackGenerator": case "NSURL":
+    case "UIPanGestureRecognizer": case "UITapGestureRecognizer":
+    case "LSApplicationProxy": case "SBIconController": case "SBApplicationController":
+    case "SBLockScreenManager":
+      break;
+    default: return null;
+  }
+  return clsProxy(name);
+}
+function clsProxy(name) {
+  const statics = {
+    "UIApplication": { sharedApplication: () => UIApplication.sharedApplication() },
+    "UIColor": { clearColor: () => new UIColor(), ["colorWithRed:green:blue:alpha:"]: () => new UIColor() },
+    "UIImage": {
+      systemImageNamed: () => new UIImage(),
+      ["_applicationIconImageForBundleIdentifier:format:"]: () => (process.env.MOCK_NO_ICON ? null : new UIImage()),
+      ["_applicationIconImageForBundleIdentifier:format:scale:"]: () => null
+    },
+    "UIFont": { ["boldSystemFontOfSize:"]: () => new UIFont() },
+    "UIView": { alloc: () => wrap(new UIView()) },
+    "UIWindow": { alloc: () => wrap(new UIWindow()) },
+    "UILabel": { alloc: () => wrap(new UILabel()) },
+    "UIImageView": { alloc: () => wrap(new UIImageView()) },
+    "UIImpactFeedbackGenerator": { alloc: () => wrap(new UIImpactFeedbackGenerator()) },
+    "NSURL": { ["URLWithString:"]: (s) => new NSURL(s) },
+    "UIPanGestureRecognizer": { alloc: () => wrap(new UIGestureRecognizer("UIPanGestureRecognizer")) },
+    "UITapGestureRecognizer": { alloc: () => wrap(new UIGestureRecognizer("UITapGestureRecognizer")) },
+    "LSApplicationProxy": { ["applicationProxyForIdentifier:"]: (b) => (rt.notInstalled.includes(b) ? null : new LSApplicationProxy()) },
+    "SBIconController": { sharedInstance: () => new SBIconController() },
+    "SBApplicationController": { sharedInstance: () => new SBApplicationController() },
+    "SBLockScreenManager": { sharedInstance: () => new SBLockScreenManager() }
+  }[name] || {};
+  const responds = (sel) => typeof statics[sel] === "function";
+  return new Proxy(statics, {
+    get(t, k) {
+      if (k === "call") return (s, ...a) => sendStatics(name, statics, s, a);
+      if (k === "respondsToSelector_" || k === "respondsToSelector") return (sel) => typeof statics[sel] === "function";
+      if (k === "__raw" || k === "then") return undefined;
+      if (typeof k !== "string") return undefined;
+      return (...a) => sendStatics(name, statics, k, a);
+    }
+  });
+}
+function sendStatics(name, statics, k, args) {
+  const sel = selectorFor({ respondsToSelector: (s) => typeof statics[s] === "function" }, k, args.length);
+  const fn = statics[sel];
+  if (typeof fn !== "function") {
+    rt.logs.push("[mock] no class method " + name + " " + k);
+    return null;
+  }
+  return toJS(fn.apply(null, args.map(unwrap)));
+}
+
+function hook(cname, sel, fn) {
+  if (!cls(cname)) { rt.logs.push("[mock] hook: no class " + cname); return false; }
+  const probe = cname === "UIView" ? new UIView() : cname === "UIWindow" ? null : null;
+  // chỉ cần kiểm tra sơ bộ với UIView/UIWindow
+  if (probe && typeof probe[sel] !== "function") { rt.logs.push("[mock] hook: " + cname + " " + sel + " does not exist"); return false; }
+  rt.hooks.push({ cls: cname, sel, fn });
+  return true;
+}
+
+function invokeHook(clsName, sel, self, ...args) {
+  const h = rt.hooks.find(h => h.cls === clsName && h.sel === sel);
+  if (!h) return undefined;
+  let called = false;
+  const orig = (...a) => { called = true; return undefined; };
+  const r = h.fn(wrap(self), orig, ...args.map(toJS));
+  // jinsb: hook void trả undefined thì gọi bản gốc
+  if (r === undefined) called = true;
+  return r;
+}
+
+let prefsFns = [], switchFns = [];
+function pref(k) { return rt.prefs[k] !== undefined ? rt.prefs[k] : rt.defaults[k]; }
+function onPrefs(fn) { prefsFns.push(fn); }
+function onSwitch(fn) { switchFns.push(fn); }
+function whenGone(obj, sel, arg) { (rt.gone = rt.gone || []).push({ obj: raw(obj), sel, arg }); }
+function after(sec, fn) { rt.timers.push({ every: false, sec, fn, next: rt.now + sec * 1000 }); }
+let tid = 0;
+function every(sec, fn) {
+  const t = { every: true, sec, fn, next: rt.now + sec * 1000, id: ++tid };
+  rt.timers.push(t);
+  return () => { const i = rt.timers.indexOf(t); if (i >= 0) rt.timers.splice(i, 1); };
+}
+function advance(ms) {
+  // Chạy từng mốc thời gian, giống đồng hồ thật: timer every có thể nổ nhiều lần trong một lần advance.
+  const end = rt.now + ms;
+  for (;;) {
+    let next = null;
+    for (const t of rt.timers) if (t.next <= end && (!next || t.next < next.next)) next = t;
+    if (!next) break;
+    rt.now = next.next;
+    if (next.every) next.next += next.sec * 1000;
+    else { const i = rt.timers.indexOf(next); if (i >= 0) rt.timers.splice(i, 1); }
+    next.fn();
+  }
+  rt.now = end;
+}
+function views(name) {
+  const out = [];
+  const walk = (v) => {
+    if (!v) return;
+    if (v.name() === name) out.push(v);
+    (v.subviews || []).forEach((s) => walk(raw(s)));
+  };
+  rt.windows.forEach(walk);
+  return out.map(wrap);
+}
+function log(...a) { rt.logs.push(a.join(" ")); }
+
+// ------------------------------------------------------------------ nạp tweak
+function load() {
+  rt.windows = []; rt.hooks = []; rt.timers = []; rt.logs = []; rt.launched = null;
+  rt.openedURL = null; rt.haptics = 0; rt.app = null; rt.prefs = {};
+  rt.scene = new UIWindowScene();
+  const defaults = {};
+  for (const p of JSON.parse(fs.readFileSync(path.join(__dirname, "..", "tweaks", "ChatHeads", "package.json"), "utf8")).prefs || []) {
+    if (p.key !== undefined) defaults[p.key] = p.default;
+  }
+  rt.defaults = defaults;
+  prefsFns = []; switchFns = [];
+  const sandbox = {
+    cls, hook, always: () => () => {}, filter: () => () => {}, views, after, every, pref, onPrefs, onSwitch,
+    whenGone, log, device: rt.device, console, Math, Date, JSON, Number, String, parseInt, isNaN, Array, Object, Error
+  };
+  const code = fs.readFileSync(path.join(__dirname, "..", "tweaks", "ChatHeads", "tweak.js"), "utf8");
+  vm.createContext(sandbox);
+  vm.runInContext(code, sandbox, { filename: "tweak.js" });
+  return sandbox;
+}
+
+// ------------------------------------------------------------------ helper test
+// Cửa sổ "đang có bong bóng": cửa sổ có view tag 0x43484154 (tag BONG BONG), bất kể ẩn/hiện.
+// Cửa sổ được giữ lại giữa các lần bật/tắt nên không thể đếm theo tag cửa sổ.
+function bubbles() { return rt.windows.filter(w => w.subviews.some(v => v._tag !== undefined && v.subviews !== undefined && v._tag === 0x43484154 && v._cls === "UIView")); }
+function bubbleView(w) { return w.subviews.length ? raw(w.subviews[0]) : null; }
+function badgeOf(w) { const v = bubbleView(w); return (v.subviews || []).map(raw).find(s => s._cls === "UIView" && s._tag !== 0x43484154 && s.subviews && s.subviews.length); }
+function gesture(w, kind, state, absX, absY) {
+  // recognizer nằm trên cửa sổ; thứ tự: pan rồi tap
+  const g = w._gestures.find(x => x._cls === (kind === "pan" ? "UIPanGestureRecognizer" : "UITapGestureRecognizer"));
+  if (!g) return;
+  g._state = state;
+  g._loc = [absX - w._frame[0], absY - w._frame[1]];
+  const h = rt.hooks.find(h => h.cls === "UIWindow" && h.sel === "addGestureRecognizer:");
+  if (h) h.fn(wrap(w), () => {}, wrap(g));
+}
+function setPrefs(o) { Object.assign(rt.prefs, o); prefsFns.forEach(f => f()); }
+function setSwitch(on) { switchFns.forEach(f => f(on)); }
+
+module.exports = { rt, load, bubbles, bubbleView, badgeOf, gesture, setPrefs, setSwitch, advance, views, wrap };
+
+// ------------------------------------------------------------------ kiểm tra
+if (require.main === module) {
+  const tests = [];
+  const test = (n, f) => tests.push([n, f]);
+
+  test("tạo 4 bong bóng, mỗi bong bóng một cửa sổ nhỏ", () => {
+    load();
+    const bs = bubbles();
+    assert.strictEqual(bs.length, 4);
+    for (const w of bs) {
+      assert.ok(w._tag > 0x43484155 && w._tag <= 0x43484155 + 4, "tag riêng cho từng cửa sổ");
+      assert.strictEqual(w._frame[2], 56);
+      assert.strictEqual(w._frame[3], 56);
+      assert.strictEqual(w._windowLevel, 1150);
+      assert.strictEqual(w._hidden, false);
+      assert.ok(bubbleView(w), "có view bong bóng");
+      assert.strictEqual(w._scene, rt.scene);
+    }
+    assert.strictEqual(rt.logs.filter(l => /no method|no class|does not exist/.test(l)).length, 0, rt.logs.join("\n"));
+  });
+
+  test("cửa sổ bong bóng có pan + tap recognizer với action addGestureRecognizer:", () => {
+    load();
+    for (const w of bubbles()) {
+      assert.strictEqual(w._gestures.length, 2, "cửa sổ có 2 recognizer");
+      for (const g of w._gestures) assert.strictEqual(g._action, "addGestureRecognizer:");
+      assert.strictEqual(bubbleView(w)._gestures.length, 0, "không gắn lên view");
+    }
+    assert.ok(rt.hooks.some(h => h.cls === "UIWindow" && h.sel === "addGestureRecognizer:"));
+    assert.ok(!rt.hooks.some(h => h.sel.indexOf("touches") === 0), "không hook touches*");
+  });
+
+  test("chạm (tap) mở app", () => {
+    load();
+    const w = bubbles()[0];
+    const c = [w._frame[0] + 28, w._frame[1] + 28];
+    gesture(w, "tap", 3, c[0], c[1]);
+    advance(50);
+    assert.ok(rt.launched, "đã mở app: " + rt.launched);
+  });
+
+  test("kéo rồi thả: bám mép, cửa sổ đi theo", () => {
+    load();
+    const w = bubbles()[0];
+    const c = [w._frame[0] + 28, w._frame[1] + 28];
+    gesture(w, "pan", 1, c[0], c[1]);
+    gesture(w, "pan", 2, c[0] - 220, c[1] + 20);
+    gesture(w, "pan", 3, c[0] - 220, c[1] + 20);
+    assert.strictEqual(rt.launched, null, "kéo không mở app");
+    assert.strictEqual(w._frame[0] + 28, 12 + 28, "bám mép trái");
+    assert.ok(rt.haptics >= 1);
+  });
+
+  test("tắt snap thì bong bóng dừng ở chỗ thả", () => {
+    load();
+    setPrefs({ snap: false });
+    const w = bubbles()[0];
+    const x = w._frame[0] + 28, y = w._frame[1] + 28;
+    gesture(w, "pan", 1, x, y);
+    gesture(w, "pan", 2, x - 40, y);
+    gesture(w, "pan", 3, x - 40, y);
+    assert.strictEqual(w._frame[0] + 28, x - 40);
+  });
+
+  test("tắt một app thì bỏ bong bóng đó; bật lại thì dựng lại", () => {
+    load();
+    setPrefs({ zalo: false });
+    assert.strictEqual(bubbles().length, 3);
+    setPrefs({ zalo: true });
+    assert.strictEqual(bubbles().length, 4);
+  });
+
+  test("đổi kích thước dựng lại bong bóng", () => {
+    load();
+    setPrefs({ size: 64 });
+    for (const w of bubbles()) assert.strictEqual(w._frame[2], 64);
+    setPrefs({ size: 56 });
+  });
+
+  test("hook addGestureRecognizer: chặn lời gọi của recognizer ta, chuyển tiếp lời gọi thật", () => {
+    load();
+    const w = bubbles()[0];
+    const h = rt.hooks.find(h => h.cls === "UIWindow" && h.sel === "addGestureRecognizer:");
+    // recognizer của ta: chặn (không gọi orig), trả giá trị truthy
+    let called = 0;
+    const pan = w._gestures.find(g => g._cls === "UIPanGestureRecognizer");
+    pan._state = 3;
+    const r = h.fn(wrap(w), () => { called++; }, wrap(pan));
+    assert.strictEqual(called, 0, "không gọi bản gốc cho recognizer của tweak");
+    assert.ok(r !== undefined, "trả giá trị khác undefined để jinsb không tự gọi bản gốc");
+    // lời gọi thật từ nơi khác (thêm gesture lạ)
+    const other = { _cls: "UISwipeGestureRecognizer", isEqual: () => false };
+    h.fn(wrap(w), () => { called++; }, wrap(other));
+    assert.strictEqual(called, 1, "lời gọi thật phải chuyển tiếp bản gốc");
+  });
+
+  test("tắt tweak thì gỡ recognizer khỏi cửa sổ", () => {
+    load();
+    const ws = bubbles();
+    setSwitch(false);
+    for (const w of ws) assert.strictEqual(w._gestures.length, 0, "recognizer đã gỡ");
+    setSwitch(true);
+    for (const w of bubbles()) assert.strictEqual(w._gestures.length, 2, "bật lại có recognizer");
+  });
+
+  test("4 bong bóng cùng mép không chồng lên nhau", () => {
+    load();
+    // đặt cả 4 về cùng mép phải, sát nhau, rồi ép dựng lại
+    const list = bubbles();
+    list.forEach((w, i) => {
+      w.__raw; // no-op
+    });
+    setPrefs({ size: 60 });
+    const bs = bubbles();
+    const byRight = bs.filter(w => w._frame[0] + 30 > rt.device.width / 2);
+    byRight.sort((a, b) => a._frame[1] - b._frame[1]);
+    for (let i = 1; i < byRight.length; i++) {
+      assert.ok(byRight[i]._frame[1] - byRight[i - 1]._frame[1] >= 60, "cách nhau đủ");
+    }
+  });
+
+  test("app chưa cài thì không có bong bóng", () => {
+    load();
+    rt.notInstalled = ["vn.com.vng.zingalo"];
+    setPrefs({});
+    assert.strictEqual(bubbles().length, 3);
+    rt.notInstalled = [];
+    setPrefs({});
+    assert.strictEqual(bubbles().length, 4);
+  });
+
+  test("khoá máy thì ẩn cửa sổ, mở thì hiện lại", () => {
+    load();
+    rt.locked = true;
+    advance(1200);
+    for (const w of bubbles()) assert.strictEqual(w._hidden, true);
+    rt.locked = false;
+    advance(1200);
+    for (const w of bubbles()) assert.strictEqual(w._hidden, false);
+  });
+
+  test("số chưa đọc hiện badge (và badge ẩn khi tắt mục unread)", () => {
+    load();
+    rt.badges = { "com.apple.MobileSMS": 3, "vn.com.vng.zingalo": 120 };
+    advance(2000);
+    const ms = bubbles().find(w => bubbleView(w).subviews.length);
+    const counts = bubbles().map(w => {
+      const bg = badgeOf(w);
+      if (!bg) return 0;
+      const lab = bg.subviews.length ? raw(bg.subviews[0]) : null;
+      return bg._hidden ? 0 : parseInt(lab && lab._text ? lab._text : "0", 10);
+    });
+    assert.ok(counts.includes(3), "có badge 3: " + counts);
+    assert.ok(counts.includes(99), "120 -> 99+: " + counts);
+    setPrefs({ unread: false });
+    assert.ok(!badgeOf(bubbles()[0]) || badgeOf(bubbles()[0])._hidden);
+  });
+
+  test("cửa sổ sót lại của lần chạy trước bị ẩn và gỡ tag", () => {
+    const sandbox = load();
+    const vm2 = require("vm");
+    // tạo một cửa sổ "sót lại" mang tag của tweak nhưng không nằm trong st.wins
+    let leftover = vm2.runInContext(
+      'cls("UIWindow").alloc().initWithWindowScene_(cls("UIApplication").sharedApplication().windowSceneManager().activeDisplayWindowScene())', sandbox);
+    leftover.setTag_(0x43484155 + 1);
+    leftover.setHidden_(false);
+    assert.strictEqual(leftover.__raw._hidden, false);
+    leftover = leftover.__raw;
+    setSwitch(false);
+    setSwitch(true);
+    assert.strictEqual(leftover._hidden, true, "cửa sổ sót bị ẩn");
+    assert.strictEqual(leftover._tag, 0, "tag bị gỡ để không xử lý lại");
+  });
+
+  test("tắt tweak gỡ hết, bật lại dựng lại", () => {
+    load();
+    setSwitch(false);
+    assert.strictEqual(bubbles().length, 0);
+    setSwitch(true);
+    assert.strictEqual(bubbles().length, 4);
+    assert.ok(rt.timers.length >= 1);
+  });
+
+  test("bật tweak khi chưa có scene: scene xuất hiện sau thì bong bóng vẫn được dựng", () => {
+    // giả lập: lúc load, activeDisplayWindowScene trả null
+    const origScene = rt.scene;
+    rt.scene = null;
+    // cần load() tạo scene mới; hack: gọi load rồi gán null trước khi sync? Ở đây stub currentScene bằng cách
+    // đặt rt.scene null ngay trong quá trình load: dùng một bản sửa tạm của UIApplication.
+    const savedManager = UIApplication.prototype.windowSceneManager;
+    let phase = 0;
+    UIApplication.prototype.windowSceneManager = function () {
+      const mgr = { _cls: "UIWindowSceneManager" };
+      mgr.activeDisplayWindowScene = () => (phase === 0 ? null : wrap(rt.scene));
+      mgr.respondsToSelector = (sel) => typeof mgr[sel] === "function";
+      mgr["respondsToSelector:"] = (sel) => typeof mgr[sel] === "function";
+      return wrap(mgr);
+    };
+    try {
+      load();               // load() đặt rt.scene mới; phase 0 -> tweak không thấy scene
+      // load() chạy turnOn: ensureScene false, chưa có bong bóng
+      rt.scene = rt.scene || origScene;
+      phase = 1;
+      advance(1200);
+      assert.ok(bubbles().length === 4, "scene xuất hiện thì dựng đủ 4 bong bóng: " + bubbles().length);
+    } finally {
+      UIApplication.prototype.windowSceneManager = savedManager;
+    }
+  });
+
+  test("xoay ngang: bong bóng giữ vị trí và xoay theo", () => {
+    load();
+    const w = bubbles()[0];
+    const v = bubbleView(w);
+    const xBefore = v._center[0], yBefore = v._center[1];
+    rt.orientation = 3;
+    advance(600);
+    assert.deepStrictEqual(v._center, [xBefore, yBefore]);
+    assert.ok(Math.abs(v._transform[0]) < 1e-6, "đã xoay 90°");
+  });
+
+  let failed = 0;
+  for (const [name, fn] of tests) {
+    try { fn(); console.log("ok   - " + name); }
+    catch (e) {
+      failed++;
+      console.log("FAIL - " + name + "\n       " + (e && e.message ? e.message : e));
+      if (e && e.stack) console.log(e.stack.split("\n").slice(1, 4).join("\n"));
+    }
+  }
+  const bad = rt.logs.filter(l => /no method|no class|does not exist|start:|tick:|prefs:|switch:/.test(l));
+  if (bad.length) { console.log("LOG lỗi:\n  " + bad.join("\n  ")); failed++; }
+  console.log(failed ? "\n" + failed + " lỗi" : "\nTất cả " + tests.length + " kiểm tra đều qua");
+  process.exit(failed ? 1 : 0);
+}

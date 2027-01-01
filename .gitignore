@@ -1,0 +1,5 @@
+# macOS
+.DS_Store
+# thư mục build tạm
+.public-tmp/
+node_modules/

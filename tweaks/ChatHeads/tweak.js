@@ -45,7 +45,7 @@
 
   var TAG = 0x43484154;        // "CHAT" - tag của view bong bóng
   var WTAG = 0x43484155;       // tag của cửa sổ bong bóng (dọn cửa sổ cũ còn sót)
-  var FTAG = 0x43484162;       // tag của cửa sổ nổi (WTAG+1..+4 là bong bóng, nên bắt đầu sau)
+  var FTAG = 0x43484162;       // tag cửa sổ nổi (WTAG+1..+4 là bong bóng, nên bắt đầu sau)
   var KB_TAG = 0x43484163;     // cửa sổ bàn phím của cửa sổ nổi
   var WINDOW_LEVEL = 1150;     // dưới alert (~2000), trên cửa sổ app
   var FLOAT_LEVEL = 1200;      // cửa sổ nổi, trên bong bóng

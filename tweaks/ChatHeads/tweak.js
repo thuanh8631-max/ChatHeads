@@ -1984,7 +1984,7 @@
     f.ix = cx - f.w / 2;
     f.iy = cy - f.h / 2;
     layoutFloat(f);
-    clampFloat(f);
+    clampFloat(f, true);
   }
   function rotateFloatContent(f) {
     if (!f || f.launcher) return;
@@ -3344,8 +3344,25 @@
               fo.w = fsz[0]; fo.h = fsz[1];
             } else {
               var fizz = interfaceSize();
-              fo.w = Math.min(fo.w, Math.max(MIN_FLOAT_W, fizz[0] - 16));
-              fo.h = Math.min(fo.h, Math.max(MIN_FLOAT_H, fizz[1] - 16 - TITLE_H));
+              var maxW = Math.max(MIN_FLOAT_W, fizz[0] - 16);
+              var maxH = Math.max(MIN_FLOAT_H, fizz[1] - 16 - TITLE_H);
+              var asp = contentAspectFor(fo);
+              var nw = fo.w, nh = fo.h;
+              if (asp > 0) {
+                if (Math.abs(nw / Math.max(1, nh) - asp) > 0.02) {
+                  var area = nw * nh;
+                  nw = Math.sqrt(area * asp); nh = nw / asp;
+                }
+                if (nw > maxW) { nw = maxW; nh = nw / asp; }
+                if (nh > maxH) { nh = maxH; nw = nh * asp; }
+                if (nw < 140) { nw = Math.min(140, maxW); nh = nw / asp; }
+                if (nh < 100) { nh = Math.min(100, maxH); nw = nh * asp; }
+              } else {
+                nw = Math.min(nw, maxW);
+                nh = Math.min(nh, maxH);
+              }
+              fo.w = Math.max(80, Math.round(nw));
+              fo.h = Math.max(80, Math.round(nh));
             }
           }
           var newIp = [relCx * newFIsz[0], relCy * newFIsz[1]];
@@ -3356,7 +3373,7 @@
             fo.lastOrientation = st.orientation;
             applySceneOrientation(fo.scene, st.orientation);
           }
-          clampFloat(fo);
+          clampFloat(fo, true);
           updateKeyboardLayout(fo);
         }
         if (st.launcher) {
@@ -3617,7 +3634,7 @@
 
   // ---------------- bắt đầu ----------------
   try {
-    log("ChatHeads 1.8.12 on " + device.model + " (iOS " + device.system + ") floatPref=" + floatEnabled() +
+    log("ChatHeads 1.8.13 on " + device.model + " (iOS " + device.system + ") floatPref=" + floatEnabled() +
         " sceneManager=" + (sceneManager() ? "yes" : "none") +
         " hostContainer=" + (cls("_UISceneLayerHostContainerView") ? "yes" : "none") +
         " assertClass=" + (cls("RBSAssertion") ? "yes" : "none") +

@@ -415,6 +415,7 @@ class SBSceneHandle extends NSObject {
   constructor(scene) { super("SBSceneHandle"); this._scene = scene; }
   scene() { return wrap(this._scene); }
   sceneIdentifier() { return this._scene.identifier(); }
+  application() { return new SBApplication(this._scene._bundle); }
 }
 class FBSceneManager extends NSObject {
   constructor() { super("FBSceneManager"); }
@@ -430,6 +431,18 @@ class FBSceneManager extends NSObject {
     return null;
   }
   externalApplicationSceneHandles() { return Object.keys(rt.scenes).map(b => new SBSceneHandle(rt.scenes[b])); }
+  ["externalApplicationSceneHandlesForBundleIdentifiers:"]() {
+    const b = arguments[0] && arguments[0][0];
+    return Object.keys(rt.scenes).filter(x => x === b).map(x => new SBSceneHandle(rt.scenes[x]));
+  }
+  ["valueForKey:"]() {
+    if (arguments[0] === "_persistentMapSceneIdentityToSceneHandle") {
+      const d = {};
+      for (const b in rt.scenes) d["<FBSSceneIdentity: " + b + "-default>"] = new SBSceneHandle(rt.scenes[b]);
+      return d;
+    }
+    return null;
+  }
 }
 FBSceneManager.sharedInstance = () => new FBSceneManager();
 class SBMainWorkspace extends NSObject { sceneManager() { return new FBSceneManager(); } }
@@ -978,6 +991,52 @@ if (require.main === module) {
     const fw = rt.windows.find(w => w._tag === 0x43484162);
     assert.ok(fw._hidden, "cửa sổ nổi ẩn");
     assert.ok(rt.assertions.every(a => !a._acquired), "assertion đã nhả");
+  });
+
+  test("tìm scene qua ivar _persistentMapSceneIdentityToSceneHandle (đường MilkyWay)", () => {
+    load();
+    newScene("com.facebook.Messenger");
+    const origAll = FBSceneManager.prototype.allScenes;
+    const origScene = FBSceneManager.prototype["sceneWithIdentifier:"];
+    const origExt = FBSceneManager.prototype.externalApplicationSceneHandles;
+    const origExtB = FBSceneManager.prototype["externalApplicationSceneHandlesForBundleIdentifiers:"];
+    FBSceneManager.prototype.allScenes = () => [];
+    FBSceneManager.prototype["sceneWithIdentifier:"] = () => null;
+    FBSceneManager.prototype.externalApplicationSceneHandles = () => [];
+    FBSceneManager.prototype["externalApplicationSceneHandlesForBundleIdentifiers:"] = () => [];
+    try {
+      for (const bb of bubbles()) gesture(bb, "tap", 3, 100, 100);
+      advance(60);
+      const fw = rt.windows.find(w => w._tag === 0x43484162 && !w._hidden);
+      assert.ok(fw, "mở được cửa sổ nổi nhờ quét ivar map");
+    } finally {
+      FBSceneManager.prototype.allScenes = origAll;
+      FBSceneManager.prototype["sceneWithIdentifier:"] = origScene;
+      FBSceneManager.prototype.externalApplicationSceneHandles = origExt;
+      FBSceneManager.prototype["externalApplicationSceneHandlesForBundleIdentifiers:"] = origExtB;
+    }
+  });
+
+  test("tìm scene qua externalApplicationSceneHandlesForBundleIdentifiers (so application.bundleIdentifier)", () => {
+    load();
+    newScene("vn.com.vng.zingalo");
+    // bỏ allScenes/sceneWithIdentifier để buộc phải dùng đường lọc theo bundle
+    const origAll = FBSceneManager.prototype.allScenes;
+    const origScene = FBSceneManager.prototype["sceneWithIdentifier:"];
+    const origExt = FBSceneManager.prototype.externalApplicationSceneHandles;
+    FBSceneManager.prototype.allScenes = () => [];
+    FBSceneManager.prototype["sceneWithIdentifier:"] = () => null;
+    FBSceneManager.prototype.externalApplicationSceneHandles = () => [];
+    try {
+      for (const bb of bubbles()) gesture(bb, "tap", 3, 100, 100);
+      advance(60);
+      const fw = rt.windows.find(w => w._tag === 0x43484162 && !w._hidden);
+      assert.ok(fw, "mở được cửa sổ nổi nhờ đường lọc theo bundle");
+    } finally {
+      FBSceneManager.prototype.allScenes = origAll;
+      FBSceneManager.prototype["sceneWithIdentifier:"] = origScene;
+      FBSceneManager.prototype.externalApplicationSceneHandles = origExt;
+    }
   });
 
   test("bong bóng có animation khi dựng và khi chạm", () => {

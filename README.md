@@ -147,20 +147,27 @@ tự ẩn (`whenGone`).
 
 ## Gỡ rối
 
-- Xem **tab Log** của jinsb, tìm các dòng `[JS com.tweakhay.chatheads]` (ví dụ “ChatHeads 1.2 on
+- Xem **tab Log** của jinsb, tìm các dòng `[JS com.tweakhay.chatheads]` (ví dụ “ChatHeads 1.3 on
   iPhone… floatPref=true…”). Nếu vẫn thấy “ChatHeads 1.0/1.1 on” thì máy **đang chạy bản cũ**:
   cài 1.2 xong phải **Respring** rồi Inject lại mới nạp script mới (jinsb không tự nạp lại script
   đang chạy khi cài bản cập nhật).
 - Chạm bong bóng mà **không thấy cửa sổ nổi nào**: xem Log. Nếu thiếu dòng `ChatHeads: tap …` thì
   bản đang chạy là 1.0/1.1 (cũ). Nếu có `scene for … = none` và `mgr=none` thì jinsb/SpringBoard
   không cho tìm scene. Nếu có `showFloat` / `floating window built` nhưng vẫn không thấy gì thì
-  scene không vẽ (thử log “no scene layer was drawn”); tweak sẽ tự mở app toàn màn hình sau ~4 s.
+  scene không vẽ (thử log “no scene layer was drawn”); tweak sẽ tự mở app toàn màn hình sau ~6 s.
 - Bong bóng không hiện: kiểm tra (1) jinsb đã Inject, (2) tweak đã bật ở tab Tweaks, (3) app đó
   có trong máy / đã bật công tắc, (4) respring rồi Inject lại.
 - Không chạm được gì khác ngoài bong bóng: tắt tweak trong tab Tweaks; bong bóng chỉ chiếm một
   ô nhỏ nên bình thường không chặn cảm ứng.
 - Số chưa đọc sai: đó là số trên huy hiệu icon app, tắt trong Cài đặt của từng app thì số cũng
   mất. Tắt “Hiện số tin chưa đọc” để bỏ hẳn huy hiệu.
+- **Không tìm thấy scene của app** (log: `scene for … = none`): tweak thử nhiều đường —
+  `externalApplicationSceneHandlesForBundleIdentifiers:`, `allScenes`, scene handle theo
+  `sceneIdentityForApplication:`/`existingSceneHandleForSceneIdentity:`,
+  `existingSceneHandleForPersistenceIdentifier:`, `FBSceneManager`, KVC các ivar của manager.
+  Log có thêm dòng `DIAG mgr=… allScenes[n]=… extHandles[n]=…` và `probe: …` để biết đường nào có
+  dữ liệu. Nếu `allScenes[0]` / `extHandles[0]` thì manager không giữ scene của app đó (iOS có thể
+  chỉ giữ scene của app đang hiển thị) — khi đó cần mở app một lần rồi thử lại.
 - **Cửa sổ nổi đen / trống:** xem Log tìm các dòng có chữ `floating` hoặc `keep-alive`. Thử: mở
   app đó toàn màn hình một lần rồi quay lại tweak; tắt/bật lại tweak; nếu vẫn đen, tắt “cửa sổ nổi”.
 - **Bàn phím không hiện trong cửa sổ nổi:** chạm vào ô nhập trong cửa sổ; nếu không lên, thử tắt/bật

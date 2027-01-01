@@ -90,6 +90,7 @@
     floatFallback: false,      // đã tự mở app toàn màn hình vì cửa sổ nổi trống
     floatDirty: false,         // layer của scene nổi vừa đổi: dựng lại host view ở tick sau
     kbHosts: [],               // host view ngoài (bàn phím) đang gắn trong cửa sổ bàn phím
+    diagDone: false,
     kbWin: null,
     kbScene: null
   };
@@ -740,16 +741,226 @@
   }
 
   // Scene của app: thử nhiều cách (giống MWSceneHelper). Trả về FBScene hoặc null.
+  // Vật vừa tìm được có thể là FBScene hoặc SBSceneHandle: lấy FBScene thật.
+  function asScene(o) {
+    if (!o) return null;
+    try {
+      if (responds(o, "layerManager")) return o;
+      if (responds(o, "scene")) { var s = call(o, "scene"); if (s && responds(s, "layerManager")) return s; }
+      if (responds(o, "sceneIfExists")) { var s2 = call(o, "sceneIfExists"); if (s2 && responds(s2, "layerManager")) return s2; }
+    } catch (e) {}
+    return null;
+  }
+
+  // Trả scene cho một bundle: thử từng đường, ghi log đường nào trúng (một lần) để chẩn đoán.
   function sceneForBundle(bundle) {
+    var out = sceneForBundleInner(bundle);
+    if (out) logOnce("sceneHit:" + bundle, "ChatHeads: found scene for " + bundle + " via " + st.sceneHow);
+    return out;
+  }
+  function probeAdd(txt) {
+    try { st.sceneProbe = (st.sceneProbe || "") + txt + "; "; } catch (e) {}
+  }
+  // Liệt kê những gì có thật trong SpringBoard: class manager, số scene, vài identifier.
+  // Ghi một lần khi tap vào bong bóng; mục đích là thấy ngay vì sao không khớp bundle.
+  function sceneDiag(bundle) {
+    try {
+      var parts = [];
+      var m = sceneManager();
+      parts.push("mgr=" + (m ? className(m) : "nil"));
+      var dumps = [];
+      function dump(name, set, idSel) {
+        if (!set) { dumps.push(name + ":nil"); return; }
+        var arr = null;
+        try { if (responds(set, "allObjects")) arr = call(set, "allObjects"); } catch (e0) {}
+        if (!arr) { try { if (responds(set, "allKeys")) arr = call(set, "allKeys"); } catch (e1) {} }
+        if (!arr) { dumps.push(name + ":?"); return; }
+        var ids = [];
+        for (var i = 0; i < arr.length && i < 6; i++) {
+          var x = arr[i];
+          var id = "";
+          try { id = String(call(x, idSel || "identifier") || call(x, "sceneIdentifier") || call(x, "bundleIdentifier") || ""); } catch (e2) {}
+          if (!id) { try { var app = call(x, "application"); if (app) id = String(call(app, "bundleIdentifier") || ""); } catch (e3) {} }
+          ids.push(id || className(x));
+        }
+        dumps.push(name + "[" + arr.length + "]=" + ids.join("|"));
+      }
+      try { dump("allScenes", call(m, "allScenes")); } catch (e4) { dumps.push("allScenes:err"); }
+      try {
+        if (responds(m, "_ivarDescription")) {
+          var desc = String(call(m, "_ivarDescription") || "");
+          dumps.push("ivarDesc=" + desc.slice(0, 600).replace(/\n/g, " "));
+        } else dumps.push("ivarDesc:no-method");
+      } catch (eD) { dumps.push("ivarDesc:err"); }
+      try {
+        var iv = SCENE_MGR_CLASSES[className(m)] ? ["_allScenes", "_externalApplicationSceneHandles", "_persistentMapSceneIdentityToSceneHandle", "_workspaceScenes"] : [];
+        for (var q = 0; q < iv.length; q++) {
+          var v = kvcValue(m, iv[q]);
+          if (v) dump("ivar" + iv[q], v, "sceneIdentifier");
+          else dumps.push("ivar" + iv[q] + ":nil");
+        }
+      } catch (e4b) { dumps.push("ivar:err"); }
+      try { dump("extHandles", call(m, "externalApplicationSceneHandles"), "sceneIdentifier"); } catch (e5) { dumps.push("extHandles:err"); }
+      try { dump("extFgHandles", call(m, "externalForegroundApplicationSceneHandles"), "sceneIdentifier"); } catch (e6) { dumps.push("extFgHandles:err"); }
+      try {
+        var CO = cls("SBSceneManagerCoordinator");
+        if (CO && responds(CO, "mainDisplaySceneManager")) {
+          var cm = call(CO, "mainDisplaySceneManager");
+          parts.push("coord=" + (cm ? className(cm) : "nil"));
+          dump("coord.allScenes", call(cm, "allScenes"));
+        } else parts.push("coord=no-method");
+      } catch (e7) { parts.push("coord=err"); }
+      return parts.join(" ") + " " + dumps.join(" ");
+    } catch (e) { return "diagErr"; }
+  }
+  // Đọc một ivar bằng KVC (MilkyWay dùng MW_GetIvar; script không có C nên KVC là đường tương đương).
+  function kvcValue(obj, key) {
+    if (!obj) return null;
+    try {
+      var v = call(obj, "valueForKey:", key);
+      if (v) return v;
+    } catch (e) {}
+    try { return call(obj, "valueForKey:", key.replace(/^_+/, "")); } catch (e2) {}
+    return null;
+  }
+  // Kiểm tra một phần tử trong map ivar có đúng scene của bundle không rồi trả FBScene.
+  function sceneMatches(o, bundle) {
+    if (!o) return null;
+    var sc = asScene(o);
+    if (!sc) return null;
+    try {
+      var sid = String(call(sc, "identifier") || "");
+      if (sid && sid.indexOf(bundle) >= 0) return sc;
+    } catch (e0) {}
+    try {
+      if (responds(o, "sceneIdentifier")) {
+        var hsid = String(call(o, "sceneIdentifier") || "");
+        if (hsid && hsid.indexOf(bundle) >= 0) return sc;
+      }
+    } catch (e1) {}
+    try {
+      if (responds(o, "application")) {
+        var app = call(o, "application");
+        if (app && String(call(app, "bundleIdentifier") || "") === bundle) return sc;
+      }
+    } catch (e2) {}
+    try {
+      var ident = o;
+      if (ident && responds(ident, "identifier") && !responds(ident, "layerManager")) {
+        var istr = String(call(ident, "identifier") || "");
+        if (istr.indexOf(bundle) >= 0) return sc;
+      }
+    } catch (e3) {}
+    return null;
+  }
+
+  // Quét map/ivar (JS object thuần từ NSDictionary, hoặc NSSet/NSDictionary đang là proxy).
+  function scanDictForBundle(dict, bundle, what) {
+    if (!dict) return null;
+    try {
+      // JDict thuần từ import NSDictionary: key là description của FBSSceneIdentity (có thể không
+      // chứa bundle ID), nên soát mọi value; sceneMatches tự kiểm tra bundle.
+      if (typeof dict === "object" && !responds(dict, "allValues") && !responds(dict, "allKeys") && !Array.isArray(dict)) {
+        var n = 0;
+        for (var k in dict) {
+          n++;
+          if (n > 4000) break;
+          var sc0 = sceneMatches(dict[k], bundle);
+          if (sc0) { st.sceneHow = what + " key=" + k; probeAdd(what + ".scan n=" + n); return sc0; }
+        }
+        probeAdd(what + ".scan n=" + n);
+        return null;
+      }
+      if (Array.isArray(dict)) {
+        for (var a = 0; a < dict.length; a++) {
+          var sa = sceneMatches(dict[a], bundle);
+          if (sa) { st.sceneHow = what; return sa; }
+        }
+        return null;
+      }
+      var vals = null;
+      if (responds(dict, "allValues")) vals = call(dict, "allValues");
+      else if (responds(dict, "allObjects")) vals = call(dict, "allObjects");
+      else if (responds(dict, "allKeys")) {
+        var keys = call(dict, "allKeys");
+        var ks = keys && responds(keys, "allObjects") ? call(keys, "allObjects") : keys;
+        if (ks) for (var ki = 0; ki < ks.length; ki++) {
+          if (String(ks[ki]).indexOf(bundle) >= 0) {
+            var mm = sceneMatches(call(dict, "objectForKey:", ks[ki]), bundle);
+            if (mm) { st.sceneHow = what + " key=" + ks[ki]; return mm; }
+          }
+        }
+        return null;
+      }
+      if (vals) {
+        var arr = vals;
+        if (responds(vals, "allObjects")) { try { arr = call(vals, "allObjects"); } catch (e4) {} }
+        if (arr && arr.length !== undefined) {
+          for (var vi = 0; vi < arr.length; vi++) {
+            var sc = sceneMatches(arr[vi], bundle);
+            if (sc) { st.sceneHow = what; return sc; }
+          }
+        }
+      }
+    } catch (e3) {}
+    return null;
+  }
+  // Chỉ KVC trên các lớp có đúng bộ ivar đã kiểm tra bằng otool; gọi KVC với key không tồn tại
+  // sẽ làm SpringBoard ném NSUnknownKeyException.
+  var SCENE_MGR_CLASSES = {
+    SBSceneManager: true, SBMainDisplaySceneManager: true, SBSecureMainDisplaySceneManager: true,
+    SBSystemShellExternalDisplaySceneManager: true, SBNonInteractiveDisplaySceneManager: true
+  };
+  function sceneViaIvars(m, bundle) {
+    if (!SCENE_MGR_CLASSES[className(m)]) return null;
+    // Giống MilkyWay: các map/ivar của scene manager chứa seed hoặc scene handle.
+    // Chỉ các ivar có thật trong SBSceneManager (iOS 26.5/27 — xem otool). Không gọi KVC với tên
+    // không tồn tại: NSObject valueForKey: sẽ ném NSUnknownKeyException ngay trong SpringBoard.
+    var names = ["_persistentMapSceneIdentityToSceneHandle", "_transientMapSceneIdentityToSceneHandle",
+                 "_allScenes", "_externalApplicationSceneHandles", "_externalForegroundApplicationSceneHandles",
+                 "_workspaceScenes", "_boundScenes"];
+    for (var i = 0; i < names.length; i++) {
+      var d = kvcValue(m, names[i]);
+      if (!d) continue;
+      probeAdd(names[i] + "=" + className(d));
+      var sc = scanDictForBundle(d, bundle, "ivar " + names[i]);
+      if (sc) return sc;
+
+    }
+    return null;
+  }
+
+  function sceneForBundleInner(bundle) {
+    st.sceneHow = "?";
+    st.sceneProbe = "";
     try {
       var m = sceneManager();
-      if (!m) return null;
+      if (!m) { probeAdd("no manager"); return null; }
+      st.sceneHow = "sceneManager.class=" + className(m);
+      probeAdd("mgr=" + className(m));
+      // 1) handle lọc theo bundle (iOS 26): so bằng handle.application.bundleIdentifier
+      if (responds(m, "externalApplicationSceneHandlesForBundleIdentifiers:")) {
+        var found = call(m, "externalApplicationSceneHandlesForBundleIdentifiers:", [bundle]);
+        if (found) {
+          var fa = responds(found, "allObjects") ? call(found, "allObjects") : found;
+          st.sceneHow = "byBundleIdentifiers n=" + (fa ? fa.length : -1);
+          probeAdd("byBundle.n=" + (fa ? fa.length : -1));
+          if (fa && fa.length) {
+            for (var fi = 0; fi < fa.length; fi++) {
+              var fs = asScene(fa[fi]);
+              if (fs) return fs;
+            }
+          }
+        }
+      }
       if (responds(m, "sceneWithIdentifier:")) {
         var s = call(m, "sceneWithIdentifier:", bundle);
-        if (s) return s;
+        if (s) { st.sceneHow = "sceneWithIdentifier"; return s; }
       }
       if (responds(m, "allScenes")) {
         var all = call(m, "allScenes");
+        st.sceneHow = "allScenes count=" + (all ? (all.length !== undefined ? all.length : (call(all, "count") || 0)) : -1);
+        probeAdd("allScenes=" + (all ? ("n=" + (responds(all, "count") ? call(all, "count") : "?")) : "nil"));
         if (all) {
           var arr = responds(all, "allObjects") ? all.allObjects() : all;
           for (var i = 0; i < arr.length; i++) {
@@ -757,39 +968,144 @@
             var id = call(sc, "identifier");
             if (!id) id = call(sc, "sceneIdentifier");
             if (id && String(id).indexOf(bundle) >= 0) {
-              var real = responds(sc, "layerManager") ? sc : (call(sc, "scene") || sc);
-              if (real) return real;
+              var real = asScene(sc) || (responds(sc, "layerManager") ? sc : null);
+              if (real) { st.sceneHow = "allScenes match " + String(id); return real; }
             }
           }
         }
       }
-      // SBSceneManager: tìm qua scene handle của app (phương thức lớp, giống MilkyWay).
-      // Identity lấy từ FBSSceneIdentity (iOS 26) hoặc SBSceneIdentityProvider (bản cũ).
+      // SBSceneManager: tìm qua scene handle. Có hai kiểu "identity":
+      //  a) sceneIdentityForApplication:(SBApplication) - iOS 26 có phương thức này trên chính manager.
+      //  b) identityForIdentifier:(bundle) của FBSSceneIdentity / SBSceneIdentityProvider.
       var SBM = cls("SBSceneManager");
-      if (SBM && responds(SBM, "existingSceneHandleForSceneIdentity:")) {
-        var identity = null;
+      var identity = null;
+      var app = appObject(bundle);
+      probeAdd("app=" + (app ? className(app) : "nil"));
+      if (m && app && responds(m, "sceneIdentityForApplication:")) {
+        try { identity = call(m, "sceneIdentityForApplication:", app); } catch (eI0) {}
+        probeAdd("sceneIdentityForApplication=" + (identity ? String(call(identity, "identifier") || "obj") : "nil"));
+        if (identity) st.sceneHow = "sceneIdentityForApplication";
+      }
+      if (!identity) {
         var FBSI = cls("FBSSceneIdentity");
         if (FBSI && responds(FBSI, "identityForIdentifier:")) identity = call(FBSI, "identityForIdentifier:", bundle);
-        if (!identity) {
-          var IP = cls("SBSceneIdentityProvider");
-          if (IP && responds(IP, "identityForIdentifier:")) identity = call(IP, "identityForIdentifier:", bundle);
+        if (identity) st.sceneHow = "FBSSceneIdentity";
+      }
+      if (!identity) {
+        var IP = cls("SBSceneIdentityProvider");
+        if (IP && responds(IP, "identityForIdentifier:")) identity = call(IP, "identityForIdentifier:", bundle);
+        if (identity) st.sceneHow = "SBSceneIdentityProvider";
+      }
+      if (identity) {
+        var handle = null;
+        try { handle = call(m, "existingSceneHandleForSceneIdentity:", identity); } catch (eH1) {}
+        if (!handle && SBM && responds(SBM, "existingSceneHandleForSceneIdentity:")) {
+          try { handle = call(SBM, "existingSceneHandleForSceneIdentity:", identity); } catch (eH2) {}
         }
-        if (identity) {
-          var handle = call(SBM, "existingSceneHandleForSceneIdentity:", identity);
-          var st2 = call(handle, "scene");
-          if (st2) return st2;
+        var st2 = asScene(handle);
+        probeAdd("handle=" + (handle ? className(handle) : "nil") + ", scene=" + (st2 ? "yes" : "no"));
+        if (st2) { st.sceneHow = "existingSceneHandleForSceneIdentity"; return st2; }
+      }
+      // c) handle theo persistence identifier. Trong log MilkyWay, scene id có dạng
+      //   "sceneID:com.example.app-default". Thử các dạng khả dĩ.
+      if (responds(m, "existingSceneHandleForPersistenceIdentifier:")) {
+        var names = [bundle, "sceneID:" + bundle + "-default", "sceneID:" + bundle, bundle + "-default"];
+        if (app && responds(app, "baseSceneIdentifier")) {
+          var baseId = call(app, "baseSceneIdentifier");
+          if (baseId && names.indexOf(String(baseId)) < 0) names.push(String(baseId));
+        }
+        for (var ni = 0; ni < names.length; ni++) {
+          var ph = null;
+          try { ph = call(m, "existingSceneHandleForPersistenceIdentifier:", names[ni]); } catch (eP) {}
+          var ps = asScene(ph);
+          if (ps) { st.sceneHow = "persistence " + names[ni]; return ps; }
         }
       }
+      // d) FBSceneManager (iOS cũ): sceneWithIdentifier: / _workspace (FBSceneWorkspace có allScenes).
+      var FBM = cls("FBSceneManager");
+      if (FBM && responds(FBM, "sharedInstance")) {
+        var fm = call(FBM, "sharedInstance");
+        if (fm && responds(fm, "sceneWithIdentifier:")) {
+          var fsc = call(fm, "sceneWithIdentifier:", bundle);
+          if (fsc) { st.sceneHow = "FBSceneManager.sceneWithIdentifier"; return fsc; }
+        }
+        if (fm) {
+          var ws = kvcValue(fm, "_workspace");
+          if (ws) {
+            probeAdd("FBSceneManager._workspace=" + className(ws));
+            if (responds(ws, "sceneWithIdentifier:")) {
+              var wsc = call(ws, "sceneWithIdentifier:", bundle);
+              if (wsc) { st.sceneHow = "FBSceneWorkspace.sceneWithIdentifier"; return wsc; }
+            }
+            if (responds(ws, "allScenes")) {
+              var wset = call(ws, "allScenes");
+              probeAdd("FBSceneWorkspace.allScenes");
+              var warr = wset && responds(wset, "allObjects") ? call(wset, "allObjects") : wset;
+              if (warr && warr.length !== undefined) {
+                for (var wi = 0; wi < warr.length; wi++) {
+                  var wc = sceneMatches(warr[wi], bundle);
+                  if (wc) { st.sceneHow = "FBSceneWorkspace.allScenes"; return wc; }
+                }
+              }
+            }
+          }
+        }
+      }
+      // e) đọc ivar của manager bằng KVC (MilkyWay dùng MW_GetIvar)
+      var viv = sceneViaIvars(m, bundle);
+      if (viv) return viv;
+      // f) scene manager khác: coordinator.mainDisplaySceneManager
+      try {
+        var CO = cls("SBSceneManagerCoordinator");
+        if (CO && responds(CO, "mainDisplaySceneManager")) {
+          var cm = call(CO, "mainDisplaySceneManager");
+          if (cm && (!m || !cm.isEqual_(m))) {
+            probeAdd("coordMgr=" + className(cm));
+            if (SCENE_MGR_CLASSES[className(cm)]) {
+              var csc = scanDictForBundle(kvcValue(cm, "_persistentMapSceneIdentityToSceneHandle"), bundle, "coord.ivar");
+              if (csc) return csc;
+            }
+            if (responds(cm, "externalApplicationSceneHandlesForBundleIdentifiers:")) {
+              var ch = call(cm, "externalApplicationSceneHandlesForBundleIdentifiers:", [bundle]);
+              var cha = ch && responds(ch, "allObjects") ? call(ch, "allObjects") : ch;
+              if (cha && cha.length) { for (var ci = 0; ci < cha.length; ci++) { var cs = asScene(cha[ci]); if (cs) { st.sceneHow = "coord.handles"; return cs; } } }
+            }
+          }
+        }
+      } catch (eCO) {}
+      // g) FBSceneManager: tất cả scene (đường iOS cũ / frontboard)
+      try {
+        var FBM2 = cls("FBSceneManager");
+        if (FBM2 && responds(FBM2, "sharedInstance")) {
+          var fm2 = call(FBM2, "sharedInstance");
+          if (fm2 && responds(fm2, "allScenes")) {
+            var fset = call(fm2, "allScenes");
+            var fa2 = fset && responds(fset, "allObjects") ? call(fset, "allObjects") : fset;
+            probeAdd("FBSceneManager.allScenes=" + (fa2 && fa2.length !== undefined ? fa2.length : "?"));
+            if (fa2 && fa2.length !== undefined) {
+              for (var ai = 0; ai < fa2.length; ai++) {
+                var asc = fa2[ai];
+                var aid = String(call(asc, "identifier") || "");
+                if (aid.indexOf(bundle) >= 0 && responds(asc, "layerManager")) { st.sceneHow = "FBSceneManager " + aid; return asc; }
+              }
+            }
+          }
+        }
+      } catch (eFB2) {}
+
       if (responds(m, "externalApplicationSceneHandles")) {
-        var hs = m.externalApplicationSceneHandles();
-        var harr = hs && responds(hs, "allObjects") ? hs.allObjects() : hs;
+        var hs = call(m, "externalApplicationSceneHandles");
+        var harr = hs && responds(hs, "allObjects") ? call(hs, "allObjects") : hs;
         if (harr) {
           for (var j = 0; j < harr.length; j++) {
             var h = harr[j];
-            var sid = call(h, "sceneIdentifier");
-            if (sid && String(sid).indexOf(bundle) >= 0) {
-              var s2 = call(h, "scene");
-              if (s2) return s2;
+            var bid = "";
+            try { var ap = call(h, "application"); if (ap) bid = String(call(ap, "bundleIdentifier") || ""); } catch (eB) {}
+            var sid = "";
+            try { sid = String(call(h, "sceneIdentifier") || ""); } catch (eS) {}
+            if (bid === bundle || (sid && sid.indexOf(bundle) >= 0)) {
+              var s2 = asScene(h);
+              if (s2) { st.sceneHow = "externalApplicationSceneHandles " + bid + "/" + sid; return s2; }
             }
           }
         }
@@ -942,7 +1258,10 @@
     var app = sharedApp();
     try {
       if (responds(app, "launchApplicationWithIdentifier:suspended:")) {
+        // App vừa được khởi động ở nền (suspended:YES) sẽ không lên foreground bằng cùng lệnh:
+        // dùng suspended:NO để đưa nó ra màn hình.
         app.launchApplicationWithIdentifier_suspended_(b.def.bundle, false);
+        log("ChatHeads: opened " + b.def.bundle + " full screen");
         return;
       }
     } catch (e) {}
@@ -1278,9 +1597,11 @@
   function openFloat(b) {
     if (!b) return;
     var bundle = b.def.bundle;
+    if (!st.diagDone) { st.diagDone = true; log("ChatHeads: DIAG " + sceneDiag(bundle)); }
     var scene = sceneForBundle(bundle);
-    log("ChatHeads: scene for " + bundle + " = " + (scene ? sceneId(scene) || "yes" : "none") +
-        " (mgr=" + (sceneManager() ? "yes" : "none") + ", pid=" + appPid(bundle) + ")");
+    log("ChatHeads: scene for " + bundle + " = " + (scene ? (sceneId(scene) || "yes") : "none") +
+        " (mgr=" + (sceneManager() ? className(sceneManager()) : "none") + ", pid=" + appPid(bundle) +
+        ", how=" + (scene ? st.sceneHow : "none") + ", appObj=" + (appObject(bundle) ? "yes" : "no") + ")");
     if (scene) { showFloat(b, scene); return; }
     if (st.launching[bundle]) return;
     st.launching[bundle] = { key: b.key, tries: 0 };
@@ -1299,6 +1620,10 @@
         if (!st.on || !st.launching[bundle]) { poll(); return; }
         tries++;
         var sc = sceneForBundle(bundle);
+        if (tries === 5 && !sc) {
+          log("ChatHeads: still no scene for " + bundle + " (probe: " + (st.sceneProbe || "?") + ")");
+          log("ChatHeads: DIAG2 " + sceneDiag(bundle));
+        }
         if (sc) {
           poll();
           delete st.launching[bundle];
@@ -1311,7 +1636,7 @@
           poll();
           delete st.launching[bundle];
           releaseKeepAlive(bundle);
-          logOnce("noScene:" + bundle, "ChatHeads: no floating scene for " + bundle + " after launch");
+          logOnce("noScene:" + bundle, "ChatHeads: no floating scene for " + bundle + " after launch (probe: " + (st.sceneProbe || "?") + ")");
           openApp(b);
         }
       } catch (e2) { log("ChatHeads: poll " + bundle + ": " + errText(e2)); }
@@ -1665,7 +1990,7 @@
 
   // ---------------- bắt đầu ----------------
   try {
-    log("ChatHeads 1.2 on " + device.model + " (iOS " + device.system + ") floatPref=" + floatEnabled() +
+    log("ChatHeads 1.3 on " + device.model + " (iOS " + device.system + ") floatPref=" + floatEnabled() +
         " sceneManager=" + (sceneManager() ? "yes" : "none") +
         " hostContainer=" + (cls("_UISceneLayerHostContainerView") ? "yes" : "none") +
         " assertClass=" + (cls("RBSAssertion") ? "yes" : "none") +

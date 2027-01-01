@@ -826,8 +826,8 @@ if (require.main === module) {
     assert.strictEqual(bs.length, 1);
     const w = bs[0];
     assert.strictEqual(w._tag, 0x43484155 + 1, "tag của bong bóng Ứng dụng");
-    assert.strictEqual(w._frame[2], 56);
-    assert.strictEqual(w._frame[3], 56);
+    assert.strictEqual(w._frame[2], 52);
+    assert.strictEqual(w._frame[3], 52);
     assert.strictEqual(w._windowLevel, 1150);
     assert.strictEqual(w._hidden, false);
     assert.ok(bubbleView(w), "có view bong bóng");
@@ -1431,6 +1431,55 @@ if (require.main === module) {
     const lpanel = lroot.subviews[0];
     assert.strictEqual(lpanel._layer.cornerRadius, 24, "cửa sổ chọn app bo góc");
     assert.strictEqual(lpanel._layer.masksToBounds, true, "cửa sổ chọn app cắt góc");
+  });
+
+  test("đóng cửa sổ chọn app rồi khoá/mở máy không làm cửa sổ trống hiện lại", () => {
+    load();
+    const lw = openLauncher();
+    const b = bubbles()[0];
+    gesture(b, "tap", 3, b._frame[0] + 26, b._frame[1] + 26);
+    advance(60);
+    assert.ok(lw._hidden, "đã đóng");
+    rt.locked = true;
+    advance(1200);
+    assert.ok(lw._hidden, "vẫn ẩn khi khoá");
+    rt.locked = false;
+    advance(1200);
+    assert.ok(lw._hidden, "vẫn ẩn khi mở khoá");
+  });
+
+  test("đóng cửa sổ nổi có bàn phím rồi mở khoá không làm cửa sổ bàn phím trống hiện lại", () => {
+    load();
+    setPrefs({ kbview: false });
+    const sc = newScene("vn.com.vng.zingalo", { layers: [new FBSceneLayer(1)] });
+    const orig = _UISceneLayerHostContainerView.prototype["_createHostViewForLayer:"];
+    _UISceneLayerHostContainerView.prototype["_createHostViewForLayer:"] = function (layer) {
+      const hv = layer._keyboard ? new ExternalHostView(layer) : new HostView(layer);
+      this._hosts.push(hv);
+      return wrap(hv);
+    };
+    try {
+      openApp("vn.com.vng.zingalo");
+      sc._setMockLayers([new FBSceneLayer(1), Object.assign(new FBSceneLayer(2), { _keyboard: true })]);
+      advance(2200);
+      const kb = rt.windows.find(w => w._tag === 0x43484163);
+      assert.ok(kb, "có cửa sổ bàn phím");
+      const fw = rt.windows.find(w => w._tag === 0x43484162);
+      const head = panelOf(fw).subviews[0];
+      const closeBtn = head.subviews.find(v => v._gestures && v._gestures.some(g => g._cls === "UITapGestureRecognizer"));
+      const tap = closeBtn._gestures.find(g => g._cls === "UITapGestureRecognizer");
+      const h = rt.hooks.find(h => h.cls === "UIWindow" && h.sel === "addGestureRecognizer:");
+      tap._state = 3;
+      h.fn(wrap(fw), () => {}, wrap(tap));
+      advance(60);
+      assert.ok(kb._hidden, "đã ẩn bàn phím khi đóng");
+      rt.locked = true; advance(1200);
+      assert.ok(kb._hidden, "vẫn ẩn khi khoá");
+      rt.locked = false; advance(1200);
+      assert.ok(kb._hidden, "vẫn ẩn khi mở khoá");
+    } finally {
+      _UISceneLayerHostContainerView.prototype["_createHostViewForLayer:"] = orig;
+    }
   });
 
   test("bong bóng có animation khi dựng và khi chạm", () => {

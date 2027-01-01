@@ -365,14 +365,14 @@
   }
   function bubbleSize() {
     var raw = pref("size");
-    var s = (raw === null || raw === undefined || raw === "") ? 56 : Number(raw);
-    if (isNaN(s) || s <= 0) s = 56;
+    var s = (raw === null || raw === undefined || raw === "") ? 52 : Number(raw);
+    if (isNaN(s) || s <= 0) s = 52;
     return clamp(Math.round(s), 40, 84);
   }
   function baseOpacity() {
     var raw = pref("opacity");
-    var v = (raw === null || raw === undefined || raw === "") ? 100 : Number(raw);
-    if (isNaN(v)) v = 100;
+    var v = (raw === null || raw === undefined || raw === "") ? 65 : Number(raw);
+    if (isNaN(v)) v = 65;
     return clamp(v, 20, 100) / 100;
   }
   function marginX() { return MARGIN_X; }
@@ -3187,8 +3187,8 @@
           st.locked = locked;
           applyLook();
           if (st.float) { try { st.float.win.setHidden_(!!st.locked); } catch (e4) {} }
-          if (st.kbWin) { try { st.kbWin.setHidden_(!!st.locked); } catch (e5) {} }
-          if (st.launcherWin) { try { st.launcherWin.setHidden_(!!st.locked); } catch (e6) {} }
+          if (st.kbWin) { try { st.kbWin.setHidden_(!!st.locked || !st.kbHosts.length); } catch (e5) {} }
+          if (st.launcherWin) { try { st.launcherWin.setHidden_(!!st.locked || !st.launcher); } catch (e6) {} }
         }
       }
       // Cửa sổ nổi: giữ scene foreground, đồng bộ layer (bàn phím có thể vừa hiện), và kiểm
@@ -3403,7 +3403,7 @@
 
   // ---------------- bắt đầu ----------------
   try {
-    log("ChatHeads 1.8.3 on " + device.model + " (iOS " + device.system + ") floatPref=" + floatEnabled() +
+    log("ChatHeads 1.8.4 on " + device.model + " (iOS " + device.system + ") floatPref=" + floatEnabled() +
         " sceneManager=" + (sceneManager() ? "yes" : "none") +
         " hostContainer=" + (cls("_UISceneLayerHostContainerView") ? "yes" : "none") +
         " assertClass=" + (cls("RBSAssertion") ? "yes" : "none") +

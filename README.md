@@ -108,7 +108,8 @@ SpringBoard.
   Đọc lại danh sách + toạ độ mọi player mỗi ~30 ms, HP ~100 ms, camera ~500 ms (cách đọc trực tiếp
   như 4.4). Cần jinsb 2.4+ vì phải có `__jinsb.tools` (C/F/mem) và `__memory`/`__address`.
   - Tab ESP có công tắc riêng cho từng phần: `ESP BOX`, `ESP Tên`, `ESP Số thứ tự`, `ESP Xương`,
-    `ESP Máu`, `ESP Khoảng cách`, `ESP Line`, `ESP Đếm địch`. Tab **MÀU** có 4 thẻ chọn màu:
+    `ESP Máu`, `ESP Khoảng cách`, `ESP Line`, `ESP Đếm địch`. Tab **AIMBOT** có bật/tắt, chọn
+    ĐẦU/NGỰC/BỤNG và bán kính FOV. Tab **MÀU** có 4 thẻ chọn màu:
     **BOX / LINE / XƯƠNG / KHOẢNG CÁCH** (63 màu mỗi bảng), áp dụng ngay khi chọn; 4 bảng xếp
     2×2 nên tab MÀU dùng `UIScrollView`, vuốt dọc để xem bảng xương và khoảng cách.
   - Bảng tên là hình chữ nhật nền đen trong suốt đặt trên khung: ô số thứ tự nền xanh ở đầu
@@ -186,6 +187,13 @@ SpringBoard.
     có 4 bảng 63 màu, xếp 2×2 trong `UIScrollView` (vuốt dọc để xem 2 bảng dưới). Màu xương tách
     riêng khỏi màu box (mặc định đỏ); màu khoảng cách mặc định trắng (index 60), đổi text màu ngay
     cho các khung đang vẽ. Bảng màu xương/khoảng cách dùng cùng `ESP_COLORS`.
+  - **4.18:** thêm tab **AIMBOT** (rail 04). Bật/tắt aimbot, chọn vị trí `ĐẦU / NGỰC / BỤNG`,
+    bán kính FOV tính theo pixel. Bật AIMBOT sẽ tự bật engine ESP nếu đang tắt; tắt ESP master sẽ
+    tự tắt AIMBOT. Mỗi khung chọn target gần tâm ngắm nhất trong FOV, tính hướng từ
+    `get_AimStartPostion` của local tới bone đã chọn, rồi gọi `Player.SetAimRotation` với quaternion
+    từ `Quaternion.LookRotation` (có fallback quaternion thủ công). Chưa lọc đồng đội, chưa có
+    trigger bắn hay làm mượt; FOV là bán kính pixel quanh tâm màn hình. Log ESP có thêm
+    `setAim=`, `look=`, `aimStart=` để chẩn đoán API.
   - **4.16:** sửa đầu xương phình to khi địch ở xa: bỏ mức tối thiểu 7 px, kích thước đầu co
     theo bề rộng thanh vai / chiều dài thân, tối thiểu 2 px và cap theo `0.55 × thân`; thiếu số
     liệu thì dùng khoảng cách head-neck. Đồng thời ESP Xương được chiếu lại **mỗi khung** bằng

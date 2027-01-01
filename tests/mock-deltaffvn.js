@@ -21,7 +21,8 @@ const rt = {
   now: 0,
   hooksInstalled: 0,
   posThrows: false,
-  listCalls: 0
+  listCalls: 0,
+  aimCalls: 0
 };
 
 function makeObj(clsName) {
@@ -264,6 +265,7 @@ function fakeC(name, ...args) {
       if (nm === fakeMem("Transform")) return 0x10004400n;
       if (nm === fakeMem("CameraControllerManager")) return 0x10004500n;
       if (nm === fakeMem("MatchGame")) return 0x10004600n;
+      if (nm === fakeMem("Quaternion")) return 0x10004700n;
       return 0n;
     }
     case "il2cpp_class_is_assignable_from": return (args[0] === 0x10004600n && args[1] === 0x10004600n) ? 1 : 0;
@@ -332,6 +334,9 @@ const fakeTools2 = { C: function (name, ...args) {
       if (nm === fakeMem("get_transform")) return 0x10007013n;
       if (nm === fakeMem("get_forward")) return 0x10007014n;
       if (nm === fakeMem("get_parent")) return 0x10007015n;
+      if (nm === fakeMem("SetAimRotation")) return 0x10007016n;
+      if (nm === fakeMem("get_AimStartPostion")) return 0x10007018n;
+      if (nm === fakeMem("LookRotation")) return 0x10007019n;
       const bIdx = BONE_METHOD_ADDRS.indexOf(nm);
       if (bIdx >= 0) return 0x10007200n + BigInt(bIdx);
       return 0n;
@@ -348,6 +353,23 @@ const fakeTools2 = { C: function (name, ...args) {
         if (obj === 0x10100000n + 10n * 0x40n) return 0x10101080n; // footL -> kneeL
         if (obj === 0x10100000n + 11n * 0x40n) return 0x101010C0n; // footR -> kneeR
         return 0n;
+      }
+      if (fn === 0x1000700An) return 0x1000E800n;                   // GMHLCAIBAPK: local player
+      if (fn === 0x10007016n) { rt.aimCalls++; return 0n; }          // SetAimRotation
+      if (fn === 0x10007018n) {                                     // get_AimStartPostion
+        const a = 0x1001A000n;
+        FVIEW.setFloat32(foff(a + 0x10n), 0, true);
+        FVIEW.setFloat32(foff(a + 0x14n), 1.5, true);
+        FVIEW.setFloat32(foff(a + 0x18n), -20, true);
+        return a;
+      }
+      if (fn === 0x10007019n) {                                     // Quaternion.LookRotation
+        const a = 0x1001B000n;
+        FVIEW.setFloat32(foff(a + 0x10n), 0, true);
+        FVIEW.setFloat32(foff(a + 0x14n), 0, true);
+        FVIEW.setFloat32(foff(a + 0x18n), 0, true);
+        FVIEW.setFloat32(foff(a + 0x1Cn), 1, true);
+        return a;
       }
       if (fn === 0x10007001n) return 0x1000A000n;                   // camera
       if (fn === 0x10007002n) {
@@ -479,6 +501,7 @@ for (const part of ["ESP BOX", "ESP Tên", "ESP Số thứ tự", "ESP Xương",
 tapView(espRow);
 assert.ok(rt.logs.some(l => l.includes("DeltaFFVN: toggle esp=true")), "log bật esp");
 assert.ok(rt.logs.some(l => l.includes("DeltaFFVN: ESP")), "ESP chạy (có thể báo lỗi hoặc on)");
+assert.ok(rt.logs.some(l => l.includes("setAim=yes") && l.includes("look=yes") && l.includes("aimStart=yes")), "resolve đủ API aim");
 // --- ESP chạy và vẽ được target trong mock (đủ camera/transform/ma trận giả)
 runTimers(rt.now + 2000);
 assert.ok(rt.logs.some(l => l.includes("DeltaFFVN: ESP n=") && l.includes("drawn=1")), "ESP vẽ được 1 target");
@@ -577,6 +600,17 @@ runTimers(rt.now + 100);
 fire(gDistColor, 3, colorPoint(rowDist));
 runTimers(rt.now + 100);
 assert.ok(!rt.logs.some(l => l.includes("ESP tick:")), "đổi màu không lỗi runtime");
+
+// --- tab AIMBOT: bật aimbot, SetAimRotation phải được gọi
+tapView(findByText(panel, "AIMBOT")._superview);
+assert.ok(findByText(panel, "Bật AIMBOT"), "tab Aimbot có switch");
+assert.ok(findByText(panel, "Bán kính FOV"), "tab Aimbot có FOV");
+assert.ok(findByText(panel, "ĐẦU"), "tab Aimbot có chọn vị trí");
+tapView(findByText(panel, "Bật AIMBOT")._superview);
+runTimers(rt.now + 2000);
+assert.ok(rt.aimCalls > 0, "Aimbot gọi SetAimRotation");
+tapView(findByText(panel, "Bật AIMBOT")._superview);
+runTimers(rt.now + 100);
 
 // --- trang bị/Hệ thống: chẩn đoán il2cpp
 tapView(findByText(panel, "HỆ THỐNG")._superview);

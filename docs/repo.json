@@ -16,13 +16,13 @@
   {
    "id": "com.tweakhay.deltaffvn",
    "name": "Delta FFVN",
-   "version": "4.17",
+   "version": "4.18",
    "author": "Trần Hữu Long",
-   "description": "Delta Client FFVN — menu nổi cho Free Fire VN: giao diện Delta Client, font Tektur nhúng, ESP bật/tắt từng phần (BOX, Tên, Số thứ tự, Máu, Khoảng cách, Line, Đếm địch). 4.17: thêm bảng màu ESP Xương + ESP Khoảng cách trong tab MÀU (4 bảng, cuộn dọc); 4.16 ESP Xương vẽ mỗi khung 60Hz + đầu co đúng khi xa; 4.15 ESP Xương tay/chân 2 đoạn; 4.14 ESP Xương kiểu người que; 4.13 thêm ESP Xương (12 bone Player, 1 CAShapeLayer/path, mặc định tắt); 4.12 giữ lại nội dung tab khi đóng/mở menu — hết tụt FPS do mở/đóng nhiều lần; 4.11: tab MÀU 63 màu (7×9), lưới CALayer + 1 gesture/bảng, bỏ shadow panel; 4.10 thêm tab MÀU; 4.9 ESP Line có select vị trí TRÊN/GIỮA/DƯỚI (mặc định TRÊN); 4.8 sửa ESP mất trong training do so khớp exact class m_Match quá chặt; 4.7 thêm ESP Line (mặc định tắt) + bảng ĐỊCH top-center (mặc định bật); vẫn tắt log mặc định, cache UIColor/CGColor và chống crash il2cpp.",
+   "description": "Delta Client FFVN — menu nổi cho Free Fire VN: giao diện Delta Client, font Tektur nhúng, ESP bật/tắt từng phần (BOX, Tên, Số thứ tự, Máu, Khoảng cách, Line, Đếm địch). 4.18: thêm tab AIMBOT (SetAimRotation, chọn đầu/ngực/bụng, FOV px, tự bật ESP); 4.17 thêm bảng màu Xương/Khoảng cách; 4.16 ESP Xương vẽ mỗi khung 60Hz + đầu co đúng khi xa; 4.15 ESP Xương tay/chân 2 đoạn; 4.14 ESP Xương kiểu người que; 4.13 thêm ESP Xương (12 bone Player, 1 CAShapeLayer/path, mặc định tắt); 4.12 giữ lại nội dung tab khi đóng/mở menu — hết tụt FPS do mở/đóng nhiều lần; 4.11: tab MÀU 63 màu (7×9), lưới CALayer + 1 gesture/bảng, bỏ shadow panel; 4.10 thêm tab MÀU; 4.9 ESP Line có select vị trí TRÊN/GIỮA/DƯỚI (mặc định TRÊN); 4.8 sửa ESP mất trong training do so khớp exact class m_Match quá chặt; 4.7 thêm ESP Line (mặc định tắt) + bảng ĐỊCH top-center (mặc định bật); vẫn tắt log mặc định, cache UIColor/CGColor và chống crash il2cpp.",
    "section": "Free Fire",
    "app": "com.garena.ffvn",
-   "file": "packages/com.tweakhay.deltaffvn-4.17.json",
-   "sha256": "44ae69433660d244183b91e644d086f51da2d1bf2ae2cd3651146a54472b963f",
+   "file": "packages/com.tweakhay.deltaffvn-4.18.json",
+   "sha256": "44e7164998814eaeac02e7d7900e413c45f7ef6cfb7e6372146aab87237858b8",
    "icon": "icons/com.tweakhay.deltaffvn.png"
   }
  ],

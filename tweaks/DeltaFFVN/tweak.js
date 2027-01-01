@@ -17,7 +17,7 @@
 (function () {
   "use strict";
 
-  var VERSION = "4.17";
+  var VERSION = "4.18";
   var LOG_ON = false;                   // tắt ghi log (bật lại bằng công tắc trong tab HỆ THỐNG)
   var TAG = 0x444C5441;                 // "DLTA"
   var ACCENT = [1.0, 0.34, 0.18];       // ember cam đỏ
@@ -57,7 +57,15 @@
     { key: "esp",    title: "ESP người chơi",  desc: "Vẽ khung, tên và HP quanh người chơi", def: false,
       apply: function (on) {
         if (on) { if (!espStart()) { st.feat.esp = false; updateSwitches(); } }
-        else espStop();
+        else {
+          if (featureOn("aimbot")) setFeature("aimbot", false);
+          espStop();
+        }
+      } },
+    { key: "aimbot", title: "AIMBOT", desc: "Tự ngắm mục tiêu", def: false,
+      apply: function (on) {
+        OPTS.aimbot = on;
+        if (on && !featureOn("esp")) setFeature("esp", true);
       } },
     { key: "probe",  title: "Chẩn đoán il2cpp", desc: "Ghi log API il2cpp, GameFacade và danh sách người chơi", def: false,
       apply: function (on) { if (on) probe(); } }
@@ -234,11 +242,11 @@
   // tab trượt, công tắc trượt knob, slider nút kim cương.
   var ROW = 40, SLIDER_ROW = 52, CHOICE_ROW = 28, COLOR_ROW = 194, COLOR_SW = 18, COLOR_GAP = 3, COLOR_COLS = 7, CARD_TITLE = 26, CARD_GAP = 10, COL_GAP = 12;
   var HEAD_H = 54, FOOT_H = 30, RAIL_W = 136;
-  var MENU = { tab: 0, tabs: ["ESP", "GIAO DIỆN", "MÀU", "HỆ THỐNG"], content: null, contentTab: -1,
+  var MENU = { tab: 0, tabs: ["ESP", "GIAO DIỆN", "MÀU", "AIMBOT", "HỆ THỐNG"], content: null, contentTab: -1,
                statusInfo: null, tabViews: [], rail: [], foot: null,
                switches: {}, w: 0, h: 0, indicator: null, prevTab: 0, railY: 0 };
   // Từng phần của ESP bật/tắt riêng trong tab ESP (khung, tên, số thứ tự, máu, khoảng cách).
-  var OPTS = { box: true, name: true, num: true, hp: true, dist: true, line: false, count: true, bones: false, linePos: 0, boxColor: 0, lineColor: 1, boneColor: 0, distColor: 60, size: null, opacity: null };
+  var OPTS = { box: true, name: true, num: true, hp: true, dist: true, line: false, count: true, bones: false, aimbot: false, aimPart: 0, aimFov: 100, linePos: 0, boxColor: 0, lineColor: 1, boneColor: 0, distColor: 60, size: null, opacity: null };
 
   var C_INK = rgb(0.032, 0.036, 0.05, 0.965);
   var C_SURF = rgb(0.055, 0.064, 0.088, 0.92);
@@ -885,6 +893,22 @@
         ] }
       ];
     }
+    if (tab === 3) {
+      return [
+        { title: "AIMBOT", items: [
+          { kind: "switch", title: "Bật AIMBOT", key: "aimbot", desc: "Tự bật ESP nếu đang tắt",
+            get: function () { return featureOn("aimbot"); },
+            set: function (v) { setFeature("aimbot", v); } },
+          { kind: "choice", title: "Vị trí", options: ["ĐẦU", "NGỰC", "BỤNG"],
+            get: function () { return OPTS.aimPart || 0; },
+            set: function (v) { OPTS.aimPart = v; } },
+          { kind: "slider", title: "Bán kính FOV", min: 20, max: 220, step: 10,
+            text: function (v) { return v + " px"; },
+            get: function () { return numberValue(OPTS.aimFov, 100); },
+            set: function (v) { OPTS.aimFov = v; } }
+        ] }
+      ];
+    }
     return [
       { title: "CÔNG CỤ", items: [
         { kind: "action", title: "Sao chép log chẩn đoán", desc: LOGBUF.length + " dòng trong bộ đệm · UIPasteboard", action: function () { copyLog(); } },
@@ -962,7 +986,7 @@
           ic.setBackgroundColor_(clearColor());
           ic.setUserInteractionEnabled_(false);
           item.addSubview_(ic);
-          iconLayer(ic, idx === 0 ? "eye" : idx === 1 ? "sliders" : idx === 2 ? "palette" : "chip", rgb(0.62, 0.67, 0.78, 1));
+          iconLayer(ic, idx === 0 ? "eye" : idx === 1 ? "sliders" : idx === 2 ? "palette" : idx === 3 ? "crosshair" : "chip", rgb(0.62, 0.67, 0.78, 1));
         }
         var b = cls("UIView").alloc().initWithFrame_([8, 8, 3, 26]);
         if (b) { b.setBackgroundColor_(rgb(ACCENT[0], ACCENT[1], ACCENT[2], 1)); b.setUserInteractionEnabled_(false); item.addSubview_(b); }
@@ -1064,6 +1088,18 @@
         mk(p1, 1.2, 0, 0, 30, 30);
         mk(p2, 1.2, 0, 0, 30, 30);
         mk(p3, 1.2, 0, 0, 30, 30);
+        return true;
+      }
+      if (kind === "crosshair") {                          // Aimbot: vòng ngắm + 4 vạch
+        var cc = cls("UIBezierPath").bezierPathWithOvalInRect_([6, 6, 18, 18]);
+        var cl = cls("UIBezierPath").bezierPath();
+        if (!cc || !cl) return null;
+        cl.moveToPoint_([15, 3]); cl.addLineToPoint_([15, 9]);
+        cl.moveToPoint_([15, 21]); cl.addLineToPoint_([15, 27]);
+        cl.moveToPoint_([3, 15]); cl.addLineToPoint_([9, 15]);
+        cl.moveToPoint_([21, 15]); cl.addLineToPoint_([27, 15]);
+        mk(cc, 1.3, 0, 0, 30, 30);
+        mk(cl, 1.3, 0, 0, 30, 30);
         return true;
       }
       if (kind === "chevron") {
@@ -1618,7 +1654,9 @@
     mAllCams: 0n, mEnabled: 0n, mDepth: 0n, mTr: 0n, mFwd: 0n, mW2CM: 0n, mProj: 0n, camInfo: "",
     match: 0n, mMatchGame: 0n, gameCls: 0n, gameIsMatch: false,
     countView: null, countLbl: null, countText: "", countHidden: true,
-    mBones: null, mHeadTF: 0n, mParent: 0n, boneReady: false, boneLayer: null, boneHidden: true
+    mBones: null, mHeadTF: 0n, mParent: 0n, boneReady: false, boneLayer: null, boneHidden: true,
+    local: 0n, aimOrigin: null, aimTeam: -1,
+    mSetAim: 0n, mLookRot: 0n, mTeam: 0n, mAimStart: 0n
   };
 
   // 12 bone chuẩn lấy từ Player; thứ tự này được dùng cho mảng toạ độ của target.
@@ -1767,6 +1805,12 @@
       }
       ESP.mHeadTF = C("il2cpp_class_get_method_from_name", pc, mem("GetHeadTF"), 0n);
       ESP.mParent = C("il2cpp_class_get_method_from_name", trc, mem("get_parent"), 0n);
+      ESP.mSetAim = C("il2cpp_class_get_method_from_name", pc, mem("SetAimRotation"), 2n);
+      ESP.mTeam = C("il2cpp_class_get_method_from_name", pc, mem("get_TeamIndex"), 0n);
+      ESP.mAimStart = C("il2cpp_class_get_method_from_name", pc, mem("get_AimStartPostion"), 0n);
+      var qc = findClass(core, ["", "UnityEngine"], "Quaternion");
+      if (!qc) qc = findClass(cs, ["", "UnityEngine"], "Quaternion");
+      ESP.mLookRot = qc ? C("il2cpp_class_get_method_from_name", qc, mem("LookRotation"), 2n) : 0n;
       ESP.boneReady = !!(ESP.mBones.hips && ESP.mBones.spine);
       if (!ESP.fGame || !ESP.mList || !ESP.mPos || !ESP.mCamMain || !ESP.mW2S) {
         setStatus("ESP: thiếu hàm");
@@ -1809,6 +1853,8 @@
           " mPos=" + ESP.mPos + " mPosE=" + ESP.mPosE + " mCam=" + ESP.mCamMain + " mFov=" + ESP.mFov +
           " mW2S=" + ESP.mW2S + " mHP=" + ESP.mHP + " bones=" + bcount + "/" + BONE_API.length +
           (ESP.mHeadTF ? " headTF=yes" : " headTF=no") + (ESP.mParent ? " parent=yes" : " parent=no") +
+          " setAim=" + (ESP.mSetAim ? "yes" : "no") + " look=" + (ESP.mLookRot ? "yes" : "no") +
+          " aimStart=" + (ESP.mAimStart ? "yes" : "no") +
           (bmiss.length ? " boneMiss=" + bmiss.join(",") : "") +
           " frameHook=" + (framed ? "yes" : "no"));
       return true;
@@ -1823,6 +1869,7 @@
     ESP.root = null;
     ESP.countView = null; ESP.countLbl = null; ESP.countText = ""; ESP.countHidden = true;
     ESP.boneLayer = null; ESP.boneHidden = true; ESP.mBones = null; ESP.boneReady = false;
+    ESP.local = 0n; ESP.aimOrigin = null; ESP.aimTeam = -1;
     ESP.boxes = [];
     ESP.targets = [];
   }
@@ -2237,6 +2284,90 @@
     } catch (eBone) {}
   }
 
+  // Quaternion từ hướng forward (fallback nếu game không có Quaternion.LookRotation).
+  function lookQuat(fx, fy, fz) {
+    var rx = fz, ry = 0, rz = -fx;
+    var rl = Math.sqrt(rx * rx + rz * rz);
+    if (rl < 0.0001) return [0, 0, 0, 1];
+    rx /= rl; rz /= rl;
+    var ux = -fy * fx, uy = fz * fz + fx * fx, uz = -fy * fz;
+    var m00 = rx, m01 = ux, m02 = fx;
+    var m10 = 0, m11 = uy, m12 = fy;
+    var m20 = rz, m21 = uz, m22 = fz;
+    var tr = m00 + m11 + m22, s;
+    if (tr > 0) {
+      s = Math.sqrt(tr + 1) * 2;
+      return [(m21 - m12) / s, (m02 - m20) / s, (m10 - m01) / s, 0.25 * s];
+    }
+    if (m00 > m11 && m00 > m22) {
+      s = Math.sqrt(1 + m00 - m11 - m22) * 2;
+      return [0.25 * s, (m01 + m10) / s, (m02 + m20) / s, (m21 - m12) / s];
+    }
+    if (m11 > m22) {
+      s = Math.sqrt(1 + m11 - m00 - m22) * 2;
+      return [(m01 + m10) / s, 0.25 * s, (m12 + m21) / s, (m02 - m20) / s];
+    }
+    s = Math.sqrt(1 + m22 - m00 - m11) * 2;
+    return [(m02 + m20) / s, (m12 + m21) / s, 0.25 * s, (m10 - m01) / s];
+  }
+
+  // Mỗi khung: chọn target gần tâm ngắm nhất trong FOV, quay aim của local player về phía đó.
+  function aimTick(V, P, haveMat) {
+    if (!OPTS.aimbot || !ESP.local || !ESP.aimOrigin || !ESP.mSetAim || !haveMat) return;
+    var tg = ESP.targets || [];
+    if (!tg.length) return;
+    var fov = clamp(Math.round(numberValue(OPTS.aimFov, 100)), 10, 400);
+    var cx = st.sw * 0.5, cy = st.sh * 0.5;
+    var out = [0, 0, 0, 0];
+    var best = null, bestD = fov * fov + 1;
+    for (var i = 0; i < tg.length; i++) {
+      var t = tg[i];
+      if (!t || !t.aimW) continue;
+      if (!projectPoint(V, P, t.aimW[0], t.aimW[1], t.aimW[2], out)) continue;
+      var sx = (out[0] / out[2] * 0.5 + 0.5) * st.sw;
+      var sy = st.sh - (out[1] / out[2] * 0.5 + 0.5) * st.sh;
+      var ddx = sx - cx, ddy = sy - cy, d2 = ddx * ddx + ddy * ddy;
+      if (d2 <= bestD) { bestD = d2; best = t; }
+    }
+    if (!best) return;
+    var o = ESP.aimOrigin, a = best.aimW;
+    var dx = a[0] - o[0], dy = a[1] - o[1], dz = a[2] - o[2];
+    var len = Math.sqrt(dx * dx + dy * dy + dz * dz);
+    if (len < 0.01) return;
+    dx /= len; dy /= len; dz /= len;
+    var il = IL, scr = il.scr, dv = il.dv;
+    var qAddr = scr + 0x4040;
+    var qok = false;
+    if (ESP.mLookRot) {
+      dv.setFloat32(scr + 0x4000, dx, true);
+      dv.setFloat32(scr + 0x4004, dy, true);
+      dv.setFloat32(scr + 0x4008, dz, true);
+      dv.setFloat32(scr + 0x4010, 0, true);
+      dv.setFloat32(scr + 0x4014, 1, true);
+      dv.setFloat32(scr + 0x4018, 0, true);
+      dv.setBigUint64(scr + 0x4020, il.A(scr + 0x4000), true);
+      dv.setBigUint64(scr + 0x4028, il.A(scr + 0x4010), true);
+      var qb = rinv(ESP.mLookRot, 0n, il.A(scr + 0x4020));
+      if (qb) {
+        try {
+          il.C("memcpy", il.A(qAddr), qb + 0x10n, 16n);
+          qok = true;
+        } catch (eQ) {}
+      }
+    }
+    if (!qok) {
+      var q = lookQuat(dx, dy, dz);
+      dv.setFloat32(qAddr, q[0], true);
+      dv.setFloat32(qAddr + 4, q[1], true);
+      dv.setFloat32(qAddr + 8, q[2], true);
+      dv.setFloat32(qAddr + 12, q[3], true);
+    }
+    dv.setUint8(scr + 0x4050, 1);
+    dv.setBigUint64(scr + 0x4060, il.A(qAddr), true);
+    dv.setBigUint64(scr + 0x4068, il.A(scr + 0x4050), true);
+    rinv(ESP.mSetAim, ESP.local, il.A(scr + 0x4060));
+  }
+
   function bonePosOfTransform(t) {
     if (!t || !rd64(t + 0x10n)) return null;
     var pb = rinv(ESP.mPos, t, 0n);
@@ -2372,6 +2503,25 @@
 
     var local = 0n;
     if (ESP.mLocal) { var lb = rinv(ESP.mLocal, match, 0n); if (lb) local = lb; }
+    ESP.local = local;
+    ESP.aimOrigin = null; ESP.aimTeam = -1;
+    if (OPTS.aimbot && local) {
+      var origin = null;
+      if (ESP.mAimStart) {
+        var asb = rinv(ESP.mAimStart, local, 0n);
+        if (asb) origin = boxVec3(asb);
+      }
+      if (!origin) {
+        var lh = readBoneData(ESP.mBones && ESP.mBones.head, local);
+        if (!lh && ESP.mHeadTF) lh = readBoneData(ESP.mHeadTF, local);
+        if (lh) origin = lh.v;
+      }
+      if (!origin && ESP.mPosE) {
+        var lpb = rinv(ESP.mPosE, local, 0n);
+        if (lpb) { var lwp = boxVec3(lpb); origin = [lwp[0], lwp[1] + 1.55, lwp[2]]; }
+      }
+      ESP.aimOrigin = origin;
+    }
     // Projection đổi rất ít: đọc ở đây, dùng cho cả 2 khung.
     if (ESP.mProj) {
       try {
@@ -2426,9 +2576,21 @@
         }
       }
       var bones = (OPTS.bones && ESP.boneReady) ? readBones(pl) : null;
+      var aimW = null;
+      if (OPTS.aimbot) {
+        var part = OPTS.aimPart || 0;
+        var bkey = part === 0 ? "head" : (part === 1 ? "spine" : "hips");
+        var br = readBoneData(ESP.mBones && ESP.mBones[bkey], pl);
+        if (!br && bkey === "head" && ESP.mHeadTF) br = readBoneData(ESP.mHeadTF, pl);
+        if (br) aimW = br.v;
+        else {
+          var yoff = part === 0 ? 1.55 : (part === 1 ? 1.25 : 0.95);
+          aimW = [wx, wy + yoff, wz];
+        }
+      }
       next.push({ pl: pk, wx: wx, wy: wy, wz: wz, vx: vx, vy: vy, vz: vz, t: now,
                   hp: hp, hpOk: hpOk, hpAt: hpAt, maxhp: playerMaxHP(pl), name: playerName(pl),
-                  bones: bones });
+                  bones: bones, aimW: aimW });
     }
     ESP.targets = next;
     ESP.camForTick = cam;
@@ -2594,7 +2756,7 @@
       var il = IL;
       if (!il) return;
       // Tắt hết thành phần: không gọi il2cpp, không cập nhật UIKit.
-      if (!(OPTS.box || OPTS.name || OPTS.num || OPTS.hp || OPTS.dist || OPTS.line || OPTS.count || OPTS.bones)) {
+      if (!(OPTS.box || OPTS.name || OPTS.num || OPTS.hp || OPTS.dist || OPTS.line || OPTS.count || OPTS.bones || OPTS.aimbot)) {
         if (ESP.anyOff !== true) {
           ESP.anyOff = true;
           ESP.targets = [];
@@ -2649,6 +2811,7 @@
       // target 30 Hz; nếu chỉ cập nhật lúc heavy thì xương bị rung/trễ so với khung.
       if (OPTS.bones && ESP.boneLayer) drawBones(now, ESP.targets, V, P, haveMat);
       else if (ESP.boneLayer && !ESP.boneHidden) hideBones();
+      if (OPTS.aimbot) aimTick(V, P, haveMat);
 
       // Đo chi phí thật của vòng ESP (đưa vào log mỗi 1,5 s để theo dõi trên máy).
       var spent = Date.now() - t0;

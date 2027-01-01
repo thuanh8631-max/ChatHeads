@@ -4,14 +4,16 @@ Một **bong bóng Ứng dụng** nổi trên **mọi app**. Chạm vào bong b�
 tất cả app trong máy** (icon + tên, cuộn được); chọn app nào thì app đó mở trong một **cửa sổ nổi
 hiển thị giao diện thật của app** (giống chat head của Android), kéo được, có nút đóng. Giữ và kéo
 bong bóng để đổi chỗ, thả ra thì bám mép màn hình. Bong bóng làm **giống chat head Messenger**: vòng
-tròn trắng, icon lưới ứng dụng ở giữa, bóng đổ mềm.
+tròn trắng, **logo Δ Delta Store** ở giữa, bóng đổ mềm.
 
 Đây là một **tweak script của [jinsb](https://github.com/34306/jinsb)**: không cần jailbreak, chỉ
 cần cài jinsb (iOS 27.0 – 27.2.1, arm64e) rồi thêm source này vào app.
 
 ## Có gì trong bong bóng
 
-- **Một bong bóng Ứng dụng duy nhất** (bật/tắt trong cài đặt), icon lưới ứng dụng.
+- **Một bong bóng Ứng dụng duy nhất** (bật/tắt trong cài đặt), dùng **logo Δ Delta Store**.
+- Logo được cắt nền trong suốt, thu nhỏ và **nhúng base64** trong tweak (không cần file ngoài); dùng cho
+  bong bóng và đầu thẻ chọn app. Ảnh gốc tham khảo: `reference/chatheads-logo.png`.
 - Trong cửa sổ chọn app, mỗi app có **icon thật** (lấy từ SpringBoard) và tên app; nếu không lấy được
   icon thì dùng icon mặc định.
 - Bong bóng Ứng dụng **không có badge**; số tin chưa đọc vẫn nằm trên icon app ngoài màn hình chính.
@@ -170,8 +172,8 @@ tự ẩn (`whenGone`).
 
 ## Gỡ rối
 
-- Xem **tab Log** của jinsb, tìm các dòng `[JS com.tweakhay.chatheads]` (ví dụ “ChatHeads 1.8 on
-  iPhone… floatPref=true…”). Nếu vẫn thấy bản cũ (1.0–1.7.1) thì máy **đang chạy bản cũ**: cài bản
+- Xem **tab Log** của jinsb, tìm các dòng `[JS com.tweakhay.chatheads]` (ví dụ “ChatHeads 1.8.1 on
+  iPhone… floatPref=true…”). Nếu vẫn thấy bản cũ (1.0–1.8) thì máy **đang chạy bản cũ**: cài bản
   mới xong phải **Respring** rồi Inject lại mới nạp script mới (jinsb không tự nạp lại script đang
   chạy khi cài bản cập nhật).
 - Chạm bong bóng mà **không thấy cửa sổ nổi nào**: xem Log. Nếu thiếu dòng `ChatHeads: tap …` thì
@@ -182,7 +184,7 @@ tự ẩn (`whenGone`).
     thức lại. Nếu vẫn `no scene layer was drawn`, chạm vào ô “không hiện được” để mở app.
   - `woke, going home=false`: SpringBoard không bấm được Home trên bản iOS này; cửa sổ nổi vẫn được
     dựng nhưng app vẫn ở foreground phía sau.
-- **Bản 1.8:** chỉ còn **một bong bóng Ứng dụng**. Chạm bong bóng mở cửa sổ nổi liệt kê tất cả app
+- **Bản 1.8/1.8.1:** chỉ còn **một bong bóng Ứng dụng**, dùng logo Δ Delta Store (nhúng base64). Chạm bong bóng mở cửa sổ nổi liệt kê tất cả app
   trong máy (icon + tên, cuộn được); chọn app nào thì mở cửa sổ nổi của app đó. Cửa sổ chọn app cũng
   kéo được, kéo góc ◢ để đổi kích thước, bấm ✕ hoặc chạm bong bóng lần nữa để đóng.
 - **Bản 1.7/1.7.1 sửa:** tên app trong đầu thẻ không còn đè lên icon; đường kẻ dưới đầu thẻ không
@@ -200,11 +202,11 @@ tự ẩn (`whenGone`).
   nếu là `view=container` thì bàn phím sẽ không lên (đang lùi về cách cũ). Khi bàn phím hiện, Log có
   `keyboard up frame=…`; nếu cửa sổ không né, gửi mình dòng `frame=` đó để chỉnh. Thử mở app đó một
   lần toàn màn hình rồi quay lại, hoặc tắt/bật tweak.
-- **Cửa sổ nổi bị đen sau khi cập nhật 1.8:** 1.6 chuyển sang view scene thật của SpringBoard để có
+- **Cửa sổ nổi bị đen sau khi cập nhật 1.8.1:** 1.6 chuyển sang view scene thật của SpringBoard để có
   bàn phím; nếu view đó không vẽ, Log sẽ có `view=sceneVC` và `float layers N in scene`. Tắt mục
   **“Dùng view thật của SpringBoard để bàn phím hoạt động”** để quay lại container cũ (bàn phím có
   thể không lên), hoặc gửi Log để mình thêm đường lùi.
-- **Không kéo được góc / không xoay ngang đúng:** kiểm tra đã cài 1.8 và Respring+Inject; gửi Log các
+- **Không kéo được góc / không xoay ngang đúng:** kiểm tra đã cài 1.8.1 và Respring+Inject; gửi Log các
   dòng `geometry … windowFollows=…`, `placed at …` và `keyboard … frame=…` để mình biết máy đang ở
   kiểu cửa sổ quay theo giao diện hay không.
 - Bong bóng không hiện: kiểm tra (1) jinsb đã Inject, (2) tweak đã bật ở tab Tweaks, (3) app đó
@@ -235,13 +237,13 @@ node tests/mock-jinsb.js
 ```
 
 Bộ giả lập nhỏ mô phỏng API jinsb (`cls`, `hook`, `pref`, `every`, wrapper) và các lớp UIKit/
-SpringBoard tối thiểu; chạy 42 kiểm tra: tạo bong bóng, tap mở cửa sổ nổi/app, đánh thức app 0
+SpringBoard tối thiểu; chạy 43 kiểm tra: tạo bong bóng, tap mở cửa sổ nổi/app, đánh thức app 0
 layer (đưa ra trước → dựng cửa sổ → về Home), đánh thức bằng SIGCONT, `layers` là NSOrderedSet bọc
 (giống jinsb 2.4), lớp phủ chờ, scene vào container host, dùng view scene thật + gắn bàn phím, kéo
 góc đổi kích thước, xoay ngang (cả khi cửa sổ quay theo giao diện lẫn không), tắt view thật thì lùi
 về container, bàn phím hiện thì cửa sổ né, tên app không đè icon, kéo cửa sổ ra sát mép, chọn app
 trong danh sách mở cửa sổ nổi, chuyển sang app khác, bấm ✕ đóng cửa sổ chọn ứng dụng, cửa sổ chọn
-ứng dụng xoay ngang, kéo + bám
+ứng dụng xoay ngang, logo nhúng sẵn, kéo + bám
 mép, kéo thanh tiêu đề, nút
 đóng, khởi động app chờ scene, đổi cài đặt, app chưa cài, khoá/mở máy, huy hiệu, bật/tắt tweak,
 hook chuyển tiếp lời gọi lạ, animation. Nó **không** thay thế được việc thử trên máy thật (hành vi
@@ -266,7 +268,7 @@ ChatHeads/
 ## Cách hoạt động (tóm tắt kỹ thuật)
 
 - Chạy trong SpringBoard, tạo **một** `UIWindow` nhỏ đúng kích thước bong bóng (`windowLevel 1150`),
-  kèm `UIView` bong bóng: vòng tròn trắng, `UIImageView` icon lưới ứng dụng. Vì cửa sổ chỉ phủ đúng
+  kèm `UIView` bong bóng: vòng tròn trắng, `UIImageView` logo Δ (base64 nhúng sẵn). Vì cửa sổ chỉ phủ đúng
   bong bóng nên cảm ứng ngoài vùng đó vẫn xuống app bình thường (không cần cửa sổ toàn màn hình,
   không chặn `hitTest`).
 - Cảm ứng: gắn `UIPanGestureRecognizer` và `UITapGestureRecognizer` cho cửa sổ, target là chính

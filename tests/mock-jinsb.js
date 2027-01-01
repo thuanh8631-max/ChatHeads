@@ -597,6 +597,7 @@ SBIconModel.prototype.expectedIconForDisplayIdentifier = null;
 function cls(name) {
   switch (name) {
     case "UIApplication": case "UIColor": case "UIImage": case "UIFont": case "UIView": case "UIWindow":
+    case "NSData":
     case "UILabel": case "UIImageView": case "UIImpactFeedbackGenerator": case "NSURL":
     case "UIPanGestureRecognizer": case "UITapGestureRecognizer":
     case "LSApplicationProxy": case "SBIconController": case "SBApplicationController":
@@ -622,8 +623,10 @@ function clsProxy(name) {
     "UIImage": {
       systemImageNamed: () => new UIImage(),
       ["_applicationIconImageForBundleIdentifier:format:"]: () => (process.env.MOCK_NO_ICON ? null : new UIImage()),
-      ["_applicationIconImageForBundleIdentifier:format:scale:"]: () => null
+      ["_applicationIconImageForBundleIdentifier:format:scale:"]: () => null,
+      ["imageWithData:"]: () => { const im = new UIImage(); im._fromData = true; return im; }
     },
+    "NSData": { ["dataWithBase64EncodedString:"]: (s) => ({ _b64: s }) },
     "UIFont": { ["boldSystemFontOfSize:"]: () => new UIFont(), ["systemFontOfSize:"]: () => new UIFont() },
     "UIView": { alloc: () => wrap(new UIView()) },
     "UIWindow": { alloc: () => wrap(new UIWindow()) },
@@ -823,6 +826,18 @@ if (require.main === module) {
     assert.ok(bubbleView(w), "có view bong bóng");
     assert.strictEqual(w._scene, rt.scene);
     assert.strictEqual(rt.logs.filter(l => /no method|no class|does not exist/.test(l)).length, 0, rt.logs.join("\n"));
+  });
+
+  test("bong bóng Ứng dụng và đầu thẻ chọn app dùng logo nhúng sẵn", () => {
+    load();
+    const bv = bubbleView(bubbles()[0]);
+    const ring = bv.subviews.find(v => v._tag === 0x43484156);
+    const img = ring && ring.subviews.find(v => v._cls === "UIImageView");
+    assert.ok(img && img._image && img._image._fromData, "bong bóng dùng logo từ base64");
+    const lw = openLauncher();
+    const head = lw.subviews[0].subviews[0];
+    const logoView = head.subviews.find(v => v._cls === "UIImageView");
+    assert.ok(logoView && logoView._image && logoView._image._fromData, "đầu thẻ chọn app dùng logo");
   });
 
   test("cửa sổ bong bóng có pan + tap recognizer với action addGestureRecognizer:", () => {

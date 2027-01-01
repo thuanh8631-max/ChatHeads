@@ -17,7 +17,7 @@
 (function () {
   "use strict";
 
-  var VERSION = "4.13";
+  var VERSION = "4.14";
   var LOG_ON = false;                   // tắt ghi log (bật lại bằng công tắc trong tab HỆ THỐNG)
   var TAG = 0x444C5441;                 // "DLTA"
   var ACCENT = [1.0, 0.34, 0.18];       // ember cam đỏ
@@ -1585,7 +1585,7 @@
     mAllCams: 0n, mEnabled: 0n, mDepth: 0n, mTr: 0n, mFwd: 0n, mW2CM: 0n, mProj: 0n, camInfo: "",
     match: 0n, mMatchGame: 0n, gameCls: 0n, gameIsMatch: false,
     countView: null, countLbl: null, countText: "", countHidden: true,
-    mBones: null, boneReady: false, boneLayer: null, boneHidden: true
+    mBones: null, mHeadTF: 0n, boneReady: false, boneLayer: null, boneHidden: true
   };
 
   // 12 bone chuẩn lấy từ Player; thứ tự này được dùng cho mảng toạ độ của target.
@@ -1597,7 +1597,8 @@
     ["legL", "get_LegBoneLeft"], ["legR", "get_LegBoneRight"],
     ["footL", "get_FootBoneLeft"], ["footR", "get_FootBoneRight"]
   ];
-  var BONE_LINKS = [[0,1],[1,2],[2,3],[1,4],[1,5],[4,6],[5,7],[0,8],[0,9],[8,10],[9,11]];
+  // Chỉ nối xương tay/chân + thanh vai + thanh hông; thân/đầu vẽ riêng bên dưới.
+  var BONE_LINKS = [[4,5],[8,9],[4,6],[5,7],[8,10],[9,11]];
 
   // Tìm class theo tên, thử lần lượt các namespace (tên trong dump có thể lệch).
   function findClass(img, namespaces, name) {
@@ -1730,6 +1731,7 @@
         if (bm) { ESP.mBones[BONE_API[bi][0]] = bm; bcount++; }
         else bmiss.push(BONE_API[bi][1]);
       }
+      ESP.mHeadTF = C("il2cpp_class_get_method_from_name", pc, mem("GetHeadTF"), 0n);
       ESP.boneReady = !!(ESP.mBones.hips && ESP.mBones.spine);
       if (!ESP.fGame || !ESP.mList || !ESP.mPos || !ESP.mCamMain || !ESP.mW2S) {
         setStatus("ESP: thiếu hàm");
@@ -1771,6 +1773,7 @@
       logd("DeltaFFVN: ESP on fGame=" + ESP.fGame + " mList=" + ESP.mList + " mLocal=" + ESP.mLocal +
           " mPos=" + ESP.mPos + " mPosE=" + ESP.mPosE + " mCam=" + ESP.mCamMain + " mFov=" + ESP.mFov +
           " mW2S=" + ESP.mW2S + " mHP=" + ESP.mHP + " bones=" + bcount + "/" + BONE_API.length +
+          (ESP.mHeadTF ? " headTF=yes" : " headTF=no") +
           (bmiss.length ? " boneMiss=" + bmiss.join(",") : "") +
           " frameHook=" + (framed ? "yes" : "no"));
       return true;
@@ -2081,7 +2084,8 @@
     return depth > 0.05 && pw > 0.0001;
   }
 
-  // Vẽ xương: gom mọi target vào 1 UIBezierPath rồi gán cho CAShapeLayer (không tạo view/gesture).
+  // Vẽ xương kiểu hình người que: đầu là khung bo, thanh vai, cột sống, thanh hông,
+  // tay/chân nối từ đầu thanh. Gom mọi target vào 1 UIBezierPath + 1 CAShapeLayer.
   function drawBones(now, tg, V, P, haveMat) {
     if (!ESP.boneLayer) return;
     if (!OPTS.bones || !ESP.boneReady || !haveMat || !tg || !tg.length) { hideBones(); return; }
@@ -2091,6 +2095,20 @@
     var out = [0, 0, 0, 0];
     var ws = st.sw, hs = st.sh;
     var any = false;
+    var dist = function (a, b) {
+      if (!a || !b) return 0;
+      var dx = a[0] - b[0], dy = a[1] - b[1];
+      return Math.sqrt(dx * dx + dy * dy);
+    };
+    var mid = function (a, b) { return [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]; };
+    var seg = function (a, b) {
+      if (!a || !b) return;
+      if ((a[0] < -500 && b[0] < -500) || (a[0] > ws + 500 && b[0] > ws + 500) ||
+          (a[1] < -500 && b[1] < -500) || (a[1] > hs + 500 && b[1] > hs + 500)) return;
+      path.moveToPoint_([a[0], a[1]]);
+      path.addLineToPoint_([b[0], b[1]]);
+      any = true;
+    };
     for (var i = 0; i < tg.length; i++) {
       var t = tg[i];
       if (!t || !t.bones) continue;
@@ -2102,19 +2120,64 @@
       for (var j = 0; j < BONE_API.length; j++) {
         var bi = j * 3;
         var x = b[bi], y = b[bi + 1], z = b[bi + 2];
-        if (!(x === x && y === y && z === z)) { pts.push(null); continue; }
-        if (!projectPoint(V, P, x + ox, y + oy, z + oz, out)) { pts.push(null); continue; }
+        if (!(x === x && y === y && z === z) || !projectPoint(V, P, x + ox, y + oy, z + oz, out)) {
+          pts.push(null); continue;
+        }
         var nx = out[0] / out[2], ny = out[1] / out[2];
         pts.push([(nx * 0.5 + 0.5) * ws, hs - (ny * 0.5 + 0.5) * hs]);
       }
+      var hips = pts[0], spine = pts[1], neck = pts[2], head = pts[3];
+      var armL = pts[4], armR = pts[5], handL = pts[6], handR = pts[7];
+      var legL = pts[8], legR = pts[9], footL = pts[10], footR = pts[11];
+      // Thanh vai, thanh hông, tay, chân.
       for (var k = 0; k < BONE_LINKS.length; k++) {
-        var a = pts[BONE_LINKS[k][0]], c = pts[BONE_LINKS[k][1]];
-        if (!a || !c) continue;
-        if ((a[0] < -500 && c[0] < -500) || (a[0] > ws + 500 && c[0] > ws + 500) ||
-            (a[1] < -500 && c[1] < -500) || (a[1] > hs + 500 && c[1] > hs + 500)) continue;
-        path.moveToPoint_([a[0], a[1]]);
-        path.addLineToPoint_([c[0], c[1]]);
-        any = true;
+        var la = pts[BONE_LINKS[k][0]], lc = pts[BONE_LINKS[k][1]];
+        if (la && lc) seg(la, lc);
+      }
+      var sc = (armL && armR) ? mid(armL, armR) : (neck || spine || hips);
+      var pc = (legL && legR) ? mid(legL, legR) : hips;
+      // Cột sống: vai -> spine -> hips -> giữa hông; fallback nối thẳng vai-hông.
+      var torso = [];
+      if (sc) torso.push(sc);
+      if (spine) torso.push(spine);
+      if (hips) torso.push(hips);
+      if (pc) torso.push(pc);
+      for (var tq = 1; tq < torso.length; tq++) seg(torso[tq - 1], torso[tq]);
+      // Hướng thân (từ hông lên vai) để đặt đầu khi không có head bone.
+      var upx = 0, upy = -1;
+      if (sc && pc) {
+        var ux = sc[0] - pc[0], uy = sc[1] - pc[1], ul = Math.sqrt(ux * ux + uy * uy);
+        if (ul > 0.001) { upx = ux / ul; upy = uy / ul; }
+      }
+      // Kích thước đầu theo bề rộng thanh vai; không có vai thì theo thân.
+      var swd = (armL && armR) ? dist(armL, armR) : 0;
+      var torsoLen = (sc && pc) ? dist(sc, pc) : 0;
+      var hh = 0, hw = 0;
+      if (swd > 2) hh = clamp(swd * 0.58, 7, 100);
+      else if (torsoLen > 2) hh = clamp(torsoLen * 0.42, 7, 100);
+      else hh = 12;
+      hw = hh * 0.94;
+      // Đầu: dùng head bone nếu có và nằm trên vai; nếu không thì dựng theo neck/vai.
+      var hc = head;
+      if (hc && sc && hc[1] > sc[1] - hh * 0.15) hc = null;
+      if (!hc) {
+        if (neck) hc = [neck[0] + upx * hh * 0.55, neck[1] + upy * hh * 0.55];
+        else if (sc) hc = [sc[0] + upx * (hh * 0.66), sc[1] + upy * (hh * 0.66)];
+      }
+      if (hc) {
+        var hb = [hc[0], hc[1] + hh * 0.5];   // đáy khung đầu (khung không xoay)
+        if (sc && neck) { seg(sc, neck); seg(neck, hb); }
+        else if (sc) seg(sc, hb);
+        else if (neck) seg(neck, hb);
+        // Đầu là khung chữ nhật bo tròn; không vẽ đường xuyên qua đầu.
+        var hp = PathCls ? PathCls.bezierPathWithRoundedRect_cornerRadius_(
+          [hc[0] - hw * 0.5, hc[1] - hh * 0.5, hw, hh], Math.min(hw, hh) * 0.36) : null;
+        if (hp) {
+          try {
+            path.appendPath_(hp);
+            any = true;
+          } catch (eAppend) {}
+        }
       }
     }
     if (!any) { hideBones(); return; }
@@ -2127,22 +2190,27 @@
     } catch (eBone) {}
   }
 
+  // Lấy toạ độ world từ 1 method trả Transform.
+  function readBonePos(m, pl) {
+    if (!m) return null;
+    var t = rinv(m, pl, 0n);
+    if (!t || !rd64(t + 0x10n)) return null;
+    var pb = rinv(ESP.mPos, t, 0n);
+    return pb ? boxVec3(pb) : null;
+  }
+
   // Đọc toạ độ world 12 bone của 1 Player. Bone nào chết/không có thì để NaN.
+  // Riêng head có fallback GetHeadTF nếu get_HeadBoneTransform trả null.
   function readBones(pl) {
     var M = ESP.mBones;
     if (!M || !ESP.boneReady) return null;
     var out = [], any = false;
     for (var i = 0; i < BONE_API.length; i++) {
-      var m = M[BONE_API[i][0]];
-      var t = m ? rinv(m, pl, 0n) : 0n;
-      if (t && rd64(t + 0x10n)) {
-        var pb = rinv(ESP.mPos, t, 0n);
-        if (pb) {
-          var v = boxVec3(pb);
-          out.push(v[0], v[1], v[2]); any = true; continue;
-        }
-      }
-      out.push(NaN, NaN, NaN);
+      var key = BONE_API[i][0];
+      var v = readBonePos(M[key], pl);
+      if (!v && key === "head" && ESP.mHeadTF) v = readBonePos(ESP.mHeadTF, pl);
+      if (v) { out.push(v[0], v[1], v[2]); any = true; }
+      else out.push(NaN, NaN, NaN);
     }
     return any ? out : null;
   }

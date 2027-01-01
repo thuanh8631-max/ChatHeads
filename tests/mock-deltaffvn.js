@@ -119,6 +119,7 @@ function baseCall(o, sel, args) {
     case "addLineToPoint:": (o._pathOps = o._pathOps || []).push(["L", args[0]]); return undefined;
     case "addQuadCurveToPoint:controlPoint:": (o._pathOps = o._pathOps || []).push(["Q", args[0], args[1]]); return undefined;
     case "CGPath": return o._proxy;
+    case "appendPath:": (o._pathOps = o._pathOps || []).push(["A", args[0]]); return undefined;
     case "setPath:": o._path = args[0]; return undefined;
     case "path": return o._path;
     case "setFillColor:": o._fillColor = args[0]; return undefined;
@@ -489,6 +490,7 @@ assert.ok(rt.logs.some(l => l.includes("bones=12/12")), "ESP log có đủ 12 bo
 const boneShape = ((espRoot._layer && espRoot._layer._sublayers) || [])
   .find(l => l._cls === "CAShapeLayer" && l._path && l._path._pathOps && l._path._pathOps.length);
 assert.ok(boneShape, "ESP Xương vẽ path vào CAShapeLayer");
+assert.ok(boneShape._path._pathOps.some(o => o[0] === "A"), "ESP Xương có khung đầu bo");
 assert.ok(!rt.logs.some(l => l.includes("ESP tick:")), "ESP Xương không lỗi runtime");
 // --- CurrentGame là FrontEndGame (lobby): 0x90 là postEffect, không được gọi ICECFHAFBJC
 FVIEW.setBigUint64(foff(0x10006000n), 0x10004700n, true);

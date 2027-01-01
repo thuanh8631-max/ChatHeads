@@ -170,6 +170,12 @@ SpringBoard.
     `CAShapeLayer`** toàn màn hình (không tạo view/gesture cho từng xương); màu xương dùng chung
     màu ESP Box. Mỗi lần đọc nặng (30 Hz) tốn thêm 24 lời gọi il2cpp/player nên mặc định tắt,
     bật khi cần. Hàng `ESP Xương` dùng hàng switch thấp 36 pt để card 5 switch vẫn vừa màn 375 pt.
+  - **4.14:** đổi hình ESP Xương sang kiểu người que như hình mẫu: đầu là khung bo tròn, cổ nối
+    xuống thanh vai, thanh vai nối `armL-armR`, cột sống đi qua `spine/hips` tới giữa hông, thanh
+    hông nối `legL-legR`, tay/chân xuất phát từ hai đầu thanh. Bỏ các đường chéo
+    `spine→arm` / `hips→leg` cũ. Đầu ưu tiên `get_HeadBoneTransform`, fallback `GetHeadTF`, nếu
+    thiếu cả hai thì dựng theo `neck`/thanh vai; đường cổ dừng ở đáy khung đầu nên không xuyên qua
+    đầu. Kích thước đầu co theo bề rộng thanh vai.
   - **Tắt ghi log mặc định:** `logd` không ghi gì khi `LOG_ON=false` nên không có dòng log nào,
     không lưu bộ đệm (nút "Sao chép log" chỉ còn phần tiêu đề). Bật lại bằng công tắc **"Ghi log
     chẩn đoán"** trong tab HỆ THỐNG, hoặc bật switch `log` trong cấu hình jinsb.

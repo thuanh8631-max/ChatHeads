@@ -17,7 +17,7 @@
 (function () {
   "use strict";
 
-  var VERSION = "4.22";
+  var VERSION = "4.23";
   var LOG_ON = false;                   // tắt ghi log (bật lại bằng công tắc trong tab HỆ THỐNG)
   var TAG = 0x444C5441;                 // "DLTA"
   var ACCENT = [1.0, 0.34, 0.18];       // ember cam đỏ
@@ -1682,7 +1682,7 @@
     mBones: null, mHeadTF: 0n, mParent: 0n, boneReady: false, boneLayer: null, boneHidden: true,
     local: 0n, aimOrigin: null, aimTeam: -1,
     mSetAim: 0n, mLookRot: 0n, mTeam: 0n, mAimStart: 0n,
-    mIsFire: 0n, mIsSight: 0n, mForceRot: 0n, mIsKnock: 0n,
+    mIsFire: 0n, mIsSight: 0n, mForceRot: 0n, mIsKnock: 0n, mKnockTime: 0n,
     fovView: null, fovLayer: null, fovHidden: true, fovRadius: -1
   };
 
@@ -1839,6 +1839,7 @@
       ESP.mIsSight = C("il2cpp_class_get_method_from_name", pc, mem("get_IsSighting"), 0n);
       ESP.mForceRot = C("il2cpp_class_get_method_from_name", pc, mem("ForceUpdateRotation"), 0n);
       ESP.mIsKnock = C("il2cpp_class_get_method_from_name", pc, mem("get_IsKnockDownFromPRI"), 0n);
+      ESP.mKnockTime = C("il2cpp_class_get_method_from_name", pc, mem("CalKnockDownRemainingTime"), 0n);
       var qc = findClass(core, ["", "UnityEngine"], "Quaternion");
       if (!qc) qc = findClass(cs, ["", "UnityEngine"], "Quaternion");
       ESP.mLookRot = qc ? C("il2cpp_class_get_method_from_name", qc, mem("LookRotation"), 2n) : 0n;
@@ -1890,7 +1891,7 @@
           " setAim=" + (ESP.mSetAim ? "yes" : "no") + " look=" + (ESP.mLookRot ? "yes" : "no") +
           " aimStart=" + (ESP.mAimStart ? "yes" : "no") + " fire=" + (ESP.mIsFire ? "yes" : "no") +
           " scope=" + (ESP.mIsSight ? "yes" : "no") + " forceRot=" + (ESP.mForceRot ? "yes" : "no") +
-          " knock=" + (ESP.mIsKnock ? "yes" : "no") +
+          " knock=" + (ESP.mIsKnock ? "yes" : "no") + " knockTime=" + (ESP.mKnockTime ? "yes" : "no") +
           (bmiss.length ? " boneMiss=" + bmiss.join(",") : "") +
           " frameHook=" + (framed ? "yes" : "no"));
       return true;
@@ -2524,14 +2525,22 @@
   }
 
   function targetIsKnocked(pl) {
+    // Kiểm tra state trực tiếp trên Player trước: PRI flag có thể false với player khác.
+    try {
+      IL.C("memcpy", IL.A(IL.scr), pl + 0x13C8n, 2n);
+      if (IL.u8[IL.scr] !== 0 || IL.u8[IL.scr + 1] !== 0) return true;
+      IL.C("memcpy", IL.A(IL.scr), pl + 0xE8n, 1n);
+      if (IL.u8[IL.scr] !== 0) return true;
+    } catch (eKnField) {}
     if (ESP.mIsKnock) {
       var kb = rinv(ESP.mIsKnock, pl, 0n);
-      if (kb) return boxBool(kb);
+      if (kb && boxBool(kb)) return true;
     }
-    try {
-      IL.C("memcpy", IL.A(IL.scr), pl + 0x13C8n, 1n);
-      return IL.u8[IL.scr] !== 0;
-    } catch (eKn) { return false; }
+    if (ESP.mKnockTime) {
+      var tb = rinv(ESP.mKnockTime, pl, 0n);
+      if (tb && boxI32(tb) > 0) return true;
+    }
+    return false;
   }
 
   // Đọc 12 bone gốc + 4 khớp giữa (elbowL/R, kneeL/R) cho 1 Player.

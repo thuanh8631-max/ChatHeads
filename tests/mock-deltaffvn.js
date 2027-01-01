@@ -25,7 +25,8 @@ const rt = {
   aimCalls: 0,
   firing: false,
   sighting: false,
-  knocked: false
+  knocked: false,
+  knockTime: 0
 };
 
 function makeObj(clsName) {
@@ -345,6 +346,7 @@ const fakeTools2 = { C: function (name, ...args) {
       if (nm === fakeMem("get_IsSighting")) return 0x1000701Bn;
       if (nm === fakeMem("ForceUpdateRotation")) return 0x1000701Cn;
       if (nm === fakeMem("get_IsKnockDownFromPRI")) return 0x1000701Dn;
+      if (nm === fakeMem("CalKnockDownRemainingTime")) return 0x1000701En;
       const bIdx = BONE_METHOD_ADDRS.indexOf(nm);
       if (bIdx >= 0) return 0x10007200n + BigInt(bIdx);
       return 0n;
@@ -393,6 +395,11 @@ const fakeTools2 = { C: function (name, ...args) {
       if (fn === 0x1000701Dn) {                                     // get_IsKnockDownFromPRI
         const a = 0x1001C020n;
         FVIEW.setUint8(foff(a + 0x10n), rt.knocked ? 1 : 0);
+        return a;
+      }
+      if (fn === 0x1000701En) {                                     // CalKnockDownRemainingTime
+        const a = 0x1001C030n;
+        FVIEW.setInt32(foff(a + 0x10n), rt.knockTime, true);
         return a;
       }
       if (fn === 0x10007001n) return 0x1000A000n;                   // camera
@@ -676,6 +683,24 @@ assert.strictEqual(rt.aimCalls, aimBeforeKnock, "địch bị knock thì aimbot 
 rt.knocked = false;
 runTimers(rt.now + 500);
 assert.ok(rt.aimCalls > aimBeforeKnock, "hết knock thì aimbot aim lại");
+// Field trực tiếp IsKnockedDownBleed (0x13C8) cũng phải bỏ qua, không phụ thuộc PRI.
+FVIEW.setUint8(foff(0x1000A3C8n), 1);
+runTimers(rt.now + 200);
+const aimBeforeField = rt.aimCalls;
+runTimers(rt.now + 500);
+assert.strictEqual(rt.aimCalls, aimBeforeField, "field IsKnockedDownBleed bỏ qua aim");
+FVIEW.setUint8(foff(0x1000A3C8n), 0);
+runTimers(rt.now + 500);
+assert.ok(rt.aimCalls > aimBeforeField, "hết field knock thì aimbot aim lại");
+// Timer knock cũng phải bỏ qua.
+rt.knockTime = 1;
+runTimers(rt.now + 200);
+const aimBeforeTime = rt.aimCalls;
+runTimers(rt.now + 500);
+assert.strictEqual(rt.aimCalls, aimBeforeTime, "CalKnockDownRemainingTime > 0 bỏ qua aim");
+rt.knockTime = 0;
+runTimers(rt.now + 500);
+assert.ok(rt.aimCalls > aimBeforeTime, "hết timer knock thì aimbot aim lại");
 tapView(findByText(panel, "Bật AIMBOT")._superview);
 runTimers(rt.now + 100);
 

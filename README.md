@@ -217,6 +217,11 @@ SpringBoard.
     (`aimW = null`) nên camera không xoay ghim vào địch đang knock; ESP vẫn vẽ bình thường. Nếu
     method không có/không đọc được thì fallback đọc field `IsKnockedDownBleed` (offset 0x13C8).
     Log ESP có thêm `knock=yes/no`.
+  - **4.23:** sửa nhận diện địch knock cho card Bỏ Qua Địch Khi Bị Hạ Gục: `get_IsKnockDownFromPRI`
+    có thể trả false với player khác. Giờ kiểm tra thêm trực tiếp các field trên Player:
+    `IsKnockedDownBleed` (`0x13C8`), `IsKnockDownBleedingFromGS` (`0x13C9`), `IsFrozenKnockDown`
+    (`0xE8`), và `CalKnockDownRemainingTime() > 0`; có một trong các điều kiện đó là bỏ aim.
+    Log ESP thêm `knockTime=yes/no`.
   - **Tắt ghi log mặc định:** `logd` không ghi gì khi `LOG_ON=false` nên không có dòng log nào,
     không lưu bộ đệm (nút "Sao chép log" chỉ còn phần tiêu đề). Bật lại bằng công tắc **"Ghi log
     chẩn đoán"** trong tab HỆ THỐNG, hoặc bật switch `log` trong cấu hình jinsb.

@@ -44,6 +44,8 @@
   ];
 
   var TAG = 0x43484154;        // "CHAT" - tag của view bong bóng
+  var RING_TAG = 0x43484156;   // vòng trắng của bong bóng
+  var BADGE_TAG = 0x43484158;  // badge số chưa đọc
   var WTAG = 0x43484155;       // tag của cửa sổ bong bóng (dọn cửa sổ cũ còn sót)
   var FTAG = 0x43484162;       // tag cửa sổ nổi (WTAG+1..+4 là bong bóng, nên bắt đầu sau)
   var KB_TAG = 0x43484163;     // cửa sổ bàn phím của cửa sổ nổi
@@ -89,6 +91,8 @@
     floatSinceTick: 0,         // st.ticks lúc mở cửa sổ nổi, để phát hiện app không vẽ gì
     floatFallback: false,      // đã tự mở app toàn màn hình vì cửa sổ nổi trống
     floatDirty: false,         // layer của scene nổi vừa đổi: dựng lại host view ở tick sau
+    floatWait: null,           // { key, t: lúc bắt đầu chờ layer } cửa sổ nổi đang đen, chờ app vẽ
+    floatTries: 0,             // số lần đã thử đánh thức app cho cửa sổ nổi
     kbHosts: [],               // host view ngoài (bàn phím) đang gắn trong cửa sổ bàn phím
     diagDone: false,
     kbWin: null,
@@ -417,30 +421,42 @@
 
   // Dựng phần nhìn của bong bóng (view + icon + badge). Không tạo cửa sổ và không gắn gesture:
   // cửa sổ được tạo một lần và dùng lại (xem syncBubbles), để không tích luỹ whenGone.
+  // Bong bóng kiểu chat head Messenger: nền trắng tròn (vòng sáng), icon app bo tròn bên trong,
+  // đuôi bong bóng nhỏ ở góc dưới, badge đỏ, bóng đổ mềm. Không dùng ảnh sẵn nào ngoài icon app,
+  // nên vẽ được cho mọi app.
   function buildBubble(def, size, center, win) {
     if (!win) return null;
 
     var v = cls("UIView").alloc().initWithFrame_([0, 0, size, size]);
     v.setTag_(TAG);
-    v.setBackgroundColor_(rgb(def.color[0], def.color[1], def.color[2], 1));
+    v.setBackgroundColor_(clearColor());
     v.setUserInteractionEnabled_(true);
-    var lay = v.layer();
-    lay.setCornerRadius_(size / 2);
-    lay.setShadowColor_(rgb(0, 0, 0, 1).CGColor());
-    lay.setShadowOpacity_(0.34);
-    lay.setShadowRadius_(9);
-    lay.setShadowOffset_([0, 3]);
-    lay.setMasksToBounds_(false);
-    // vòng sáng mỏng quanh bong bóng (giống chat head)
-    lay.setBorderWidth_(1.5);
-    lay.setBorderColor_(rgb(1, 1, 1, 0.55).CGColor());
 
+    // Vòng trắng kiểu chat head Messenger: viền trắng dày, viền màu app ở ngoài, bóng đổ mềm.
+    // Đặt shadow lên chính vòng tròn (có nền đặc) để bóng vẽ ra được.
+    var white = size * 0.94;
+    var inset = (size - white) / 2;
+    var ring = call(cls("UIView").alloc(), "initWithFrame:", [inset, inset, white, white]);
+    ring.setTag_(RING_TAG);
+    ring.setBackgroundColor_(rgb(1, 1, 1, 1));
+    ring.setClipsToBounds_(false);
+    var rl = ring.layer();
+    rl.setCornerRadius_(white / 2);
+    rl.setBorderWidth_(1.5);
+    rl.setBorderColor_(rgb(def.color[0], def.color[1], def.color[2], 0.95).CGColor());
+    rl.setShadowColor_(rgb(0, 0, 0, 1).CGColor());
+    rl.setShadowOpacity_(0.30);
+    rl.setShadowRadius_(9);
+    rl.setShadowOffset_([0, 3]);
+    rl.setMasksToBounds_(false);
+    v.addSubview_(ring);
+
+    // Icon app bo tròn, nằm giữa vòng trắng
     var icon = iconImage(def.bundle);
-    var inset = icon ? Math.max(3, Math.round(size * 0.07)) : Math.round(size * 0.22);
-    var inner = size - inset * 2;
-    var frame = [inset, inset, inner, inner];
-    var img = cls("UIImageView").alloc().initWithFrame_(frame);
-    img.setClipsToBounds_(icon ? true : false);
+    var pad = Math.round(white * 0.11);
+    var inner = white - pad * 2;
+    var img = cls("UIImageView").alloc().initWithFrame_([pad, pad, inner, inner]);
+    img.setClipsToBounds_(true);
     img.layer().setCornerRadius_(inner / 2);
     if (icon) {
       img.setImage_(icon);
@@ -449,25 +465,31 @@
       var sym = symbolImage(def.symbol);
       if (sym) {
         img.setImage_(sym);
-        img.setContentMode_(1);          // ScaleAspectFit
+        img.setContentMode_(1);
         img.setTintColor_(rgb(1, 1, 1, 1));
-      } else {
-        var lab = cls("UILabel").alloc().initWithFrame_([inset, 0, inner, size]);
+      }
+    }
+    ring.addSubview_(img);
+    if (!icon) {
+      // Không lấy được icon: dùng màu của app làm nền + chữ cái
+      ring.setBackgroundColor_(rgb(def.color[0], def.color[1], def.color[2], 1));
+      if (!symbolImage(def.symbol)) {
+        var lab = cls("UILabel").alloc().initWithFrame_([0, 0, white, white]);
         lab.setText_(def.name.charAt(0));
         lab.setTextAlignment_(1);
         lab.setTextColor_(rgb(1, 1, 1, 1));
         try { lab.setFont_(cls("UIFont").boldSystemFontOfSize_(Math.round(inner * 0.5))); } catch (e) {}
-        v.addSubview_(lab);
+        ring.addSubview_(lab);
       }
     }
-    v.addSubview_(img);
-
-    var bs = Math.max(18, Math.round(size * 0.4));
-    var bx = Math.round(size * 0.78 - bs / 2);
-    var by = Math.round(size * 0.22 - bs / 2);
+    // Badge đỏ ở góc trên-phải
+    var bs = Math.max(18, Math.round(size * 0.38));
+    var bx = Math.round(size * 0.80 - bs / 2);
+    var by = Math.round(size * 0.18 - bs / 2);
     bx = clamp(bx, 0, size - bs);
     by = clamp(by, 0, size - bs);
     var badge = cls("UIView").alloc().initWithFrame_([bx, by, bs, bs]);
+    badge.setTag_(BADGE_TAG);
     badge.setBackgroundColor_(rgb(1, 0.23, 0.19, 1));
     badge.setHidden_(true);
     var blay = badge.layer();
@@ -489,8 +511,8 @@
     win.setHidden_(!!st.locked);
     pop(v, 1.18, true);
 
-    return { key: def.key, def: def, size: size, win: win, view: v, img: img,
-             badge: badge, label: lbl, center: [center[0], center[1]], count: 0, animating: false };
+    return { key: def.key, def: def, size: size, win: win, view: v, ring: ring,
+             img: img, badge: badge, label: lbl, center: [center[0], center[1]], count: 0, animating: false };
   }
 
   function placeWindow(b) {
@@ -1275,6 +1297,36 @@
     } catch (e2) {}
   }
 
+  // Đưa SpringBoard về màn hình chính mà không cần block (script không truyền được block):
+  // homeHardwareButton.buttonActions.performSinglePressUpActions — đúng chỗ SpringBoard tự gọi
+  // khi nhận cú nhấn nút Home (xem -[SpringBoard _handleGotoHomeScreenShortcut:]).
+  function goHome() {
+    try {
+      var sb = sharedApp();
+      var hb = call(sb, "homeHardwareButton");
+      var ba = hb ? call(hb, "buttonActions") : null;
+      if (ba && responds(ba, "performSinglePressUpActions")) {
+        ba.performSinglePressUpActions();
+        return true;
+      }
+    } catch (e) {}
+    try {
+      var sb2 = sharedApp();
+      if (responds(sb2, "_simulateHomeButtonPress")) { sb2._simulateHomeButtonPress(); return true; }
+    } catch (e2) {}
+    // Sau cùng: bảo trình chuyển app đóng về màn hình chính (MilkyWay dùng cách này sau khi dựng cửa sổ).
+    try {
+      var S = cls("SBMainSwitcherViewController"), L = cls("SBAppLayout");
+      var sw = S ? call(S, "sharedInstance") : null;
+      var home = L ? call(L, "homeScreenAppLayout") : null;
+      if (sw && home && responds(sw, "_dismissSwitcherNoninteractivelyToAppLayout:dismissFloatingSwitcher:animated:")) {
+        sw._dismissSwitcherNoninteractivelyToAppLayout_dismissFloatingSwitcher_animated_(home, true, true);
+        return true;
+      }
+    } catch (e3) {}
+    return false;
+  }
+
   function haptic() {
     if (!pref("haptic")) return;
     try {
@@ -1422,55 +1474,78 @@
     var sz = floatSizeFor(ref);
     var w = sz[0], h = sz[1];
 
+    // Thẻ giống chat head Messenger: nền trắng, góc bo lớn, bóng đổ mềm; đầu thẻ có icon app +
+    // tên app, nút ✕ tròn bên phải. Nội dung app nằm dưới, bo theo góc thẻ.
     var root = call(cls("UIView").alloc(), "initWithFrame:", [0, 0, w, h + TITLE_H]);
-    root.setBackgroundColor_(rgb(0.08, 0.08, 0.10, 0.96));
+    root.setBackgroundColor_(rgb(1, 1, 1, 1));
     root.setClipsToBounds_(true);
     root.setUserInteractionEnabled_(true);
     var rl = root.layer();
-    rl.setCornerRadius_(26);
+    rl.setCornerRadius_(24);
     rl.setShadowColor_(rgb(0, 0, 0, 1).CGColor());
-    rl.setShadowOpacity_(0.45);
-    rl.setShadowRadius_(18);
-    rl.setShadowOffset_([0, 8]);
+    rl.setShadowOpacity_(0.38);
+    rl.setShadowRadius_(22);
+    rl.setShadowOffset_([0, 10]);
     rl.setMasksToBounds_(false);
 
-    // Khung chứa nội dung app (cắt theo góc bo của panel)
-    var holder = call(cls("UIView").alloc(), "initWithFrame:", [0, TITLE_H, w, h]);
-    holder.setClipsToBounds_(true);
-    holder.setBackgroundColor_(rgb(0, 0, 0, 1));
-    root.addSubview_(holder);
-
-    // Thanh tiêu đề: kéo để di chuyển, nút ✕ để đóng về bong bóng.
+    // Thanh đầu thẻ: kéo để di chuyển cửa sổ nổi.
     var head = call(cls("UIView").alloc(), "initWithFrame:", [0, 0, w, TITLE_H]);
-    head.setBackgroundColor_(rgb(0.13, 0.13, 0.16, 1));
+    head.setBackgroundColor_(rgb(1, 1, 1, 1));
     head.setUserInteractionEnabled_(true);
-    var title = call(cls("UILabel").alloc(), "initWithFrame:", [14, 0, w - 60, TITLE_H]);
+    var halo = call(cls("UIView").alloc(), "initWithFrame:", [0, TITLE_H - 1, w, 1]);
+    halo.setBackgroundColor_(rgb(0.90, 0.91, 0.94, 1));
+    halo.setUserInteractionEnabled_(false);
+    head.addSubview_(halo);
+
+    // Icon app nhỏ trong đầu thẻ
+    var ic = iconImage(b.def.bundle);
+    var isz = Math.round(TITLE_H * 0.52);
+    var iconV = cls("UIImageView").alloc().initWithFrame_([12, Math.round((TITLE_H - isz) / 2), isz, isz]);
+    iconV.setClipsToBounds_(true);
+    iconV.layer().setCornerRadius_(isz / 2);
+    if (ic) { iconV.setImage_(ic); iconV.setContentMode_(2); }
+    head.addSubview_(iconV);
+
+    var title = call(cls("UILabel").alloc(), "initWithFrame:", [12 + isz + 8, 0, w - 12 - isz - 8 - TITLE_H, TITLE_H]);
     title.setText_(b.def.name);
-    title.setTextColor_(rgb(1, 1, 1, 1));
+    title.setTextColor_(rgb(0.08, 0.09, 0.12, 1));
     try { title.setFont_(cls("UIFont").boldSystemFontOfSize_(15)); } catch (e4) {}
     head.addSubview_(title);
+
+    // Nút ✕ tròn
     var close = call(cls("UIView").alloc(), "initWithFrame:", [w - TITLE_H, 0, TITLE_H, TITLE_H]);
     close.setBackgroundColor_(clearColor());
     close.setUserInteractionEnabled_(true);
-    var xlab = call(cls("UILabel").alloc(), "initWithFrame:", [0, 0, TITLE_H, TITLE_H]);
+    var xdot = call(cls("UIView").alloc(), "initWithFrame:", [Math.round((TITLE_H - 26) / 2), Math.round((TITLE_H - 26) / 2), 26, 26]);
+    xdot.setBackgroundColor_(rgb(0.93, 0.94, 0.96, 1));
+    xdot.layer().setCornerRadius_(13);
+    xdot.setUserInteractionEnabled_(false);
+    var xlab = call(cls("UILabel").alloc(), "initWithFrame:", [0, 0, 26, 26]);
     xlab.setText_("✕");
     xlab.setTextAlignment_(1);
-    xlab.setTextColor_(rgb(0.9, 0.9, 0.95, 1));
-    try { xlab.setFont_(cls("UIFont").boldSystemFontOfSize_(16)); } catch (e5) {}
-    close.addSubview_(xlab);
+    xlab.setTextColor_(rgb(0.35, 0.37, 0.42, 1));
+    try { xlab.setFont_(cls("UIFont").boldSystemFontOfSize_(12)); } catch (e5) {}
+    xdot.addSubview_(xlab);
+    close.addSubview_(xdot);
     head.addSubview_(close);
     root.addSubview_(head);
 
+    // Khung chứa nội dung app
+    var holder = call(cls("UIView").alloc(), "initWithFrame:", [0, TITLE_H, w, h]);
+    holder.setClipsToBounds_(true);
+    holder.setBackgroundColor_(rgb(0.95, 0.96, 0.98, 1));
+    root.addSubview_(holder);
+
     win.addSubview_(root);
     // hiện ra bằng hiệu ứng phóng to nhẹ + mờ dần
-    anim(root, "transform.scale", 0.82, 1, 0.24, "easeOut");
+    anim(root, "transform.scale", 0.82, 1, 0.26, "easeOut");
     anim(root, "opacity", 0, 1, 0.18, "easeOut");
 
     var f = {
       key: b.key, def: b.def, win: win, root: root, holder: holder, head: head,
       title: title, close: close, scene: scene, ref: ref, container: null, hosts: [],
       w: w, h: h, x: Math.round((st.sw - w) / 2), y: Math.round(Math.max(marginTop(), (st.sh - h - TITLE_H) / 2)),
-      gestures: {}
+      placeholder: null, gestures: {}
     };
 
     // Container giữ scene, đặt giữa vùng nội dung rồi thu nhỏ.
@@ -1550,6 +1625,15 @@
         if (s === 3) { after(0.02, function () { try { closeFloat(true); } catch (e2) {} }); }
         return true;
       }
+      if (f.phTap && g.isEqual_(f.phTap)) {
+        var s2 = 0; try { s2 = Number(g.state()); } catch (e3) {}
+        if (s2 === 3) {
+          after(0.02, function () {
+            try { var fb2 = st.float && st.float.key === f.key ? st.float : null; closeFloat(true); if (fb2) openApp(fb2); } catch (e4) {}
+          });
+        }
+        return true;
+      }
     } catch (e3) {}
     return false;
   }
@@ -1589,59 +1673,158 @@
     clearKbHosts();
     populateHost(f, f.scene);
     try { if (st.kbWin) st.kbWin.setHidden_(!st.kbHosts.length || !!st.locked); } catch (e3) {}
+    if ((f.hosts.length + st.kbHosts.length) > 0) updateFloatPlaceholder();
     return true;
   }
 
-  // Mở cửa sổ nổi cho app; nếu app chưa chạy thì khởi động ở chế độ suspended rồi chờ
-  // scene xuất hiện (giống MilkyWay mw_openInWindow).
+  // Số layer app đang vẽ. App vừa bị khởi động ở nền (suspended) có 0 layer cho tới khi nó
+  // thực sự được chạy — MilkyWay đánh thức bằng SIGCONT, script không gọi C được, nên ta đưa
+  // app ra trước một nhịp để nó vẽ, rồi trả về màn hình chính và giữ scene bằng hook + assertion.
+  function layersOf(scene) {
+    try {
+      var lm = scene ? call(scene, "layerManager") : null;
+      var ls = lm ? call(lm, "layers") : null;
+      return ls && ls.length ? ls.length : 0;
+    } catch (e) { return 0; }
+  }
+
+  // Mở cửa sổ nổi cho app. Nếu app đã chạy và có layer: dựng ngay. Nếu chưa (chưa chạy, hoặc
+  // chạy ở nền nên 0 layer): đánh thức bằng cách mở app ra một nhịp rồi về màn hình chính.
   function openFloat(b) {
     if (!b) return;
     var bundle = b.def.bundle;
     if (!st.diagDone) { st.diagDone = true; log("ChatHeads: DIAG " + sceneDiag(bundle)); }
+    st.floatTries = 0;
+    st.floatFallback = false;
     var scene = sceneForBundle(bundle);
+    var layers = scene ? layersOf(scene) : 0;
     log("ChatHeads: scene for " + bundle + " = " + (scene ? (sceneId(scene) || "yes") : "none") +
         " (mgr=" + (sceneManager() ? className(sceneManager()) : "none") + ", pid=" + appPid(bundle) +
-        ", how=" + (scene ? st.sceneHow : "none") + ", appObj=" + (appObject(bundle) ? "yes" : "no") + ")");
-    if (scene) { showFloat(b, scene); return; }
+        ", how=" + (scene ? st.sceneHow : "none") + ", appObj=" + (appObject(bundle) ? "yes" : "no") +
+        ", layers=" + layers + ")");
+    if (scene && layers > 0) { showFloat(b, scene); return; }
+    startWake(b);
+  }
+
+  // Đánh thức app: đưa ra foreground để nó chạy thật (vẽ layer), chờ có scene + layer, giữ
+  // scene lại (assertion + hook), bấm về màn hình chính, rồi mới dựng cửa sổ nổi.
+  // Chỉ một lần cho mỗi app; các lần sau thấy st.launching[bundle] thì thôi.
+  function startWake(b) {
+    var bundle = b.def.bundle;
     if (st.launching[bundle]) return;
-    st.launching[bundle] = { key: b.key, tries: 0 };
+    st.launching[bundle] = { key: b.key, tries: 0, phase: "run", scene: null, layers: 0 };
+    var rec = st.launching[bundle];
     try {
       var app = sharedApp();
       if (responds(app, "launchApplicationWithIdentifier:suspended:")) {
-        app.launchApplicationWithIdentifier_suspended_(bundle, true);
-        log("ChatHeads: launched " + bundle + " in the background, waiting for its scene");
+        // Script jinsb không gọi được C (SIGCONT như MilkyWay), nên không thể "đánh thức" app
+        // đang treo bằng cách khác: đưa app ra trước để nó chạy thật và vẽ layer. Ngay khi có
+        // layer, cửa sổ nổi được dựng và tweak bấm về màn hình chính.
+        app.launchApplicationWithIdentifier_suspended_(bundle, false);
+        log("ChatHeads: bringing " + bundle + " to the front to wake it");
       }
-    } catch (e) { log("ChatHeads: launch " + bundle + " failed: " + errText(e)); }
-    // Giữ app không bị treo trong lúc chờ scene (reason BackgroundUI).
+    } catch (e) { log("ChatHeads: wake " + bundle + " failed: " + errText(e)); }
+    // Assertion ngay: giữ app không bị treo trong suốt quá trình.
     acquireKeepAlive(bundle);
-    var tries = 0;
-    var poll = every(0.3, guard("poll", function () {
+    var poll = every(0.25, guard("poll", function () {
       try {
         if (!st.on || !st.launching[bundle]) { poll(); return; }
-        tries++;
+        rec.tries++;
         var sc = sceneForBundle(bundle);
-        if (tries === 5 && !sc) {
-          log("ChatHeads: still no scene for " + bundle + " (probe: " + (st.sceneProbe || "?") + ")");
-          log("ChatHeads: DIAG2 " + sceneDiag(bundle));
-        }
-        if (sc) {
-          poll();
-          delete st.launching[bundle];
-          log("ChatHeads: scene appeared for " + bundle + " after " + tries + " tries");
-          setSceneForeground(sc, true);
-          if (st.bubbles[b.key]) showFloat(st.bubbles[b.key], sc);
+        if (sc) rec.scene = sc;
+        rec.layers = sc ? layersOf(sc) : 0;
+        if (rec.layers > 0) { wakeGoHome(bundle); return; }
+        if (rec.tries >= 60) {               // ~15 s: bỏ, không tự mở app toàn màn hình
+          pollDone(bundle);
+          releaseKeepAlive(bundle);
+          logOnce("noWake:" + bundle, "ChatHeads: no layers for " + bundle + " even after waking (probe: " + (st.sceneProbe || "?") + ")");
           return;
         }
-        if (tries > 40) {            // ~12 s: bỏ, mở app toàn màn hình cho chắc
-          poll();
-          delete st.launching[bundle];
-          releaseKeepAlive(bundle);
-          logOnce("noScene:" + bundle, "ChatHeads: no floating scene for " + bundle + " after launch (probe: " + (st.sceneProbe || "?") + ")");
-          openApp(b);
-        }
+        if (rec.tries === 6 && !rec.scene) log("ChatHeads: still no scene for " + bundle + " (probe: " + (st.sceneProbe || "?") + ")");
       } catch (e2) { log("ChatHeads: poll " + bundle + ": " + errText(e2)); }
     }));
+    rec.poll = poll;
   }
+
+  // App vừa ra trước và đã vẽ: dựng cửa sổ nổi trước (như MilkyWay), giữ scene, rồi bấm về
+  // màn hình chính. Nếu dựng trước rồi mới về Home, scene đã có host nên layer không bị tháo
+  // giữa chuyển cảnh; hook foreground + assertion giữ nó tiếp tục vẽ trên màn hình chính.
+  function wakeGoHome(bundle) {
+    var rec = st.launching[bundle];
+    if (!rec) return;
+    acquireKeepAlive(bundle);
+    if (rec.scene) setSceneForeground(rec.scene, true);
+    var bb = st.bubbles[rec.key];
+    if (bb && rec.scene) showFloat(bb, rec.scene);
+    var home = goHome();
+    log("ChatHeads: " + bundle + " woke, going home=" + home);
+    pollDone(bundle);
+  }
+  function pollDone(bundle) {
+    var rec = st.launching[bundle];
+    if (rec && rec.poll) { try { rec.poll(); } catch (e) {} }
+    delete st.launching[bundle];
+  }
+
+  // Lớp phủ tạm khi cửa sổ nổi chưa có layer nào (app chưa kịp vẽ): nền sáng + tên app +
+  // "đang mở…", thay vì một ô đen trơn. Tự biến mất khi layer đầu tiên được gắn.
+  function updateFloatPlaceholder(failText) {
+    var f = st.float;
+    if (!f || !f.holder) return;
+    var hasLayer = (f.hosts.length + st.kbHosts.length) > 0;
+    try {
+      if (hasLayer) {
+        if (f.spinner) { try { if (responds(f.spinner, "stopAnimating")) f.spinner.stopAnimating(); } catch (e0) {} f.spinner = null; }
+        if (f.placeholder) { f.placeholder.removeFromSuperview(); f.placeholder = null; f.phSub = null; f.phTap = null; }
+        return;
+      }
+      if (f.placeholder) {
+        if (failText && f.phSub) {
+          try { f.phSub.setText_(failText); f.phSub.setTextColor_(rgb(0.85, 0.87, 0.92, 1)); } catch (eT) {}
+          if (f.spinner) { try { if (responds(f.spinner, "stopAnimating")) f.spinner.stopAnimating(); } catch (eT2) {} }
+        }
+        return;
+      }
+      var ph = call(cls("UIView").alloc(), "initWithFrame:", [0, 0, f.w, f.h]);
+      ph.setBackgroundColor_(rgb(0.11, 0.12, 0.15, 1));
+      ph.setUserInteractionEnabled_(true);
+      var title = call(cls("UILabel").alloc(), "initWithFrame:", [0, Math.max(10, Math.round(f.h * 0.42) - 14), f.w, 26]);
+      title.setText_(b_name(f));
+      title.setTextAlignment_(1);
+      title.setTextColor_(rgb(0.85, 0.87, 0.92, 1));
+      try { title.setFont_(cls("UIFont").boldSystemFontOfSize_(16)); } catch (e1) {}
+      ph.addSubview_(title);
+      var sub = call(cls("UILabel").alloc(), "initWithFrame:", [0, Math.max(10, Math.round(f.h * 0.42) + 14), f.w, 22]);
+      sub.setText_("đang mở…");
+      sub.setTextAlignment_(1);
+      sub.setTextColor_(rgb(0.55, 0.58, 0.65, 1));
+      try { sub.setFont_(cls("UIFont").boldSystemFontOfSize_(12)); } catch (e2) {}
+      ph.addSubview_(sub);
+      f.phSub = sub;
+      // Chạm vào lớp phủ khi app không hiện được: mở app toàn màn hình (người dùng chủ động).
+      st.floatAttaching = true;
+      try {
+        var pht = cls("UITapGestureRecognizer").alloc().initWithTarget_action_(f.win, GESTURE_ACTION);
+        if (pht) { f.phTap = pht; ph.addGestureRecognizer_(pht); }
+      } catch (eG) {}
+      st.floatAttaching = false;
+      try {
+        var AI = cls("UIActivityIndicatorView");
+        if (AI && responds(AI, "alloc")) {
+          var sp = call(AI.alloc(), "initWithActivityIndicatorStyle:", 2);   // WhiteLarge
+          if (sp) {
+            sp.setFrame_([Math.round(f.w / 2) - 16, Math.max(10, Math.round(f.h * 0.42) - 52), 32, 32]);
+            if (responds(sp, "startAnimating")) sp.startAnimating();
+            ph.addSubview_(sp);
+            f.spinner = sp;
+          }
+        }
+      } catch (eS) {}
+      f.holder.addSubview_(ph);
+      f.placeholder = ph;
+    } catch (e3) {}
+  }
+  function b_name(f) { return (f && f.def && f.def.name) ? f.def.name : ""; }
 
   function showFloat(b, scene) {
     if (!st.on || !b || !scene) { log("ChatHeads: showFloat skipped (on=" + st.on + " bubble=" + !!b + " scene=" + !!scene + ")"); return; }
@@ -1681,6 +1864,8 @@
     var drew = refreshFloatLayers(true);
     log("ChatHeads: float layers " + (st.float.hosts.length) + " main + " + st.kbHosts.length +
         " external, drew=" + drew);
+    st.floatWait = { key: f.key, since: st.ticks };
+    updateFloatPlaceholder();
     // Layer của app có thể xuất hiện muộn hơn cảnh báo foreground: dựng lại sau ít lâu.
     try {
       after(0.4, function () {
@@ -1700,6 +1885,9 @@
     if (!f) return;
     st.float = null;
     st.floatDrag = null;
+    st.floatWait = null;
+    try { if (f.placeholder) f.placeholder.removeFromSuperview(); } catch (eP) {}
+    f.placeholder = null; f.phSub = null; f.phTap = null; f.spinner = null;
     try { f.win.setHidden_(true); } catch (e) {}
     try { if (f.root) f.root.removeFromSuperview(); } catch (eR) {}
     try {
@@ -1830,16 +2018,28 @@
               logOnce("floatGone:" + st.float.key, "ChatHeads: app for the floating window is gone - closing it");
               closeFloat(true);
             }
-            // Không có layer nào sau ~4 s: app không vẽ được trong cửa sổ nổi. Đóng cửa sổ rồi
-            // mở app toàn màn hình để không "đứng hình", và ghi log để biết mà xử lý.
-            if (st.float && (st.float.hosts.length + st.kbHosts.length) === 0 &&
-                !st.floatFallback && (st.ticks - st.floatSinceTick) > 10) {   // ~6 s không có layer
-              st.floatFallback = true;
-              var fb = st.float;
-              log("ChatHeads: no scene layer was drawn for " + fb.def.bundle +
-                  " - opening it full screen instead");
-              closeFloat(true);
-              try { openApp(fb); } catch (eF) {}
+            // Cửa sổ nổi vẫn chưa có layer nào: đánh thức app lại (tối đa 2 lần); sau đó giữ
+            // cửa sổ kèm lời nhắc, không tự đóng để người dùng khỏi bị "chuyển hướng" bất ngờ.
+            if (st.float && (st.float.hosts.length + st.kbHosts.length) === 0) {
+              updateFloatPlaceholder();
+              if (!st.floatFallback && (st.ticks - st.floatSinceTick) > 12) {   // ~7 s
+                if (st.floatTries < 2 && !st.launching[st.float.def.bundle]) {
+                  st.floatTries++;
+                  st.floatSinceTick = st.ticks;
+                  log("ChatHeads: float still empty for " + st.float.def.bundle +
+                      " - waking it again (" + st.floatTries + "/2)");
+                  startWake({ def: st.float.def, key: st.float.key, rewake: true });
+                } else if (st.floatTries >= 2) {
+                  // Không tự mở app toàn màn hình nữa (trước đây làm người dùng bị "chuyển hướng"):
+                  // giữ cửa sổ, đổi lớp phủ thành lời nhắc; chạm vào đó mới mở app.
+                  st.floatFallback = true;
+                  log("ChatHeads: no scene layer was drawn for " + st.float.def.bundle +
+                      " after 2 wakes - keeping the window with a hint");
+                  updateFloatPlaceholder("không hiện được - chạm để mở app");
+                }
+              }
+            } else if (st.float && (st.float.hosts.length + st.kbHosts.length) > 0 && st.float.placeholder) {
+              updateFloatPlaceholder();
             }
           }
         } catch (e6) {}
@@ -1990,7 +2190,7 @@
 
   // ---------------- bắt đầu ----------------
   try {
-    log("ChatHeads 1.3 on " + device.model + " (iOS " + device.system + ") floatPref=" + floatEnabled() +
+    log("ChatHeads 1.4 on " + device.model + " (iOS " + device.system + ") floatPref=" + floatEnabled() +
         " sceneManager=" + (sceneManager() ? "yes" : "none") +
         " hostContainer=" + (cls("_UISceneLayerHostContainerView") ? "yes" : "none") +
         " assertClass=" + (cls("RBSAssertion") ? "yes" : "none") +

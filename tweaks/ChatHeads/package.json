@@ -1,10 +1,10 @@
 {
   "id": "com.tweakhay.chatheads",
   "name": "ChatHeads",
-  "version": "1.3",
+  "version": "1.4",
   "author": "TweakHay",
   "section": "Floating Windows",
-  "description": "Bong bóng chat nổi (chat head) của Messages, Zalo, Messenger và Telegram, nằm trên mọi app. Chạm vào bong bóng để mở một cửa sổ nổi có giao diện thật của app (giống chat head Android), kéo được, có hiệu ứng.",
+  "description": "Bong bóng chat nổi kiểu Messenger (vòng tròn trắng, icon app, huy hiệu) cho Messages, Zalo, Messenger và Telegram, nằm trên mọi app. Chạm bong bóng để mở cửa sổ nổi có giao diện thật của app; app chưa chạy thì tweak đưa app ra một nhịp để vẽ rồi về màn hình chính.",
   "prefs": [
     { "key": "messages",  "title": "Bật bong bóng Messages",     "kind": "switch", "default": true },
     { "key": "zalo",      "title": "Bật bong bóng Zalo",         "kind": "switch", "default": true },
@@ -17,6 +17,6 @@
     { "key": "floatSize", "title": "Bề ngang cửa sổ nổi (% màn hình)", "kind": "slider", "default": 82, "min": 55, "max": 100, "step": 5 },
     { "key": "size",      "title": "Kích thước bong bóng (pt)",  "kind": "slider", "default": 56, "min": 44, "max": 72, "step": 4 },
     { "key": "opacity",   "title": "Độ đậm (%)",                 "kind": "slider", "default": 100, "min": 30, "max": 100, "step": 5 },
-    { "kind": "note",     "title": "Chạm bong bóng để mở cửa sổ nổi hiển thị giao diện thật của app; kéo thanh tiêu đề để dời cửa sổ, bấm ✕ để đóng về bong bóng. Tắt \"mở cửa sổ nổi\" thì chạm bong bóng sẽ mở app toàn màn hình như trước. Số chưa đọc lấy từ huy hiệu app trên màn hình chính. Cài đặt đổi ngay, không cần Inject lại; bật/tắt tweak trong tab Tweaks." }
+    { "kind": "note",     "title": "Chạm bong bóng để mở cửa sổ nổi hiển thị giao diện thật của app (dạng chat head). App chưa vẽ được thì hiện ô \"đang mở…\" rồi tự hiện nội dung; chạm vào ô đó nếu muốn mở app toàn màn hình. Kéo đầu thẻ để dời cửa sổ, bấm ✕ để đóng về bong bóng. Tắt \"mở cửa sổ nổi\" thì chạm bong bóng sẽ mở app toàn màn hình như trước. Số chưa đọc lấy từ huy hiệu app trên màn hình chính." }
   ]
 }

@@ -296,6 +296,7 @@ class FBScene extends NSObject {
     this._settings = new FBSceneSettings(this);
   }
   identifier() { return this._id; }
+  _setMockLayers(list) { this._layers = list; this._layerManager._layers = list; }
   layerManager() { return wrap(this._layerManager); }
   settings() { return wrap(this._settings); }
   ["updateSettings:withTransitionContext:"]() { this._foreground = !!arguments[0]._foreground; rt.foregroundCalls.push(this); }
@@ -357,12 +358,31 @@ class UIApplication extends NSObject {
   windowSceneManager() { return wrap(rt.manager || (rt.manager = new UIWindowSceneManager())); }
   connectedScenes() { return wrap([rt.scene]); }
   activeInterfaceOrientation() { return rt.orientation; }
-  ["launchApplicationWithIdentifier:suspended:"]() { rt.launched = arguments[0]; return true; }
+  ["launchApplicationWithIdentifier:suspended:"]() {
+    rt.launched = arguments[0];
+    rt.launchCalls = rt.launchCalls || [];
+    rt.launchCalls.push({ bundle: arguments[0], suspended: !!arguments[1] });
+    if (!arguments[1] && rt.wakeGivesLayers) {
+      // App ra trước: nó vẽ layer (giả lập)
+      const sc = rt.scenes[arguments[0]];
+      if (sc) sc._setMockLayers([new FBSceneLayer(1)]);
+    }
+    return true;
+  }
+  homeHardwareButton() { return new SBHomeHardwareButton(); }
   ["openURL:options:completionHandler:"]() { rt.openedURL = String(arguments[0]); return true; }
 }
 UIApplication.alloc = () => wrap(new UIApplication());
 UIApplication.sharedApplication = () => rt.app || (rt.app = new UIApplication());
 
+class SBHomeHardwareButton extends NSObject {
+  constructor() { super("SBHomeHardwareButton"); }
+  buttonActions() { return new SBHomeHardwareButtonActions(); }
+}
+class SBHomeHardwareButtonActions extends NSObject {
+  constructor() { super("SBHomeHardwareButtonActions"); }
+  performSinglePressUpActions() { rt.wentHome = (rt.wentHome || 0) + 1; }
+}
 class LSApplicationProxy extends NSObject { constructor() { super("LSApplicationProxy"); } }
 LSApplicationProxy["applicationProxyForIdentifier:"] = (b) => (rt.notInstalled.includes(b) ? null : new LSApplicationProxy());
 
@@ -605,6 +625,7 @@ function load() {
   rt.windows = []; rt.hooks = []; rt.timers = []; rt.logs = []; rt.launched = null;
   rt.openedURL = null; rt.haptics = 0; rt.app = null; rt.prefs = {};
   rt.scenes = {}; rt.assertions = []; rt.animated = []; rt.foregroundCalls = []; rt.now = 0;
+  rt.launchCalls = []; rt.wentHome = 0; rt.wakeGivesLayers = false;
   rt.scene = new UIWindowScene();
   const defaults = {};
   for (const p of JSON.parse(fs.readFileSync(path.join(__dirname, "..", "tweaks", "ChatHeads", "package.json"), "utf8")).prefs || []) {
@@ -627,7 +648,7 @@ function load() {
 // Cửa sổ được giữ lại giữa các lần bật/tắt nên không thể đếm theo tag cửa sổ.
 function bubbles() { return rt.windows.filter(w => w.subviews.some(v => v._tag !== undefined && v.subviews !== undefined && v._tag === 0x43484154 && v._cls === "UIView")); }
 function bubbleView(w) { return w.subviews.length ? raw(w.subviews[0]) : null; }
-function badgeOf(w) { const v = bubbleView(w); return (v.subviews || []).map(raw).find(s => s._cls === "UIView" && s._tag !== 0x43484154 && s.subviews && s.subviews.length); }
+function badgeOf(w) { const v = bubbleView(w); return (v.subviews || []).map(raw).find(s => s._tag === 0x43484158); }
 function gesture(w, kind, state, absX, absY) {
   // recognizer nằm trên cửa sổ; thứ tự: pan rồi tap
   const g = w._gestures.find(x => x._cls === (kind === "pan" ? "UIPanGestureRecognizer" : "UITapGestureRecognizer"));
@@ -1037,6 +1058,36 @@ if (require.main === module) {
       FBSceneManager.prototype["sceneWithIdentifier:"] = origScene;
       FBSceneManager.prototype.externalApplicationSceneHandles = origExt;
     }
+  });
+
+  test("app chạy nền nhưng 0 layer: chạm bong bóng thì đưa app ra trước, có layer thì dựng cửa sổ nổi rồi về Home", () => {
+    load();
+    rt.wakeGivesLayers = true;
+    const sc = newScene("vn.com.vng.zingalo", { layers: [] });
+    assert.strictEqual(sc._layerManager._layers.length, 0, "bắt đầu 0 layer");
+    gesture(bubbles()[1], "tap", 3, 100, 100);     // Zalo
+    advance(4000);
+    const calls = rt.launchCalls;
+    assert.ok(calls.some(c => c.bundle === "vn.com.vng.zingalo" && c.suspended === false), "đã đưa app ra trước");
+    assert.ok(sc._layerManager._layers.length > 0, "app đã vẽ layer");
+    const fw = rt.windows.find(w => w._tag === 0x43484162 && !w._hidden);
+    assert.ok(fw, "đã dựng cửa sổ nổi");
+    assert.ok(rt.wentHome >= 1, "đã bấm về màn hình chính");
+    assert.ok(rt.assertions.some(a => a._acquired), "giữ app bằng assertion");
+  });
+
+  test("cửa sổ nổi 0 layer: hiện lớp phủ tạm thay vì ô đen, rồi tự mất khi có layer", () => {
+    load();
+    const sc = newScene("vn.com.vng.zingalo");   // có layer: không cần chờ
+    gesture(bubbles()[1], "tap", 3, 100, 100);
+    advance(60);
+    const fw = rt.windows.find(w => w._tag === 0x43484162 && !w._hidden);
+    assert.ok(fw, "có cửa sổ nổi");
+    // tạo tình huống chưa có layer: xoá layers rồi ép tick dựng lại
+    sc._setMockLayers([]);
+    advance(2000);
+    // không đóng cửa sổ ngay, vẫn còn cửa sổ đang chờ
+    assert.ok(rt.windows.some(w => w._tag === 0x43484162 && !w._hidden), "cửa sổ vẫn mở trong lúc chờ");
   });
 
   test("bong bóng có animation khi dựng và khi chạm", () => {

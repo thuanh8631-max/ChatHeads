@@ -1,9 +1,10 @@
 # ChatHeads — bong bóng chat nổi cho jinsb
 
 Bong bóng chat (chat head) nổi trên **mọi app** cho **Messages, Zalo, Messenger, Telegram**.
-Chạm vào bong bóng để mở một **cửa sổ nổi hiển thị giao diện thật của app** (giống chat head của
-Android), kéo được, có nút đóng; giữ và kéo bong bóng để đổi chỗ, thả ra thì bám mép màn hình.
-Số tin chưa đọc lấy từ huy hiệu của app trên màn hình chính.
+Bong bóng làm **giống chat head Messenger**: vòng tròn trắng có viền màu app, icon app thật ở giữa,
+huy hiệu đỏ và bóng đổ mềm. Chạm vào bong bóng để mở một **cửa sổ nổi hiển thị giao diện thật của
+app** (giống chat head của Android), kéo được, có nút đóng; giữ và kéo bong bóng để đổi chỗ, thả ra
+thì bám mép màn hình. Số tin chưa đọc lấy từ huy hiệu của app trên màn hình chính.
 
 Đây là một **tweak script của [jinsb](https://github.com/34306/jinsb)**: không cần jailbreak, chỉ
 cần cài jinsb (iOS 27.0 – 27.2.1, arm64e) rồi thêm source này vào app.
@@ -11,9 +12,10 @@ cần cài jinsb (iOS 27.0 – 27.2.1, arm64e) rồi thêm source này vào app.
 ## Có gì trong bong bóng
 
 - 4 bong bóng ứng dụng (bật/tắt từng cái trong cài đặt): Messages, Zalo, Messenger, Telegram.
-- Icon app thật (lấy từ SpringBoard); nếu không lấy được thì dùng biểu tượng SF Symbol, cuối cùng là chữ cái đầu.
+- Icon app thật (lấy từ SpringBoard); nếu không lấy được thì dùng nền màu app + chữ cái đầu.
 - Huy hiệu số tin chưa đọc (lấy từ huy hiệu của icon app — không đọc nội dung tin nhắn).
-- Viền sáng mỏng, bóng đổ mềm; hiệu ứng phóng ra khi xuất hiện, phồng lên khi chạm/kéo, huy hiệu nảy khi có tin mới.
+- Vòng tròn trắng dày có viền màu app như chat head Messenger, bóng đổ mềm; hiệu ứng phóng ra khi
+  xuất hiện, phồng lên khi chạm/kéo, huy hiệu nảy khi có tin mới.
 - Kéo để di chuyển, thả ra bám mép trái/phải (tắt được), rung nhẹ khi thả.
 - Tự ẩn khi khoá máy, tự xoay theo giao diện, đổi kích thước / độ đậm ngay lập tức.
 - Bong bóng chỉ chiếm đúng vùng của nó: chạm ra ngoài vẫn đi xuống app bên dưới như bình thường.
@@ -25,11 +27,18 @@ cần cài jinsb (iOS 27.0 – 27.2.1, arm64e) rồi thêm source này vào app.
 - **Kéo thanh tiêu đề** để dời cửa sổ; **bấm ✕** để đóng về bong bóng. Cửa sổ không phủ hết màn
   hình nên vẫn chạm được app bên dưới ở phần còn lại.
 - Bàn phím của app hiện trong **cửa sổ riêng** (cấp cao hơn), không bị cắt theo khung nhỏ.
-- Cửa sổ có hiệu ứng phóng to + mờ dần khi mở.
-- Nếu app không vẽ được gì trong cửa sổ nổi (sau ~6 giây không có layer, ví dụ app từ chối vẽ
-  khi không ở foreground), tweak tự đóng cửa sổ nổi và mở app toàn màn hình để bạn không bị kẹt.
-- App chưa chạy thì tweak khởi động app ở nền, chờ scene xuất hiện rồi mới hiện cửa sổ. Nếu sau
-  khoảng 12 giây không có scene, tweak tự mở app toàn màn hình để bạn không bị kẹt.
+- Thẻ cửa sổ nền trắng, đầu thẻ có icon app + tên app và nút ✕ tròn; có hiệu ứng phóng to + mờ dần
+  khi mở.
+- App chưa chạy (hoặc đang chạy nền mà **chưa vẽ layer nào**): tweak đưa app ra trước để nó chạy thật
+  và vẽ, chờ layer xuất hiện, dựng cửa sổ nổi **rồi mới bấm về màn hình chính**; app được giữ scene
+  bằng RBSAssertion + hook foreground (giống MilkyWay). Vì vậy bạn thấy màn hình chính một nhịp rồi
+  cửa sổ nổi hiện ra, không còn cảnh cửa sổ đen rồi bị mở app toàn màn hình.
+- Trong lúc chờ app vẽ, cửa sổ hiện lớp phủ tối có tên app + “đang mở…” + vòng quay, không phải ô đen.
+  Nếu sau ~7 giây vẫn trống, tweak tự đánh thức lại (tối đa 2 lần). Sau đó **giữ cửa sổ** và đổi lời
+  nhắc thành “không hiện được - chạm để mở app”; chạm vào đó mới mở app toàn màn hình. Tweak **không
+  tự** mở app toàn màn hình như bản 1.3.
+- Lưu ý: mỗi lần đánh thức app, app có thể ở lại foreground (tuỳ iOS). Nếu bạn thấy app mở ra ngoài
+  dự kiến, hãy chạm bong bóng lần nữa; đây là giới hạn của việc không gọi được `SIGCONT` từ script.
 - Tắt mục **“Chạm bong bóng thì mở cửa sổ nổi”** để quay lại hành vi cũ: chạm bong bóng mở app
   toàn màn hình.
 - Khi app đang mở trong cửa sổ nổi, bong bóng của app đó tạm ẩn; đóng cửa sổ thì bong bóng hiện lại.
@@ -147,14 +156,18 @@ tự ẩn (`whenGone`).
 
 ## Gỡ rối
 
-- Xem **tab Log** của jinsb, tìm các dòng `[JS com.tweakhay.chatheads]` (ví dụ “ChatHeads 1.3 on
-  iPhone… floatPref=true…”). Nếu vẫn thấy “ChatHeads 1.0/1.1 on” thì máy **đang chạy bản cũ**:
-  cài 1.2 xong phải **Respring** rồi Inject lại mới nạp script mới (jinsb không tự nạp lại script
-  đang chạy khi cài bản cập nhật).
+- Xem **tab Log** của jinsb, tìm các dòng `[JS com.tweakhay.chatheads]` (ví dụ “ChatHeads 1.4 on
+  iPhone… floatPref=true…”). Nếu vẫn thấy “ChatHeads 1.0/1.1/1.2/1.3 on” thì máy **đang chạy bản
+  cũ**: cài bản mới xong phải **Respring** rồi Inject lại mới nạp script mới (jinsb không tự nạp
+  lại script đang chạy khi cài bản cập nhật).
 - Chạm bong bóng mà **không thấy cửa sổ nổi nào**: xem Log. Nếu thiếu dòng `ChatHeads: tap …` thì
-  bản đang chạy là 1.0/1.1 (cũ). Nếu có `scene for … = none` và `mgr=none` thì jinsb/SpringBoard
-  không cho tìm scene. Nếu có `showFloat` / `floating window built` nhưng vẫn không thấy gì thì
-  scene không vẽ (thử log “no scene layer was drawn”); tweak sẽ tự mở app toàn màn hình sau ~6 s.
+  bản đang chạy là bản cũ. Nếu có `scene for … = none` và `mgr=none` thì jinsb/SpringBoard không
+  cho tìm scene. Nếu có `bringing … to the front to wake it` / `woke, going home=` / `showFloat` /
+  `floating window built` mà vẫn không thấy gì, xem tiếp dòng `float layers N main + M external`:
+  - `layers=0` và cửa sổ đen: chờ thêm vài giây (lớp phủ “đang mở…” sẽ thay thế), tweak sẽ tự đánh
+    thức lại. Nếu vẫn `no scene layer was drawn`, chạm vào ô “không hiện được” để mở app.
+  - `woke, going home=false`: SpringBoard không bấm được Home trên bản iOS này; cửa sổ nổi vẫn được
+    dựng nhưng app vẫn ở foreground phía sau.
 - Bong bóng không hiện: kiểm tra (1) jinsb đã Inject, (2) tweak đã bật ở tab Tweaks, (3) app đó
   có trong máy / đã bật công tắc, (4) respring rồi Inject lại.
 - Không chạm được gì khác ngoài bong bóng: tắt tweak trong tab Tweaks; bong bóng chỉ chiếm một
@@ -168,14 +181,15 @@ tự ẩn (`whenGone`).
   Log có thêm dòng `DIAG mgr=… allScenes[n]=… extHandles[n]=…` và `probe: …` để biết đường nào có
   dữ liệu. Nếu `allScenes[0]` / `extHandles[0]` thì manager không giữ scene của app đó (iOS có thể
   chỉ giữ scene của app đang hiển thị) — khi đó cần mở app một lần rồi thử lại.
-- **Cửa sổ nổi đen / trống:** xem Log tìm các dòng có chữ `floating` hoặc `keep-alive`. Thử: mở
-  app đó toàn màn hình một lần rồi quay lại tweak; tắt/bật lại tweak; nếu vẫn đen, tắt “cửa sổ nổi”.
+- **Cửa sổ nổi đen / trống:** bản 1.4 đổi sang lớp phủ “đang mở…” + tự đánh thức app lại. Xem Log
+  tìm `float layers` / `no scene layer was drawn` / `woke`. Thử: mở app đó toàn màn hình một lần
+  rồi quay lại tweak; tắt/bật lại tweak; nếu vẫn đen, chạm ô “không hiện được” hoặc tắt “cửa sổ nổi”.
 - **Bàn phím không hiện trong cửa sổ nổi:** chạm vào ô nhập trong cửa sổ; nếu không lên, thử tắt/bật
   tweak. Bàn phím nằm ở cửa sổ riêng nên có thể bị app khác che nếu có cửa sổ cấp cao hơn đang mở.
 - **Chạm trong cửa sổ nổi không ăn:** tắt “cửa sổ nổi”. Tính năng này dùng API riêng của iOS và cần
   thử nghiệm trên máy thật.
-- **Cửa sổ nổi không khởi động được app chưa chạy:** tweak chờ scene ~12 giây rồi mở app toàn màn
-  hình. Mở app đó một lần rồi thử lại.
+- **Cửa sổ nổi không khởi động được app chưa chạy:** tweak đưa app ra trước để nó vẽ, chờ tối đa
+  ~15 giây rồi **giữ cửa sổ với lời nhắc** (không tự mở app toàn màn hình). Mở app đó một lần rồi thử lại.
 
 ## Kiểm tra logic (không cần iPhone)
 
@@ -184,10 +198,10 @@ node tests/mock-jinsb.js
 ```
 
 Bộ giả lập nhỏ mô phỏng API jinsb (`cls`, `hook`, `pref`, `every`, wrapper) và các lớp UIKit/
-SpringBoard tối thiểu; chạy 25 kiểm tra: tạo bong bóng, tap mở cửa sổ nổi/app, scene vào container
-host, bàn phím ở cửa sổ riêng, kéo + bám mép, kéo thanh tiêu đề, nút đóng, khởi động app chờ scene,
-đổi cài đặt, app chưa cài, khoá/mở máy, huy hiệu, bật/tắt tweak, xoay ngang, hook chuyển tiếp lời
-gọi lạ, animation. Nó **không** thay thế được việc thử trên máy thật (hành vi UIKit, vị trí cửa
+SpringBoard tối thiểu; chạy 29 kiểm tra: tạo bong bóng, tap mở cửa sổ nổi/app, đánh thức app 0
+layer (đưa ra trước → dựng cửa sổ → về Home), lớp phủ chờ, scene vào container host, bàn phím ở cửa
+sổ riêng, kéo + bám mép, kéo thanh tiêu đề, nút đóng, khởi động app chờ scene, đổi cài đặt, app chưa
+cài, khoá/mở máy, huy hiệu, bật/tắt tweak, xoay ngang, hook chuyển tiếp lời gọi lạ, animation. Nó **không** thay thế được việc thử trên máy thật (hành vi UIKit, vị trí cửa
 sổ, gesture thật, việc scene có vẽ trong cửa sổ hay không).
 
 ## Cấu trúc
@@ -209,7 +223,8 @@ ChatHeads/
 ## Cách hoạt động (tóm tắt kỹ thuật)
 
 - Chạy trong SpringBoard, tạo cho mỗi app một `UIWindow` nhỏ đúng kích thước bong bóng
-  (`windowLevel 1150`), kèm `UIView` bong bóng. Vì cửa sổ chỉ phủ đúng bong bóng nên cảm ứng
+  (`windowLevel 1150`), kèm `UIView` bong bóng: vòng tròn trắng có viền màu app, `UIImageView` icon
+  app bo tròn, badge đỏ ở góc trên-phải. Vì cửa sổ chỉ phủ đúng bong bóng nên cảm ứng
   ngoài vùng đó vẫn xuống app bình thường (không cần cửa sổ toàn màn hình, không chặn `hitTest`).
 - Cảm ứng: gắn `UIPanGestureRecognizer` và `UITapGestureRecognizer` cho cửa sổ, target là chính
   cửa sổ, action là `addGestureRecognizer:`; hook `-[UIWindow addGestureRecognizer:]` bắt lời gọi
@@ -224,6 +239,13 @@ ChatHeads/
 - Mọi API tuỳ chọn (icon, huy hiệu, kích thước màn hình…) đều kiểm tra `respondsToSelector_`
   trước khi gọi vì lời gọi phương thức không có sẽ làm bẩn `exception` của JSContext chứ không
   ném ra JS.
+- Đánh thức app chưa vẽ: gọi `-[UIApplication launchApplicationWithIdentifier:suspended:]` với
+  `NO` (đưa app ra foreground), chờ `FBScene.layerManager.layers` khác rỗng, giữ bằng `RBSAssertion`
+  + hook `FBScene updateSettings:` foreground, dựng cửa sổ nổi, rồi bấm về Home bằng chuỗi
+  `homeHardwareButton.buttonActions.performSinglePressUpActions` (cùng chỗ SpringBoard tự gọi khi
+  nhấn nút Home; không cần block). Nếu `layers` vẫn 0 quá ~7 s, tweak đánh thức lại tối đa 2 lần.
+- Script jinsb không gọi được C nên không dùng được `task_resume`/`kill(pid, SIGCONT)` như MilkyWay;
+  đó là lý do tweak phải đưa app ra trước một nhịp thay vì chỉ launch ở nền.
 
 ## Giấy phép
 

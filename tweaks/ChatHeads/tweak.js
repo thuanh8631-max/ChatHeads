@@ -123,6 +123,28 @@
     if (!obj || !responds(obj, sel)) return undefined;
     try { return obj.call.apply(obj, [sel].concat(Array.prototype.slice.call(arguments, 2))); } catch (e) { return undefined; }
   }
+  // jinsb 2.4+ ("resident" engine): NSArray/NSDictionary come back as real JS values, but other
+  // collections (NSSet, NSOrderedSet — e.g. FBSceneLayerManager.layers) stay wrapped objects. On
+  // such a wrapper `.length` is a function, not a number, so counting or looping over it silently
+  // sees nothing. Turn anything list-like into a real JS array first.
+  function asList(v) {
+    if (!v) return [];
+    if (Array.isArray(v)) return v;
+    try {
+      if (responds(v, "allObjects")) { var a = call(v, "allObjects"); if (a && a !== v) return asList(a); }
+    } catch (e0) {}
+    try {
+      if (responds(v, "array")) { var a2 = call(v, "array"); if (a2 && a2 !== v) return asList(a2); }
+    } catch (e1) {}
+    try {
+      if (responds(v, "count") && responds(v, "objectAtIndex:")) {
+        var n = Number(call(v, "count")) || 0, out = [];
+        for (var i = 0; i < n; i++) out.push(call(v, "objectAtIndex:", i));
+        return out;
+      }
+    } catch (e2) {}
+    return [];
+  }
   function rgb(r, g, b, a) {
     return cls("UIColor").colorWithRed_green_blue_alpha_(r, g, b, a === undefined ? 1 : a);
   }
@@ -224,7 +246,7 @@
       var app2 = sharedApp();
       var set = call(app2, "connectedScenes");
       if (set && responds(set, "allObjects")) {
-        var arr = set.allObjects() || [];
+        var arr = asList(set);
         var any = null;
         for (var i = 0; i < arr.length; i++) {
           var sc = arr[i];
@@ -794,8 +816,8 @@
       function dump(name, set, idSel) {
         if (!set) { dumps.push(name + ":nil"); return; }
         var arr = null;
-        try { if (responds(set, "allObjects")) arr = call(set, "allObjects"); } catch (e0) {}
-        if (!arr) { try { if (responds(set, "allKeys")) arr = call(set, "allKeys"); } catch (e1) {} }
+        try { if (responds(set, "allObjects")) arr = asList(call(set, "allObjects")); } catch (e0) {}
+        if (!arr || !arr.length) { try { if (responds(set, "allKeys")) arr = asList(call(set, "allKeys")); } catch (e1) {} }
         if (!arr) { dumps.push(name + ":?"); return; }
         var ids = [];
         for (var i = 0; i < arr.length && i < 6; i++) {
@@ -876,13 +898,49 @@
     return null;
   }
 
-  // Quét map/ivar (JS object thuần từ NSDictionary, hoặc NSSet/NSDictionary đang là proxy).
+  // Quét map/ivar: dictionary JS thuần, mảng JS, hoặc NSSet/NSDictionary/NSOrderedSet đang là
+  // proxy (jinsb 2.4 "resident" chỉ chép NSArray/NSDictionary; các collection khác giữ nguyên
+  // dạng đối tượng bọc). Nhận dạng proxy TRƯỚC khi thử for..in, vì for..in trên proxy không
+  // liệt kê gì.
   function scanDictForBundle(dict, bundle, what) {
     if (!dict) return null;
     try {
-      // JDict thuần từ import NSDictionary: key là description của FBSSceneIdentity (có thể không
-      // chứa bundle ID), nên soát mọi value; sceneMatches tự kiểm tra bundle.
-      if (typeof dict === "object" && !responds(dict, "allValues") && !responds(dict, "allKeys") && !Array.isArray(dict)) {
+      if (Array.isArray(dict)) {
+        for (var a = 0; a < dict.length; a++) {
+          var sa = sceneMatches(dict[a], bundle);
+          if (sa) { st.sceneHow = what; return sa; }
+        }
+        return null;
+      }
+      if (responds(dict, "allValues")) {
+        var arr = asList(call(dict, "allValues"));
+        for (var vi = 0; vi < arr.length; vi++) {
+          var sc = sceneMatches(arr[vi], bundle);
+          if (sc) { st.sceneHow = what; return sc; }
+        }
+        return null;
+      }
+      if (responds(dict, "allObjects")) {
+        var arr2 = asList(call(dict, "allObjects"));
+        for (var oi = 0; oi < arr2.length; oi++) {
+          var sc2 = sceneMatches(arr2[oi], bundle);
+          if (sc2) { st.sceneHow = what; return sc2; }
+        }
+        return null;
+      }
+      if (responds(dict, "allKeys")) {
+        var ks = asList(call(dict, "allKeys"));
+        for (var ki = 0; ki < ks.length; ki++) {
+          if (String(ks[ki]).indexOf(bundle) >= 0) {
+            var mm = sceneMatches(call(dict, "objectForKey:", ks[ki]), bundle);
+            if (mm) { st.sceneHow = what + " key=" + ks[ki]; return mm; }
+          }
+        }
+        return null;
+      }
+      // Dictionary JS thuần: key là description của FBSSceneIdentity (có thể không chứa bundle ID),
+      // nên soát mọi value; sceneMatches tự kiểm tra bundle.
+      if (typeof dict === "object") {
         var n = 0;
         for (var k in dict) {
           n++;
@@ -891,42 +949,11 @@
           if (sc0) { st.sceneHow = what + " key=" + k; probeAdd(what + ".scan n=" + n); return sc0; }
         }
         probeAdd(what + ".scan n=" + n);
-        return null;
-      }
-      if (Array.isArray(dict)) {
-        for (var a = 0; a < dict.length; a++) {
-          var sa = sceneMatches(dict[a], bundle);
-          if (sa) { st.sceneHow = what; return sa; }
-        }
-        return null;
-      }
-      var vals = null;
-      if (responds(dict, "allValues")) vals = call(dict, "allValues");
-      else if (responds(dict, "allObjects")) vals = call(dict, "allObjects");
-      else if (responds(dict, "allKeys")) {
-        var keys = call(dict, "allKeys");
-        var ks = keys && responds(keys, "allObjects") ? call(keys, "allObjects") : keys;
-        if (ks) for (var ki = 0; ki < ks.length; ki++) {
-          if (String(ks[ki]).indexOf(bundle) >= 0) {
-            var mm = sceneMatches(call(dict, "objectForKey:", ks[ki]), bundle);
-            if (mm) { st.sceneHow = what + " key=" + ks[ki]; return mm; }
-          }
-        }
-        return null;
-      }
-      if (vals) {
-        var arr = vals;
-        if (responds(vals, "allObjects")) { try { arr = call(vals, "allObjects"); } catch (e4) {} }
-        if (arr && arr.length !== undefined) {
-          for (var vi = 0; vi < arr.length; vi++) {
-            var sc = sceneMatches(arr[vi], bundle);
-            if (sc) { st.sceneHow = what; return sc; }
-          }
-        }
       }
     } catch (e3) {}
     return null;
   }
+
   // Chỉ KVC trên các lớp có đúng bộ ivar đã kiểm tra bằng otool; gọi KVC với key không tồn tại
   // sẽ làm SpringBoard ném NSUnknownKeyException.
   var SCENE_MGR_CLASSES = {
@@ -964,10 +991,10 @@
       if (responds(m, "externalApplicationSceneHandlesForBundleIdentifiers:")) {
         var found = call(m, "externalApplicationSceneHandlesForBundleIdentifiers:", [bundle]);
         if (found) {
-          var fa = responds(found, "allObjects") ? call(found, "allObjects") : found;
-          st.sceneHow = "byBundleIdentifiers n=" + (fa ? fa.length : -1);
-          probeAdd("byBundle.n=" + (fa ? fa.length : -1));
-          if (fa && fa.length) {
+          var fa = asList(found);
+          st.sceneHow = "byBundleIdentifiers n=" + fa.length;
+          probeAdd("byBundle.n=" + fa.length);
+          if (fa.length) {
             for (var fi = 0; fi < fa.length; fi++) {
               var fs = asScene(fa[fi]);
               if (fs) return fs;
@@ -981,10 +1008,10 @@
       }
       if (responds(m, "allScenes")) {
         var all = call(m, "allScenes");
-        st.sceneHow = "allScenes count=" + (all ? (all.length !== undefined ? all.length : (call(all, "count") || 0)) : -1);
-        probeAdd("allScenes=" + (all ? ("n=" + (responds(all, "count") ? call(all, "count") : "?")) : "nil"));
+        var arr = asList(all);
+        st.sceneHow = "allScenes count=" + arr.length;
+        probeAdd("allScenes=" + (all ? ("n=" + arr.length) : "nil"));
         if (all) {
-          var arr = responds(all, "allObjects") ? all.allObjects() : all;
           for (var i = 0; i < arr.length; i++) {
             var sc = arr[i];
             var id = call(sc, "identifier");
@@ -1062,8 +1089,8 @@
             if (responds(ws, "allScenes")) {
               var wset = call(ws, "allScenes");
               probeAdd("FBSceneWorkspace.allScenes");
-              var warr = wset && responds(wset, "allObjects") ? call(wset, "allObjects") : wset;
-              if (warr && warr.length !== undefined) {
+              var warr = asList(wset);
+              if (warr.length) {
                 for (var wi = 0; wi < warr.length; wi++) {
                   var wc = sceneMatches(warr[wi], bundle);
                   if (wc) { st.sceneHow = "FBSceneWorkspace.allScenes"; return wc; }
@@ -1089,8 +1116,8 @@
             }
             if (responds(cm, "externalApplicationSceneHandlesForBundleIdentifiers:")) {
               var ch = call(cm, "externalApplicationSceneHandlesForBundleIdentifiers:", [bundle]);
-              var cha = ch && responds(ch, "allObjects") ? call(ch, "allObjects") : ch;
-              if (cha && cha.length) { for (var ci = 0; ci < cha.length; ci++) { var cs = asScene(cha[ci]); if (cs) { st.sceneHow = "coord.handles"; return cs; } } }
+              var cha = asList(ch);
+              if (cha.length) { for (var ci = 0; ci < cha.length; ci++) { var cs = asScene(cha[ci]); if (cs) { st.sceneHow = "coord.handles"; return cs; } } }
             }
           }
         }
@@ -1102,9 +1129,9 @@
           var fm2 = call(FBM2, "sharedInstance");
           if (fm2 && responds(fm2, "allScenes")) {
             var fset = call(fm2, "allScenes");
-            var fa2 = fset && responds(fset, "allObjects") ? call(fset, "allObjects") : fset;
-            probeAdd("FBSceneManager.allScenes=" + (fa2 && fa2.length !== undefined ? fa2.length : "?"));
-            if (fa2 && fa2.length !== undefined) {
+            var fa2 = asList(fset);
+            probeAdd("FBSceneManager.allScenes=" + fa2.length);
+            if (fa2.length) {
               for (var ai = 0; ai < fa2.length; ai++) {
                 var asc = fa2[ai];
                 var aid = String(call(asc, "identifier") || "");
@@ -1117,8 +1144,8 @@
 
       if (responds(m, "externalApplicationSceneHandles")) {
         var hs = call(m, "externalApplicationSceneHandles");
-        var harr = hs && responds(hs, "allObjects") ? call(hs, "allObjects") : hs;
-        if (harr) {
+        var harr = asList(hs);
+        if (harr.length) {
           for (var j = 0; j < harr.length; j++) {
             var h = harr[j];
             var bid = "";
@@ -1393,9 +1420,9 @@
     var c = f.container;
     if (!c || !scene) return 0;
     var lm = call(scene, "layerManager");
-    var layers = lm ? call(lm, "layers") : null;
+    var layers = lm ? asList(call(lm, "layers")) : [];
     var count = 0;
-    if (!layers || !layers.length) return 0;
+    if (!layers.length) return 0;
     for (var i = 0; i < layers.length; i++) {
       var hv = null;
       try { hv = call(c, "_createHostViewForLayer:", layers[i]); } catch (e) { hv = null; }
@@ -1641,8 +1668,8 @@
   function layerSignature(scene) {
     try {
       var lm = call(scene, "layerManager");
-      var layers = lm ? call(lm, "layers") : null;
-      if (!layers || !layers.length) return "0";
+      var layers = lm ? asList(call(lm, "layers")) : [];
+      if (!layers.length) return "0";
       var parts = [];
       for (var i = 0; i < layers.length; i++) {
         var l = layers[i];
@@ -1683,8 +1710,7 @@
   function layersOf(scene) {
     try {
       var lm = scene ? call(scene, "layerManager") : null;
-      var ls = lm ? call(lm, "layers") : null;
-      return ls && ls.length ? ls.length : 0;
+      return lm ? asList(call(lm, "layers")).length : 0;
     } catch (e) { return 0; }
   }
 
@@ -1709,22 +1735,35 @@
   // Đánh thức app: đưa ra foreground để nó chạy thật (vẽ layer), chờ có scene + layer, giữ
   // scene lại (assertion + hook), bấm về màn hình chính, rồi mới dựng cửa sổ nổi.
   // Chỉ một lần cho mỗi app; các lần sau thấy st.launching[bundle] thì thôi.
+  // jinsb 2.4+ ("resident" engine) cho script gọi C trong SpringBoard qua __jinsb.tools.C. Dùng
+  // kill(pid, SIGCONT) để đánh thức app đang bị treo trong nền mà KHÔNG cần đưa app ra trước
+  // (MilkyWay cũng làm vậy). Bản jinsb cũ không có thì trả false và tweak tự lùi về cách cũ.
+  // Trả về 0 nếu kill() thành công, số khác nếu lỗi, null nếu không gọi được C.
+  function sendCont(pid) {
+    if (!(pid > 0)) return null;
+    try {
+      var t = null;
+      try { if (typeof __jinsb !== "undefined" && __jinsb && __jinsb.tools) t = __jinsb.tools; } catch (e0) {}
+      if (!t || typeof t.C !== "function") return null;
+      var r = t.C("kill", BigInt(pid), 18n);      // kill(pid, SIGCONT); C(name, ...args)
+      if (typeof r === "bigint") return r === 0n ? 0 : Number(r);
+      return Number(r) || 0;
+    } catch (e) { return null; }
+  }
+
   function startWake(b) {
     var bundle = b.def.bundle;
     if (st.launching[bundle]) return;
-    st.launching[bundle] = { key: b.key, tries: 0, phase: "run", scene: null, layers: 0 };
-    var rec = st.launching[bundle];
+    var rec = st.launching[bundle] = { key: b.key, tries: 0, phase: "bg", scene: null, layers: 0, cont: false };
     try {
       var app = sharedApp();
       if (responds(app, "launchApplicationWithIdentifier:suspended:")) {
-        // Script jinsb không gọi được C (SIGCONT như MilkyWay), nên không thể "đánh thức" app
-        // đang treo bằng cách khác: đưa app ra trước để nó chạy thật và vẽ layer. Ngay khi có
-        // layer, cửa sổ nổi được dựng và tweak bấm về màn hình chính.
-        app.launchApplicationWithIdentifier_suspended_(bundle, false);
-        log("ChatHeads: bringing " + bundle + " to the front to wake it");
+        // Khởi động ở nền: app chạy mà không chiếm màn hình.
+        app.launchApplicationWithIdentifier_suspended_(bundle, true);
+        log("ChatHeads: starting " + bundle + " in the background");
       }
     } catch (e) { log("ChatHeads: wake " + bundle + " failed: " + errText(e)); }
-    // Assertion ngay: giữ app không bị treo trong suốt quá trình.
+    // Assertion sớm: giữ app không bị treo trong lúc chờ nó vẽ.
     acquireKeepAlive(bundle);
     var poll = every(0.25, guard("poll", function () {
       try {
@@ -1733,14 +1772,49 @@
         var sc = sceneForBundle(bundle);
         if (sc) rec.scene = sc;
         rec.layers = sc ? layersOf(sc) : 0;
-        if (rec.layers > 0) { wakeGoHome(bundle); return; }
+        if (rec.layers > 0) {
+          if (rec.phase === "front") { wakeGoHome(bundle); return; }
+          // App tự vẽ được trong nền: dựng cửa sổ nổi luôn, không cần đưa app ra trước.
+          pollDone(bundle);
+          log("ChatHeads: " + bundle + " is drawing in the background after " + rec.tries + " tries (layers=" + rec.layers + ")");
+          var bb = st.bubbles[rec.key];
+          if (bb) showFloat(bb, rec.scene);
+          return;
+        }
+        if (rec.phase === "bg") {
+          // Đánh thức app bị treo bằng SIGCONT (nếu jinsb hỗ trợ gọi C).
+          // Gửi SIGCONT vài lần (mỗi ~1 s) cho tới khi app vẽ: lần đầu có thể rơi vào lúc app
+          // chưa bị treo, lần sau mới đánh thức đúng lúc.
+          if (rec.tries >= 2 && (rec.tries % 4) === 2) {
+            var pid = appPid(bundle);
+            if (pid > 0) {
+              var r = sendCont(pid);
+              if (r !== null) {
+                rec.cont = true;
+                logOnce("cont:" + bundle + ":" + pid + ":" + rec.tries,
+                        "ChatHeads: " + bundle + " still has 0 layers - SIGCONT " + (r === 0 ? "sent to " + pid : "failed (" + r + ") for " + pid));
+              } else if (!rec.contTried) {
+                rec.contTried = true;
+                log("ChatHeads: " + bundle + " still has 0 layers - SIGCONT is not available on this jinsb");
+              }
+            }
+          }
+          if (rec.tries >= 16) {             // ~4 s: không vẽ được trong nền, đưa app ra trước
+            rec.phase = "front"; rec.tries = 0;
+            log("ChatHeads: " + bundle + " did not draw in the background - bringing it to the front");
+            try {
+              var app2 = sharedApp();
+              if (responds(app2, "launchApplicationWithIdentifier:suspended:")) app2.launchApplicationWithIdentifier_suspended_(bundle, false);
+            } catch (e1) {}
+          }
+          return;
+        }
+        // phase "front": app đang ở trước; chờ nó vẽ.
         if (rec.tries >= 60) {               // ~15 s: bỏ, không tự mở app toàn màn hình
           pollDone(bundle);
           releaseKeepAlive(bundle);
           logOnce("noWake:" + bundle, "ChatHeads: no layers for " + bundle + " even after waking (probe: " + (st.sceneProbe || "?") + ")");
-          return;
         }
-        if (rec.tries === 6 && !rec.scene) log("ChatHeads: still no scene for " + bundle + " (probe: " + (st.sceneProbe || "?") + ")");
       } catch (e2) { log("ChatHeads: poll " + bundle + ": " + errText(e2)); }
     }));
     rec.poll = poll;
@@ -2190,7 +2264,7 @@
 
   // ---------------- bắt đầu ----------------
   try {
-    log("ChatHeads 1.4 on " + device.model + " (iOS " + device.system + ") floatPref=" + floatEnabled() +
+    log("ChatHeads 1.5 on " + device.model + " (iOS " + device.system + ") floatPref=" + floatEnabled() +
         " sceneManager=" + (sceneManager() ? "yes" : "none") +
         " hostContainer=" + (cls("_UISceneLayerHostContainerView") ? "yes" : "none") +
         " assertClass=" + (cls("RBSAssertion") ? "yes" : "none") +

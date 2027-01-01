@@ -282,9 +282,17 @@ NSNumber["numberWithDouble:"] = (v) => { const n = new NSNumber(v); n._v = v; re
 
 // --- Scene của app ---
 class FBSceneLayer extends NSObject { constructor(id) { super("FBSceneLayer"); this._cid = id; } }
+// Giống jinsb 2.4 ("resident" engine): NSOrderedSet trả về dưới dạng đối tượng bọc, không phải
+// mảng JS — `.length` khi đó là một hàm. Chỉ có count/objectAtIndex:/array là dùng được.
+class NSOrderedSetMock extends NSObject {
+  constructor(list) { super("NSOrderedSet"); this._list = list || []; }
+  count() { return this._list.length; }
+  ["objectAtIndex:"]() { return this._list[arguments[0]]; }
+  array() { return this._list; }
+}
 class FBSceneLayerManager extends NSObject {
   constructor(layers) { super("FBSceneLayerManager"); this._layers = layers || []; }
-  layers() { return this._layers; }
+  layers() { return rt.layersAsSet ? wrap(new NSOrderedSetMock(this._layers)) : this._layers; }
   ["_setLayers:"]() { this._layers = arguments[0]; }
 }
 class FBScene extends NSObject {
@@ -625,7 +633,8 @@ function load() {
   rt.windows = []; rt.hooks = []; rt.timers = []; rt.logs = []; rt.launched = null;
   rt.openedURL = null; rt.haptics = 0; rt.app = null; rt.prefs = {};
   rt.scenes = {}; rt.assertions = []; rt.animated = []; rt.foregroundCalls = []; rt.now = 0;
-  rt.launchCalls = []; rt.wentHome = 0; rt.wakeGivesLayers = false;
+  rt.launchCalls = []; rt.wentHome = 0; rt.wakeGivesLayers = false; rt.layersAsSet = false;
+  rt.jinsbTools = null; rt.cCalls = [];
   rt.scene = new UIWindowScene();
   const defaults = {};
   for (const p of JSON.parse(fs.readFileSync(path.join(__dirname, "..", "tweaks", "ChatHeads", "package.json"), "utf8")).prefs || []) {
@@ -637,6 +646,7 @@ function load() {
     cls, hook, always: () => () => {}, filter: () => () => {}, views, after, every, pref, onPrefs, onSwitch,
     whenGone, log, device: rt.device, console, Math, Date, JSON, Number, String, parseInt, isNaN, Array, Object, Error
   };
+  if (rt.jinsbTools) sandbox.__jinsb = rt.jinsbTools;
   const code = fs.readFileSync(path.join(__dirname, "..", "tweaks", "ChatHeads", "tweak.js"), "utf8");
   vm.createContext(sandbox);
   vm.runInContext(code, sandbox, { filename: "tweak.js" });
@@ -1066,7 +1076,7 @@ if (require.main === module) {
     const sc = newScene("vn.com.vng.zingalo", { layers: [] });
     assert.strictEqual(sc._layerManager._layers.length, 0, "bắt đầu 0 layer");
     gesture(bubbles()[1], "tap", 3, 100, 100);     // Zalo
-    advance(4000);
+    advance(6000);
     const calls = rt.launchCalls;
     assert.ok(calls.some(c => c.bundle === "vn.com.vng.zingalo" && c.suspended === false), "đã đưa app ra trước");
     assert.ok(sc._layerManager._layers.length > 0, "app đã vẽ layer");
@@ -1088,6 +1098,37 @@ if (require.main === module) {
     advance(2000);
     // không đóng cửa sổ ngay, vẫn còn cửa sổ đang chờ
     assert.ok(rt.windows.some(w => w._tag === 0x43484162 && !w._hidden), "cửa sổ vẫn mở trong lúc chờ");
+  });
+
+  test("jinsb 2.4: app treo trong nền được đánh thức bằng SIGCONT (tools.C), không cần đưa ra trước", () => {
+    const sb = load();
+    const sc = newScene("vn.com.vng.zingalo", { layers: [] });
+    sb.__jinsb = { tools: { C: (name, ...args) => {
+      rt.cCalls.push([name, ...args]);
+      if (name === "kill" && args[1] === 18n) sc._setMockLayers([new FBSceneLayer(1)]);
+      return 0n;
+    } } };
+    rt.launchCalls = [];
+    gesture(bubbles()[1], "tap", 3, 100, 100);
+    advance(2000);
+    const kill = rt.cCalls.find(c => c[0] === "kill");
+    assert.ok(kill, "đã gọi kill(pid, SIGCONT)");
+    assert.strictEqual(kill[2], 18n, "đúng SIGCONT");
+    assert.ok(!rt.launchCalls.some(c => c.bundle === "vn.com.vng.zingalo" && c.suspended === false), "không đưa app ra trước");
+    const fw = rt.windows.find(w => w._tag === 0x43484162 && !w._hidden);
+    assert.ok(fw, "mở được cửa sổ nổi sau SIGCONT");
+  });
+
+  test("jinsb 2.4: layers là NSOrderedSet bọc (không phải mảng JS) vẫn đếm đúng và mở cửa sổ nổi", () => {
+    load();
+    rt.layersAsSet = true;
+    newScene("vn.com.vng.zingalo");
+    rt.launched = null;
+    gesture(bubbles()[1], "tap", 3, 100, 100);
+    advance(200);
+    const fw = rt.windows.find(w => w._tag === 0x43484162 && !w._hidden);
+    assert.ok(fw, "mở được cửa sổ nổi dù layers là đối tượng bọc");
+    assert.ok(!rt.launched, "không cần đưa app ra trước khi app đã có layer");
   });
 
   test("bong bóng có animation khi dựng và khi chạm", () => {

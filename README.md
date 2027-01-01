@@ -29,10 +29,11 @@ cần cài jinsb (iOS 27.0 – 27.2.1, arm64e) rồi thêm source này vào app.
 - Bàn phím của app hiện trong **cửa sổ riêng** (cấp cao hơn), không bị cắt theo khung nhỏ.
 - Thẻ cửa sổ nền trắng, đầu thẻ có icon app + tên app và nút ✕ tròn; có hiệu ứng phóng to + mờ dần
   khi mở.
-- App chưa chạy (hoặc đang chạy nền mà **chưa vẽ layer nào**): tweak đưa app ra trước để nó chạy thật
-  và vẽ, chờ layer xuất hiện, dựng cửa sổ nổi **rồi mới bấm về màn hình chính**; app được giữ scene
-  bằng RBSAssertion + hook foreground (giống MilkyWay). Vì vậy bạn thấy màn hình chính một nhịp rồi
-  cửa sổ nổi hiện ra, không còn cảnh cửa sổ đen rồi bị mở app toàn màn hình.
+- App chưa chạy (hoặc chạy nền mà **chưa vẽ layer nào**): tweak khởi động app ở nền rồi **đánh thức
+  bằng `kill(pid, SIGCONT)`** (qua `__jinsb.tools.C` của jinsb 2.4+), giữ app bằng RBSAssertion và
+  ép scene foreground — app vẽ ngay trong nền, cửa sổ nổi hiện ra **mà không mở app toàn màn hình**.
+  Nếu jinsb cũ không gọi C được, sau ~4 s tweak mới đưa app ra trước (như bản 1.4), rồi bấm về
+  màn hình chính ngay khi có layer. App vẫn được giữ bằng assertion + hook foreground.
 - Trong lúc chờ app vẽ, cửa sổ hiện lớp phủ tối có tên app + “đang mở…” + vòng quay, không phải ô đen.
   Nếu sau ~7 giây vẫn trống, tweak tự đánh thức lại (tối đa 2 lần). Sau đó **giữ cửa sổ** và đổi lời
   nhắc thành “không hiện được - chạm để mở app”; chạm vào đó mới mở app toàn màn hình. Tweak **không
@@ -156,10 +157,10 @@ tự ẩn (`whenGone`).
 
 ## Gỡ rối
 
-- Xem **tab Log** của jinsb, tìm các dòng `[JS com.tweakhay.chatheads]` (ví dụ “ChatHeads 1.4 on
-  iPhone… floatPref=true…”). Nếu vẫn thấy “ChatHeads 1.0/1.1/1.2/1.3 on” thì máy **đang chạy bản
-  cũ**: cài bản mới xong phải **Respring** rồi Inject lại mới nạp script mới (jinsb không tự nạp
-  lại script đang chạy khi cài bản cập nhật).
+- Xem **tab Log** của jinsb, tìm các dòng `[JS com.tweakhay.chatheads]` (ví dụ “ChatHeads 1.5 on
+  iPhone… floatPref=true…”). Nếu vẫn thấy bản cũ (1.0–1.4) thì máy **đang chạy bản cũ**: cài bản
+  mới xong phải **Respring** rồi Inject lại mới nạp script mới (jinsb không tự nạp lại script đang
+  chạy khi cài bản cập nhật).
 - Chạm bong bóng mà **không thấy cửa sổ nổi nào**: xem Log. Nếu thiếu dòng `ChatHeads: tap …` thì
   bản đang chạy là bản cũ. Nếu có `scene for … = none` và `mgr=none` thì jinsb/SpringBoard không
   cho tìm scene. Nếu có `bringing … to the front to wake it` / `woke, going home=` / `showFloat` /
@@ -168,6 +169,10 @@ tự ẩn (`whenGone`).
     thức lại. Nếu vẫn `no scene layer was drawn`, chạm vào ô “không hiện được” để mở app.
   - `woke, going home=false`: SpringBoard không bấm được Home trên bản iOS này; cửa sổ nổi vẫn được
     dựng nhưng app vẫn ở foreground phía sau.
+- **Bản 1.4 bị "chạm bong bóng là mở app":** đó là lỗi xử lý mảng của jinsb 2.4 — script nhận
+  `layers` dưới dạng đối tượng bọc (`.length` là hàm) nên tưởng app luôn 0 layer. 1.5 đọc đúng mọi
+  collection (NSArray, NSSet, NSOrderedSet) và chỉ đưa app ra trước khi thật sự cần. Log 1.5 có
+  `is drawing in the background` / `sent SIGCONT` / `is drawing after …` thay cho các dòng cũ.
 - Bong bóng không hiện: kiểm tra (1) jinsb đã Inject, (2) tweak đã bật ở tab Tweaks, (3) app đó
   có trong máy / đã bật công tắc, (4) respring rồi Inject lại.
 - Không chạm được gì khác ngoài bong bóng: tắt tweak trong tab Tweaks; bong bóng chỉ chiếm một
@@ -198,10 +203,11 @@ node tests/mock-jinsb.js
 ```
 
 Bộ giả lập nhỏ mô phỏng API jinsb (`cls`, `hook`, `pref`, `every`, wrapper) và các lớp UIKit/
-SpringBoard tối thiểu; chạy 29 kiểm tra: tạo bong bóng, tap mở cửa sổ nổi/app, đánh thức app 0
-layer (đưa ra trước → dựng cửa sổ → về Home), lớp phủ chờ, scene vào container host, bàn phím ở cửa
-sổ riêng, kéo + bám mép, kéo thanh tiêu đề, nút đóng, khởi động app chờ scene, đổi cài đặt, app chưa
-cài, khoá/mở máy, huy hiệu, bật/tắt tweak, xoay ngang, hook chuyển tiếp lời gọi lạ, animation. Nó **không** thay thế được việc thử trên máy thật (hành vi UIKit, vị trí cửa
+SpringBoard tối thiểu; chạy 31 kiểm tra: tạo bong bóng, tap mở cửa sổ nổi/app, đánh thức app 0
+layer (đưa ra trước → dựng cửa sổ → về Home), đánh thức bằng SIGCONT, `layers` là NSOrderedSet bọc
+(giống jinsb 2.4), lớp phủ chờ, scene vào container host, bàn phím ở cửa sổ riêng, kéo + bám mép,
+kéo thanh tiêu đề, nút đóng, khởi động app chờ scene, đổi cài đặt, app chưa cài, khoá/mở máy, huy
+hiệu, bật/tắt tweak, xoay ngang, hook chuyển tiếp lời gọi lạ, animation. Nó **không** thay thế được việc thử trên máy thật (hành vi UIKit, vị trí cửa
 sổ, gesture thật, việc scene có vẽ trong cửa sổ hay không).
 
 ## Cấu trúc
@@ -239,13 +245,17 @@ ChatHeads/
 - Mọi API tuỳ chọn (icon, huy hiệu, kích thước màn hình…) đều kiểm tra `respondsToSelector_`
   trước khi gọi vì lời gọi phương thức không có sẽ làm bẩn `exception` của JSContext chứ không
   ném ra JS.
-- Đánh thức app chưa vẽ: gọi `-[UIApplication launchApplicationWithIdentifier:suspended:]` với
-  `NO` (đưa app ra foreground), chờ `FBScene.layerManager.layers` khác rỗng, giữ bằng `RBSAssertion`
-  + hook `FBScene updateSettings:` foreground, dựng cửa sổ nổi, rồi bấm về Home bằng chuỗi
+- Đánh thức app chưa vẽ: `launchApplicationWithIdentifier:suspended:YES` (chạy nền), rồi
+  `kill(pid, SIGCONT)` qua `__jinsb.tools.C` của engine "resident" (jinsb 2.4+), chờ
+  `FBScene.layerManager.layers` khác rỗng, giữ bằng `RBSAssertion` + hook `FBScene updateSettings:`
+  foreground. Không có C thì sau ~4 s đưa app ra trước rồi bấm về Home bằng chuỗi
   `homeHardwareButton.buttonActions.performSinglePressUpActions` (cùng chỗ SpringBoard tự gọi khi
   nhấn nút Home; không cần block). Nếu `layers` vẫn 0 quá ~7 s, tweak đánh thức lại tối đa 2 lần.
-- Script jinsb không gọi được C nên không dùng được `task_resume`/`kill(pid, SIGCONT)` như MilkyWay;
-  đó là lý do tweak phải đưa app ra trước một nhịp thay vì chỉ launch ở nền.
+- **Mảng từ SpringBoard:** jinsb 2.4 chỉ chép NSArray/NSDictionary sang JS; NSSet/NSOrderedSet vẫn
+  là đối tượng bọc (`.length` là một hàm, không phải số). Vì `FBSceneLayerManager.layers` trả về
+  `NSOrderedSet`, tweak dùng `asList()` để đổi mọi collection (allObjects/array/count+objectAtIndex:)
+  sang mảng JS trước khi đếm/duyệt. Đây chính là lỗi làm bản 1.4 luôn tưởng app có 0 layer rồi mở
+  app toàn màn hình.
 
 ## Giấy phép
 

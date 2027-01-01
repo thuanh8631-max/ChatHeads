@@ -1,23 +1,19 @@
 {
   "id": "com.tweakhay.chatheads",
   "name": "ChatHeads",
-  "version": "1.7.1",
+  "version": "1.8",
   "author": "TweakHay",
   "section": "Floating Windows",
-  "description": "Bong bóng chat nổi kiểu Messenger (vòng tròn trắng, icon app, huy hiệu) cho Messages, Zalo, Messenger và Telegram, nằm trên mọi app. Chạm bong bóng để mở cửa sổ nổi có giao diện thật của app; kéo góc để đổi kích thước, xoay ngang vẫn đúng chỗ, gõ được bằng bàn phím thật và cửa sổ tự né bàn phím.",
+  "description": "Một bong bóng Ứng dụng nổi trên mọi app. Chạm bong bóng để mở cửa sổ nổi liệt kê tất cả app trong máy; chọn app nào thì app đó mở trong cửa sổ nổi dạng chat head (kéo góc đổi kích thước, xoay ngang, gõ được bằng bàn phím thật và tự né bàn phím).",
   "prefs": [
-    { "key": "messages",  "title": "Bật bong bóng Messages",     "kind": "switch", "default": true },
-    { "key": "zalo",      "title": "Bật bong bóng Zalo",         "kind": "switch", "default": true },
-    { "key": "messenger", "title": "Bật bong bóng Messenger",    "kind": "switch", "default": true },
-    { "key": "telegram",  "title": "Bật bong bóng Telegram",     "kind": "switch", "default": true },
-    { "key": "unread",    "title": "Hiện số tin chưa đọc",       "kind": "switch", "default": true },
+    { "key": "apps",      "title": "Hiện bong bóng Ứng dụng",    "kind": "switch", "default": true },
     { "key": "snap",      "title": "Thả ra thì bám mép màn hình", "kind": "switch", "default": true },
     { "key": "haptic",    "title": "Rung khi thả bong bóng",     "kind": "switch", "default": true },
-    { "key": "float",     "title": "Chạm bong bóng thì mở cửa sổ nổi", "kind": "switch", "default": true },
+    { "key": "float",     "title": "Chọn app thì mở cửa sổ nổi (tắt: mở toàn màn hình)", "kind": "switch", "default": true },
     { "key": "kbview",    "title": "Dùng view thật của SpringBoard để bàn phím hoạt động", "kind": "switch", "default": true },
     { "key": "floatSize", "title": "Bề ngang cửa sổ nổi (% màn hình)", "kind": "slider", "default": 82, "min": 55, "max": 100, "step": 5 },
     { "key": "size",      "title": "Kích thước bong bóng (pt)",  "kind": "slider", "default": 56, "min": 44, "max": 72, "step": 4 },
     { "key": "opacity",   "title": "Độ đậm (%)",                 "kind": "slider", "default": 100, "min": 30, "max": 100, "step": 5 },
-    { "kind": "note",     "title": "Chạm bong bóng để mở cửa sổ nổi hiển thị giao diện thật của app (dạng chat head). App chưa vẽ được thì hiện ô \"đang mở…\" rồi tự hiện nội dung; chạm vào ô đó nếu muốn mở app toàn màn hình. Kéo đầu thẻ để dời cửa sổ, bấm ✕ để đóng về bong bóng. Tắt \"mở cửa sổ nổi\" thì chạm bong bóng sẽ mở app toàn màn hình như trước. Số chưa đọc lấy từ huy hiệu app trên màn hình chính." }
+    { "kind": "note",     "title": "Chỉ có một bong bóng Ứng dụng. Chạm bong bóng để mở cửa sổ nổi liệt kê tất cả app trong máy; chọn app nào thì app đó mở trong cửa sổ nổi (dạng chat head). Cửa sổ app kéo được, kéo góc ◢ để đổi kích thước, bấm ✕ để đóng. Tắt \"Chạm bong bóng thì mở cửa sổ nổi\" thì khi chọn app trong danh sách, app sẽ mở toàn màn hình." }
   ]
 }

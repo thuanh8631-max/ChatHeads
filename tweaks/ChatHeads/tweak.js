@@ -36,11 +36,10 @@
 (function () {
   "use strict";
 
+  // Chỉ một bong bóng: mở cửa sổ nổi liệt kê tất cả app trong máy để chọn.
   var APPS = [
-    { key: "messages",  name: "Messages",  bundle: "com.apple.MobileSMS",    symbol: "message.fill",   color: [0.20, 0.78, 0.35], side: "R", y: 0.30, url: "sms:" },
-    { key: "zalo",      name: "Zalo",      bundle: "vn.com.vng.zingalo",     symbol: "phone.fill",     color: [0.04, 0.52, 0.98], side: "R", y: 0.46, url: "zalo://" },
-    { key: "messenger", name: "Messenger", bundle: "com.facebook.Messenger", symbol: "bolt.fill",      color: [0.05, 0.55, 1.00], side: "L", y: 0.34, url: "fb-messenger://" },
-    { key: "telegram",  name: "Telegram",  bundle: "ph.telegra.Telegraph",  symbol: "paperplane.fill", color: [0.16, 0.68, 0.90], side: "L", y: 0.50, url: "tg://" }
+    { key: "apps", name: "Ứng dụng", bundle: "", symbol: "square.grid.2x2.fill",
+      color: [0.20, 0.45, 0.95], side: "R", y: 0.46, url: "", launcher: true }
   ];
 
   var TAG = 0x43484154;        // "CHAT" - tag của view bong bóng
@@ -49,9 +48,11 @@
   var WTAG = 0x43484155;       // tag của cửa sổ bong bóng (dọn cửa sổ cũ còn sót)
   var FTAG = 0x43484162;       // tag cửa sổ nổi (WTAG+1..+4 là bong bóng, nên bắt đầu sau)
   var KB_TAG = 0x43484163;     // cửa sổ bàn phím của cửa sổ nổi
+  var LTAG = 0x43484164;       // cửa sổ chọn ứng dụng (launcher)
   var WINDOW_LEVEL = 1150;     // dưới alert (~2000), trên cửa sổ app
   var FLOAT_LEVEL = 1200;      // cửa sổ nổi, trên bong bóng
   var KB_LEVEL = 3000;         // bàn phím của app trong cửa sổ nổi (UIWindowLevelAlert + 1000)
+  var LAUNCHER_LEVEL = 1300;   // cửa sổ chọn ứng dụng, trên cửa sổ nổi
   var MARGIN_X = 12;           // cách mép trái/phải (pt)
   var MARGIN_TOP = 56;         // chừa thanh trạng thái / Dynamic Island
   var MARGIN_BOTTOM = 34;      // chừa home indicator
@@ -101,7 +102,9 @@
     kbScene: null,
     floatSizes: {},            // key -> [w, h] người dùng đã kéo lại
     floatResize: null,         // { key, w, h } lúc bắt đầu kéo góc
-    kbHooksDone: false         // đã cài hook giành bàn phím chưa
+    kbHooksDone: false,        // đã cài hook giành bàn phím chưa
+    launcher: null,            // cửa sổ chọn ứng dụng đang mở
+    launcherWin: null          // cửa sổ chọn ứng dụng dùng lại
   };
   var logged = {};
 
@@ -449,7 +452,7 @@
           if (!mine) for (var k2 in st.wins) if (st.wins[k2].win && st.wins[k2].win.isEqual_(w)) { mine = true; break; }
           if (mine) continue;
           var t = 0; try { t = Number(w.tag()); } catch (e5) {}
-          if (t === FTAG || t === KB_TAG || (t >= WTAG && t <= WTAG + APPS.length)) {
+          if (t === FTAG || t === LTAG || t === KB_TAG || (t >= WTAG && t <= WTAG + APPS.length)) {
             w.setHidden_(true);
             w.setTag_(0);
             try { if (responds(w, "setWindowScene:")) w.setWindowScene_(null); } catch (e) {}
@@ -641,7 +644,7 @@
     var r = unreadOn ? badgeReader() : null;
     for (var k in st.bubbles) {
       var b = st.bubbles[k];
-      var n = unreadOn ? readUnread(b.def.bundle, r) : 0;
+      var n = (unreadOn && b.def.bundle) ? readUnread(b.def.bundle, r) : 0;
       var prev = b.count;
       b.count = n;
       try {
@@ -663,7 +666,7 @@
     for (var i = 0; i < APPS.length; i++) {
       var def = APPS[i];
       if (!pref(def.key)) continue;
-      if (!isInstalled(def.bundle)) {
+      if (!def.launcher && !isInstalled(def.bundle)) {
         logOnce("ni:" + def.key, "ChatHeads: " + def.name + " (" + def.bundle + ") is not installed - no bubble");
         continue;
       }
@@ -1716,7 +1719,7 @@
     return df;
   }
   function layoutFloatContent(f) {
-    if (!f || !f.container) return;
+    if (!f || f.launcher || !f.container) return;
     var co = contentOrientationFor(f.scene);
     var ref = f.ref;
     var contentLandscape = co >= 3, refLandscape = ref[0] > ref[1];
@@ -1793,6 +1796,7 @@
       if (f.resize) f.resize.setFrame_([W - 30, H - 30, 30, 30]);
     } catch (e0) {}
     layoutFloatContent(f);
+    if (f.launcher) layoutLauncherGrid(f);
     if (f.placeholder) { try { f.placeholder.setFrame_([0, 0, f.w, f.h]); } catch (e1) {} }
     placeFloat(f);
   }
@@ -2174,7 +2178,7 @@
         st.floatResize = null;
         f.userSized = true;
         if (state === 3) haptic();
-        st.floatSizes[f.key] = [f.w, f.h];
+        if (!f.launcher) st.floatSizes[f.key] = [f.w, f.h];
       }
     } catch (e2) {}
   }
@@ -2186,9 +2190,28 @@
       if (!f || !g) return false;
       if (f.gestures.pan && g.isEqual_(f.gestures.pan)) { floatPanEvent(f, g); return true; }
       if (f.gestures.resize && g.isEqual_(f.gestures.resize)) { floatResizeEvent(f, g); return true; }
+      if (f.launcher && f.taps) {
+        for (var ti = 0; ti < f.taps.length; ti++) {
+          var tp = f.taps[ti];
+          if (tp.g && g.isEqual_(tp.g)) {
+            var sTap = 0; try { sTap = Number(g.state()); } catch (eT) {}
+            if (sTap === 3) {
+              var bundle = tp.bundle, name = tp.name;
+              after(0.02, function () {
+                try { closeLauncher(); openAppFloat(bundle, name); } catch (e4) {}
+              });
+            }
+            return true;
+          }
+        }
+      }
       if (f.gestures.close && g.isEqual_(f.gestures.close)) {
         var s = 0; try { s = Number(g.state()); } catch (e) {}
-        if (s === 3) { after(0.02, function () { try { closeFloat(true); } catch (e2) {} }); }
+        if (s === 3) {
+          after(0.02, function () {
+            try { if (f.launcher) closeLauncher(); else closeFloat(true); } catch (e2) {}
+          });
+        }
         return true;
       }
       if (f.phTap && g.isEqual_(f.phTap)) {
@@ -2308,7 +2331,7 @@
   function startWake(b) {
     var bundle = b.def.bundle;
     if (st.launching[bundle]) return;
-    var rec = st.launching[bundle] = { key: b.key, tries: 0, phase: "bg", scene: null, layers: 0, cont: false };
+    var rec = st.launching[bundle] = { key: b.key, def: b.def, tries: 0, phase: "bg", scene: null, layers: 0, cont: false };
     try {
       var app = sharedApp();
       if (responds(app, "launchApplicationWithIdentifier:suspended:")) {
@@ -2331,8 +2354,7 @@
           // App tự vẽ được trong nền: dựng cửa sổ nổi luôn, không cần đưa app ra trước.
           pollDone(bundle);
           log("ChatHeads: " + bundle + " is drawing in the background after " + rec.tries + " tries (layers=" + rec.layers + ")");
-          var bb = st.bubbles[rec.key];
-          if (bb) showFloat(bb, rec.scene);
+          showFloat({ key: rec.key, def: rec.def }, rec.scene);
           return;
         }
         if (rec.phase === "bg") {
@@ -2382,8 +2404,7 @@
     if (!rec) return;
     acquireKeepAlive(bundle);
     if (rec.scene) setSceneForeground(rec.scene, true);
-    var bb = st.bubbles[rec.key];
-    if (bb && rec.scene) showFloat(bb, rec.scene);
+    if (rec.scene && rec.def) showFloat({ key: rec.key, def: rec.def }, rec.scene);
     var home = goHome();
     log("ChatHeads: " + bundle + " woke, going home=" + home);
     pollDone(bundle);
@@ -2457,6 +2478,7 @@
   function showFloat(b, scene) {
     if (!st.on || !b || !scene) { log("ChatHeads: showFloat skipped (on=" + st.on + " bubble=" + !!b + " scene=" + !!scene + ")"); return; }
     log("ChatHeads: showFloat " + b.def.name + " scene " + (sceneId(scene) || "?"));
+    if (st.launcher) { try { closeLauncher(); } catch (eCL) {} }
     // Đóng cửa sổ cũ (nếu khác app) và nhả assertion của app cũ.
     if (st.float && st.float.key !== b.key) closeFloat(true);
     try { setSceneForeground(scene, true); } catch (eF) {}
@@ -2542,6 +2564,273 @@
     closeFloat(true);
   }
 
+  // ================= cửa sổ chọn ứng dụng (launcher) =================
+  // Danh sách app lấy từ SBApplicationController (allInstalledApplications / allApplications).
+  function installedApps() {
+    var out = [], seen = {};
+    function add(bundle, name, app) {
+      if (!bundle || seen[bundle]) return;
+      if (app) {
+        if (responds(app, "isUninstalled") && call(app, "isUninstalled")) return;
+        if (responds(app, "hasHiddenTag") && call(app, "hasHiddenTag")) return;
+      }
+      if (!name) name = bundle;
+      seen[bundle] = true;
+      out.push({ bundle: bundle, name: name });
+    }
+    try {
+      var C = cls("SBApplicationController");
+      var ctrl = C ? call(C, "sharedInstance") : null;
+      if (!ctrl && C && responds(C, "sharedInstanceIfExists")) ctrl = call(C, "sharedInstanceIfExists");
+      var list = null;
+      if (ctrl) {
+        if (responds(ctrl, "allInstalledApplications")) list = call(ctrl, "allInstalledApplications");
+        if (!list && responds(ctrl, "allApplications")) list = call(ctrl, "allApplications");
+      }
+      var arr = asList(list);
+      for (var i = 0; i < arr.length; i++) {
+        var a = arr[i];
+        var bundle = "", name = "";
+        try { bundle = String(call(a, "bundleIdentifier") || ""); } catch (e0) {}
+        try { name = String(call(a, "displayName") || ""); } catch (e1) {}
+        add(bundle, name, a);
+      }
+    } catch (e) {}
+    if (!out.length) {
+      try {
+        var W = cls("LSApplicationWorkspace");
+        var ws = W ? call(W, "defaultWorkspace") : null;
+        var list2 = ws ? call(ws, "allInstalledApplications") : null;
+        var arr2 = asList(list2);
+        for (var j = 0; j < arr2.length; j++) {
+          var p = arr2[j];
+          var b2 = "", n2 = "";
+          try { b2 = String(call(p, "bundleIdentifier") || ""); } catch (e2) {}
+          try { n2 = String(call(p, "localizedName") || call(p, "displayName") || ""); } catch (e3) {}
+          add(b2, n2, p);
+        }
+      } catch (e4) {}
+    }
+    out.sort(function (a, c) { return a.name.localeCompare(c.name); });
+    return out;
+  }
+
+  function launcherSize() {
+    var isz = interfaceSize();
+    var w = Math.min(380, Math.round(isz[0] * 0.86));
+    var h = Math.min(560, Math.round(isz[1] * 0.72));
+    return [Math.max(260, w), Math.max(260, h)];
+  }
+
+  function buildLauncherPanel(win, apps) {
+    var sz = launcherSize();
+    var w = sz[0], h = sz[1];
+    var root = call(cls("UIView").alloc(), "initWithFrame:", [0, 0, w, h + TITLE_H]);
+    root.setBackgroundColor_(rgb(1, 1, 1, 1));
+    root.setClipsToBounds_(true);
+    root.setUserInteractionEnabled_(true);
+    var rl = root.layer();
+    rl.setCornerRadius_(24);
+    rl.setShadowColor_(rgb(0, 0, 0, 1).CGColor());
+    rl.setShadowOpacity_(0.38);
+    rl.setShadowRadius_(22);
+    rl.setShadowOffset_([0, 10]);
+    rl.setMasksToBounds_(false);
+
+    var head = call(cls("UIView").alloc(), "initWithFrame:", [0, 0, w, TITLE_H]);
+    head.setBackgroundColor_(rgb(1, 1, 1, 1));
+    head.setUserInteractionEnabled_(true);
+    var halo = call(cls("UIView").alloc(), "initWithFrame:", [0, TITLE_H - 1, w, 1]);
+    halo.setBackgroundColor_(rgb(0.90, 0.91, 0.94, 1));
+    halo.setUserInteractionEnabled_(false);
+    head.addSubview_(halo);
+
+    var iszT = Math.round(TITLE_H * 0.52);
+    var iconV = cls("UIImageView").alloc().initWithFrame_([12, Math.round((TITLE_H - iszT) / 2), iszT, iszT]);
+    var sym = symbolImage("square.grid.2x2.fill");
+    if (sym) { iconV.setImage_(sym); iconV.setContentMode_(1); iconV.setTintColor_(rgb(0.20, 0.45, 0.95, 1)); }
+    head.addSubview_(iconV);
+
+    var tx = 12 + iszT + 8;
+    var title = call(cls("UILabel").alloc(), "initWithFrame:", [tx, 0, Math.max(0, w - tx - TITLE_H), TITLE_H]);
+    title.setText_("Ứng dụng");
+    title.setTextColor_(rgb(0.08, 0.09, 0.12, 1));
+    try { title.setFont_(cls("UIFont").boldSystemFontOfSize_(15)); } catch (e4) {}
+    head.addSubview_(title);
+
+    var close = call(cls("UIView").alloc(), "initWithFrame:", [w - TITLE_H, 0, TITLE_H, TITLE_H]);
+    close.setBackgroundColor_(clearColor());
+    close.setUserInteractionEnabled_(true);
+    var xdot = call(cls("UIView").alloc(), "initWithFrame:", [Math.round((TITLE_H - 26) / 2), Math.round((TITLE_H - 26) / 2), 26, 26]);
+    xdot.setBackgroundColor_(rgb(0.93, 0.94, 0.96, 1));
+    xdot.layer().setCornerRadius_(13);
+    xdot.setUserInteractionEnabled_(false);
+    var xlab = call(cls("UILabel").alloc(), "initWithFrame:", [0, 0, 26, 26]);
+    xlab.setText_("✕");
+    xlab.setTextAlignment_(1);
+    xlab.setTextColor_(rgb(0.35, 0.37, 0.42, 1));
+    try { xlab.setFont_(cls("UIFont").boldSystemFontOfSize_(12)); } catch (e5) {}
+    xdot.addSubview_(xlab);
+    close.addSubview_(xdot);
+    head.addSubview_(close);
+    root.addSubview_(head);
+
+    var scroll = call(cls("UIScrollView").alloc(), "initWithFrame:", [0, TITLE_H, w, h]);
+    scroll.setBackgroundColor_(rgb(0.95, 0.96, 0.98, 1));
+    scroll.setClipsToBounds_(true);
+    scroll.setUserInteractionEnabled_(true);
+    if (responds(scroll, "setShowsVerticalScrollIndicator:")) call(scroll, "setShowsVerticalScrollIndicator:", true);
+    if (responds(scroll, "setAlwaysBounceVertical:")) call(scroll, "setAlwaysBounceVertical:", true);
+    root.addSubview_(scroll);
+
+    var resize = call(cls("UIView").alloc(), "initWithFrame:", [w - 30, h + TITLE_H - 30, 30, 30]);
+    resize.setBackgroundColor_(clearColor());
+    resize.setUserInteractionEnabled_(true);
+    var rlbl = call(cls("UILabel").alloc(), "initWithFrame:", [2, 2, 26, 26]);
+    rlbl.setText_("◢");
+    rlbl.setTextAlignment_(2);
+    rlbl.setTextColor_(rgb(0.55, 0.57, 0.62, 1));
+    try { rlbl.setFont_(cls("UIFont").systemFontOfSize_(15)); } catch (eR) {}
+    resize.addSubview_(rlbl);
+    root.addSubview_(resize);
+
+    win.addSubview_(root);
+
+    var isz2 = interfaceSize();
+    var f = {
+      launcher: true, key: "apps", def: APPS[0], win: win, root: root, head: head, halo: halo,
+      title: title, close: close, resize: resize, holder: scroll, container: null,
+      scene: null, ref: [w, h], hosts: [], w: w, h: h,
+      ix: Math.round((isz2[0] - w) / 2), iy: Math.round((isz2[1] - h - TITLE_H) / 2),
+      contentOrientation: st.orientation, gestures: {}, cells: [], taps: [],
+      placeholder: null, winW: w, winH: h + TITLE_H
+    };
+
+    for (var i = 0; i < apps.length; i++) {
+      var app = apps[i];
+      var cell = call(cls("UIView").alloc(), "initWithFrame:", [0, 0, 72, 96]);
+      cell.setTag_(1000 + i);
+      cell.setBackgroundColor_(clearColor());
+      cell.setUserInteractionEnabled_(true);
+      var iv = call(cls("UIImageView").alloc(), "initWithFrame:", [0, 4, 48, 48]);
+      iv.setClipsToBounds_(true);
+      try { iv.layer().setCornerRadius_(12); } catch (eC) {}
+      var icon = iconImage(app.bundle);
+      if (icon) { iv.setImage_(icon); iv.setContentMode_(2); }
+      else {
+        var appSym = symbolImage("app.fill");
+        if (appSym) { iv.setImage_(appSym); iv.setContentMode_(1); iv.setTintColor_(rgb(0.55, 0.57, 0.62, 1)); }
+      }
+      cell.addSubview_(iv);
+      var lab = call(cls("UILabel").alloc(), "initWithFrame:", [0, 56, 72, 36]);
+      lab.setText_(app.name);
+      lab.setTextAlignment_(1);
+      lab.setTextColor_(rgb(0.08, 0.09, 0.12, 1));
+      try { lab.setFont_(cls("UIFont").systemFontOfSize_(11)); } catch (eL) {}
+      if (responds(lab, "setNumberOfLines:")) call(lab, "setNumberOfLines:", 2);
+      if (responds(lab, "setLineBreakMode:")) call(lab, "setLineBreakMode:", 4);
+      cell.addSubview_(lab);
+      var tap = cls("UITapGestureRecognizer").alloc().initWithTarget_action_(win, GESTURE_ACTION);
+      if (tap) {
+        cell.addGestureRecognizer_(tap);
+        f.taps.push({ g: tap, bundle: app.bundle, name: app.name });
+      }
+      scroll.addSubview_(cell);
+      f.cells.push({ view: cell, icon: iv, label: lab, bundle: app.bundle, name: app.name });
+    }
+
+    st.floatAttaching = true;
+    try {
+      var pan = cls("UIPanGestureRecognizer").alloc().initWithTarget_action_(win, GESTURE_ACTION);
+      if (pan) { f.gestures.pan = pan; head.addGestureRecognizer_(pan); }
+      var tapClose = cls("UITapGestureRecognizer").alloc().initWithTarget_action_(win, GESTURE_ACTION);
+      if (tapClose) { f.gestures.close = tapClose; close.addGestureRecognizer_(tapClose); }
+      var rpan = cls("UIPanGestureRecognizer").alloc().initWithTarget_action_(win, GESTURE_ACTION);
+      if (rpan) { f.gestures.resize = rpan; resize.addGestureRecognizer_(rpan); }
+    } catch (eG) {}
+    st.floatAttaching = false;
+
+    return f;
+  }
+
+  function layoutLauncherGrid(f) {
+    if (!f || !f.launcher || !f.holder || !f.cells) return;
+    var pad = 12, gap = 8, cellH = 96, targetW = 72;
+    var cols = Math.max(3, Math.min(6, Math.floor((f.w - pad * 2 + gap) / (targetW + gap))));
+    var cw = Math.floor((f.w - pad * 2 - gap * (cols - 1)) / cols);
+    if (cw < 52) {
+      cols = Math.max(2, cols - 1);
+      cw = Math.floor((f.w - pad * 2 - gap * (cols - 1)) / cols);
+    }
+    for (var i = 0; i < f.cells.length; i++) {
+      var r = Math.floor(i / cols), c = i % cols;
+      var x = pad + c * (cw + gap), y = pad + r * (cellH + gap);
+      var cell = f.cells[i];
+      cell.view.setFrame_([x, y, cw, cellH]);
+      var isz = Math.min(48, cw - 10);
+      cell.icon.setFrame_([Math.round((cw - isz) / 2), 4, isz, isz]);
+      try { cell.icon.layer().setCornerRadius_(Math.round(isz * 0.24)); } catch (e0) {}
+      cell.label.setFrame_([0, 4 + isz + 6, cw, cellH - isz - 12]);
+    }
+    var rows = Math.ceil(f.cells.length / cols);
+    var contentH = pad * 2 + rows * (cellH + gap) - gap;
+    if (responds(f.holder, "setContentSize:")) call(f.holder, "setContentSize:", [f.w, Math.max(f.h, contentH)]);
+  }
+
+  function openLauncher() {
+    if (!st.on) return;
+    if (st.launcher) { closeLauncher(); return; }
+    if (!st.scene) return;
+    // Chọn app khác thì đóng cửa sổ app đang mở (kể cả bàn phím) cho gọn.
+    if (st.float) { try { closeFloat(true); } catch (eCF) {} }
+    var apps = installedApps();
+    log("ChatHeads: launcher open apps=" + apps.length);
+    var win = st.launcherWin;
+    if (!win) {
+      var C = cls("UIWindow");
+      if (!C) return;
+      try { win = call(C.alloc(), "initWithWindowScene:", st.scene); } catch (e) { win = null; }
+      if (!win) { try { win = call(C.alloc(), "initWithFrame:", [0, 0, 100, 100]); } catch (e2) { win = null; } }
+      if (!win) return;
+      try {
+        win.setWindowLevel_(LAUNCHER_LEVEL);
+        win.setBackgroundColor_(clearColor());
+        win.setTag_(LTAG);
+        win.setHidden_(true);
+      } catch (e3) {}
+      whenGone(win, "setHidden:", 1);
+      st.launcherWin = win;
+    }
+    try { win.setTag_(LTAG); win.setWindowLevel_(LAUNCHER_LEVEL); } catch (eR) {}
+    var f = buildLauncherPanel(win, apps);
+    if (!f) return;
+    st.launcher = f;
+    layoutFloat(f);
+    clampFloat(f);
+    try { win.setHidden_(!!st.locked); } catch (e4) {}
+    anim(f.root, "transform.scale", 0.82, 1, 0.22, "easeOut");
+    anim(f.root, "opacity", 0, 1, 0.16, "easeOut");
+  }
+
+  function closeLauncher() {
+    var f = st.launcher;
+    if (!f) return;
+    st.launcher = null;
+    try { if (f.win) f.win.setHidden_(true); } catch (e) {}
+    try { if (f.root) f.root.removeFromSuperview(); } catch (e2) {}
+    f.cells = [];
+    f.taps = [];
+  }
+
+  function openAppFloat(bundle, name) {
+    if (!bundle) return;
+    var def = { key: bundle, name: name || bundle, bundle: bundle,
+                color: [0.20, 0.45, 0.95], symbol: "app.fill", url: "" };
+    var b = { key: bundle, def: def };
+    if (floatEnabled()) openFloat(b);
+    else openApp(b);
+  }
+
   // ---------------- cảm ứng (gesture recognizer) ----------------
   // Toạ độ tuyệt đối (màn hình dựng đứng) = gốc cửa sổ + toạ độ trong cửa sổ. Cửa sổ di chuyển
   // theo ngón tay nên phép cộng này vẫn đúng dù toạ độ trong cửa sổ thay đổi.
@@ -2598,7 +2887,8 @@
       try { pop(b.view, 1.2, true); } catch (e0) {}
       log("ChatHeads: tap " + b.def.name + " (float=" + (floatEnabled() ? "on" : "off") + ")");
       after(0.02, guard("tap", function () {
-        if (floatEnabled()) openFloat(b);
+        if (b.def && b.def.launcher) openLauncher();
+        else if (floatEnabled()) openFloat(b);
         else openApp(b);
       }));
     }
@@ -2667,6 +2957,21 @@
           clampFloat(fo);
           updateKeyboardLayout(fo);
         }
+        if (st.launcher) {
+          var oldL = pF ? [pW, pH] : [pH, pW];
+          var newL = interfaceSize();
+          if (oldL[0] > 0 && oldL[1] > 0) {
+            st.launcher.ix = (st.launcher.ix / oldL[0]) * newL[0];
+            st.launcher.iy = (st.launcher.iy / oldL[1]) * newL[1];
+          }
+          st.launcher.contentOrientation = st.orientation;
+          if (!st.launcher.userSized) {
+            var lsz = launcherSize();
+            st.launcher.w = lsz[0]; st.launcher.h = lsz[1];
+          }
+          layoutFloat(st.launcher);
+          clampFloat(st.launcher);
+        }
       }
       // Khoá máy và huy hiệu đổi chậm hơn: kiểm tra cách quãng để bớt lời gọi sang SpringBoard.
       if ((st.ticks % 2) === 0) {
@@ -2676,6 +2981,7 @@
           applyLook();
           if (st.float) { try { st.float.win.setHidden_(!!st.locked); } catch (e4) {} }
           if (st.kbWin) { try { st.kbWin.setHidden_(!!st.locked); } catch (e5) {} }
+          if (st.launcherWin) { try { st.launcherWin.setHidden_(!!st.locked); } catch (e6) {} }
         }
       }
       // Cửa sổ nổi: giữ scene foreground, đồng bộ layer (bàn phím có thể vừa hiện), và kiểm
@@ -2771,6 +3077,7 @@
   function turnOff() {
     st.on = false;
     try { closeAllFloats(); } catch (e) {}
+    try { closeLauncher(); } catch (eL) {}
     releaseAllKeepAlive();
     teardown();
   }
@@ -2801,6 +3108,9 @@
         // 2) cửa sổ nổi: kéo thanh tiêu đề, chạm nút đóng
         if (tag === FTAG && st.float && st.on) {
           if (floatGesture(st.float, g)) return true;
+        }
+        if (tag === LTAG && st.launcher && st.on) {
+          if (floatGesture(st.launcher, g)) return true;
         }
       }
     } catch (e) {}
@@ -2886,7 +3196,7 @@
 
   // ---------------- bắt đầu ----------------
   try {
-    log("ChatHeads 1.7.1 on " + device.model + " (iOS " + device.system + ") floatPref=" + floatEnabled() +
+    log("ChatHeads 1.8 on " + device.model + " (iOS " + device.system + ") floatPref=" + floatEnabled() +
         " sceneManager=" + (sceneManager() ? "yes" : "none") +
         " hostContainer=" + (cls("_UISceneLayerHostContainerView") ? "yes" : "none") +
         " assertClass=" + (cls("RBSAssertion") ? "yes" : "none") +

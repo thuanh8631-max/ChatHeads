@@ -19,7 +19,15 @@ const rt = {
   launched: null, openedURL: null, haptics: 0, now: 0,
   pids: { "com.apple.MobileSMS": 111, "vn.com.vng.zingalo": 222, "com.facebook.Messenger": 333, "ph.telegra.Telegraph": 444 },
   scenes: {}, sceneDelay: 0, assertions: [], animated: [], foregroundCalls: [],
-  device: { model: "iPhone18,1", system: "27.0", width: 393, height: 852, scale: 3, duo: false }
+  device: { model: "iPhone18,1", system: "27.0", width: 393, height: 852, scale: 3, duo: false },
+  apps: [
+    { bundle: "com.apple.MobileSMS", name: "Messages" },
+    { bundle: "vn.com.vng.zingalo", name: "Zalo" },
+    { bundle: "com.facebook.Messenger", name: "Messenger" },
+    { bundle: "ph.telegra.Telegraph", name: "Telegram" },
+    { bundle: "com.apple.camera", name: "Camera" },
+    { bundle: "com.apple.Preferences", name: "Settings" }
+  ]
 };
 
 // ------------------------------------------------------------------ selector_for
@@ -223,7 +231,16 @@ UIWindow.alloc = () => wrap(new UIWindow());
 class UILabel extends UIView { constructor() { super(); this._cls = "UILabel"; } }
 UILabel.alloc = () => wrap(new UILabel());
 class UIImageView extends UIView { constructor() { super(); this._cls = "UIImageView"; } }
+class UIScrollView extends UIView {
+  constructor() { super(); this._cls = "UIScrollView"; this._contentSize = [0, 0]; }
+  ["setContentSize:"]() { this._contentSize = arguments[0]; }
+  ["setContentOffset:"]() { this._contentOffset = arguments[0]; }
+  ["setShowsVerticalScrollIndicator:"]() {}
+  ["setAlwaysBounceVertical:"]() {}
+  contentSize() { return this._contentSize; }
+}
 UIImageView.alloc = () => wrap(new UIImageView());
+UIScrollView.alloc = () => wrap(new UIScrollView());
 
 class UIScreen extends NSObject {
   constructor() { super("UIScreen"); }
@@ -430,11 +447,18 @@ SBIconController.sharedInstance = () => new SBIconController();
 class SBApplicationController extends NSObject {
   constructor() { super("SBApplicationController"); }
   ["applicationWithBundleIdentifier:"]() { return new SBApplication(arguments[0]); }
+  allInstalledApplications() { return (rt.apps || []).map(a => new SBApplication(a.bundle, a.name)); }
+  allApplications() { return this.allInstalledApplications(); }
 }
 SBApplicationController.sharedInstance = () => new SBApplicationController();
 
 class SBApplication extends NSObject {
-  constructor(bundle) { super("SBApplication"); this._bundle = bundle; }
+  constructor(bundle, name) { super("SBApplication"); this._bundle = bundle; this._name = name; }
+  bundleIdentifier() { return this._bundle; }
+  displayName() { return this._name || this._bundle; }
+  isUninstalled() { return false; }
+  hasHiddenTag() { return false; }
+  isSystemApplication() { return /^com\.apple\./.test(this._bundle || ""); }
   processState() {
     const pid = rt.pids[this._bundle] || 0;
     return new SBApplicationProcessState(pid);
@@ -583,7 +607,7 @@ function cls(name) {
     case "RBSTarget": case "RBSLegacyAttribute": case "RBSAssertion":
     case "CABasicAnimation": case "CAKeyframeAnimation": case "CAMediaTimingFunction": case "NSNumber":
     case "_UISceneLayerHostContainerView": case "SBFTouchPassThroughWindow":
-    case "UIKeyboard": case "UIViewController":
+    case "UIScrollView": case "UIKeyboard": case "UIViewController":
     case "_UISceneEventDeferringExtension": case "_UISceneEventDeferringHostComponent":
     case "SBKeyboardFocusCoordinator": case "SpringBoard":
       break;
@@ -615,6 +639,7 @@ function clsProxy(name) {
     "SBLockScreenManager": { sharedInstance: () => new SBLockScreenManager() },
     "UIKeyboard": { ["defaultFrameForInterfaceOrientation:"]: (o) => rt.keyboardFrame || [0, 0, 393, 336] },
     "UIViewController": { alloc: () => wrap(new UIViewControllerMock()) },
+    "UIScrollView": { alloc: () => wrap(new UIScrollView()) },
     "FBSceneManager": { sharedInstance: () => new FBSceneManager() },
     "SBMainWorkspace": { sharedInstance: () => new SBMainWorkspace() },
     "FBSSceneIdentity": { ["identityForIdentifier:"]: (id) => new FBSSceneIdentity(id) },
@@ -751,29 +776,52 @@ function gesture(w, kind, state, absX, absY) {
   const h = rt.hooks.find(h => h.cls === "UIWindow" && h.sel === "addGestureRecognizer:");
   if (h) h.fn(wrap(w), () => {}, wrap(g));
 }
+function launcherWindow() { return rt.windows.find(w => w._tag === 0x43484164); }
+function openLauncher() {
+  const b = bubbles()[0];
+  if (b) gesture(b, "tap", 3, b._frame[0] + 28, b._frame[1] + 28);
+  advance(60);
+  return launcherWindow();
+}
+function pickApp(bundle) {
+  const lw = launcherWindow();
+  if (!lw) throw new Error("launcher window not open");
+  const apps = (rt.apps || []).slice().sort((a, b) => a.name.localeCompare(b.name));
+  const idx = apps.findIndex(a => a.bundle === bundle);
+  if (idx < 0) throw new Error("app not in list: " + bundle);
+  const root = lw.subviews[0];
+  const scroll = root.subviews.find(v => v._cls === "UIScrollView");
+  const cell = scroll && scroll.subviews.find(v => v._tag === 1000 + idx);
+  if (!cell) throw new Error("no cell for " + bundle);
+  const g = cell._gestures.find(x => x._cls === "UITapGestureRecognizer");
+  const h = rt.hooks.find(h => h.cls === "UIWindow" && h.sel === "addGestureRecognizer:");
+  g._state = 3;
+  h.fn(wrap(lw), () => {}, wrap(g));
+  advance(80);
+}
+function openApp(bundle) { openLauncher(); pickApp(bundle); }
 function setPrefs(o) { Object.assign(rt.prefs, o); prefsFns.forEach(f => f()); }
 function setSwitch(on) { switchFns.forEach(f => f(on)); }
 
-module.exports = { rt, load, bubbles, bubbleView, badgeOf, gesture, setPrefs, setSwitch, advance, views, wrap, newScene, FBScene, FBSceneLayer, ExternalHostView, HostView, SBSceneManager };
+module.exports = { rt, load, bubbles, bubbleView, badgeOf, gesture, setPrefs, setSwitch, advance, views, wrap, newScene, FBScene, FBSceneLayer, ExternalHostView, HostView, SBSceneManager, launcherWindow, openLauncher, pickApp, openApp };
 
 // ------------------------------------------------------------------ kiểm tra
 if (require.main === module) {
   const tests = [];
   const test = (n, f) => tests.push([n, f]);
 
-  test("tạo 4 bong bóng, mỗi bong bóng một cửa sổ nhỏ", () => {
+  test("tạo một bong bóng Ứng dụng, một cửa sổ nhỏ", () => {
     load();
     const bs = bubbles();
-    assert.strictEqual(bs.length, 4);
-    for (const w of bs) {
-      assert.ok(w._tag > 0x43484155 && w._tag <= 0x43484155 + 4, "tag riêng cho từng cửa sổ");
-      assert.strictEqual(w._frame[2], 56);
-      assert.strictEqual(w._frame[3], 56);
-      assert.strictEqual(w._windowLevel, 1150);
-      assert.strictEqual(w._hidden, false);
-      assert.ok(bubbleView(w), "có view bong bóng");
-      assert.strictEqual(w._scene, rt.scene);
-    }
+    assert.strictEqual(bs.length, 1);
+    const w = bs[0];
+    assert.strictEqual(w._tag, 0x43484155 + 1, "tag của bong bóng Ứng dụng");
+    assert.strictEqual(w._frame[2], 56);
+    assert.strictEqual(w._frame[3], 56);
+    assert.strictEqual(w._windowLevel, 1150);
+    assert.strictEqual(w._hidden, false);
+    assert.ok(bubbleView(w), "có view bong bóng");
+    assert.strictEqual(w._scene, rt.scene);
     assert.strictEqual(rt.logs.filter(l => /no method|no class|does not exist/.test(l)).length, 0, rt.logs.join("\n"));
   });
 
@@ -788,13 +836,14 @@ if (require.main === module) {
     assert.ok(!rt.hooks.some(h => h.sel.indexOf("touches") === 0), "không hook touches*");
   });
 
-  test("chạm (tap) mở app", () => {
+  test("chạm bong bóng mở cửa sổ chọn ứng dụng", () => {
     load();
-    const w = bubbles()[0];
-    const c = [w._frame[0] + 28, w._frame[1] + 28];
-    gesture(w, "tap", 3, c[0], c[1]);
-    advance(50);
-    assert.ok(rt.launched, "đã mở app: " + rt.launched);
+    const lw = openLauncher();
+    assert.ok(lw, "có cửa sổ chọn ứng dụng");
+    const root = lw.subviews[0];
+    const scroll = root.subviews.find(v => v._cls === "UIScrollView");
+    assert.strictEqual(scroll.subviews.length, rt.apps.length, "liệt kê đủ app");
+    assert.strictEqual(rt.launched, null, "chưa mở app nào");
   });
 
   test("kéo rồi thả: bám mép, cửa sổ đi theo", () => {
@@ -820,12 +869,12 @@ if (require.main === module) {
     assert.strictEqual(w._frame[0] + 28, x - 40);
   });
 
-  test("tắt một app thì bỏ bong bóng đó; bật lại thì dựng lại", () => {
+  test("tắt bong bóng Ứng dụng thì không có bong bóng; bật lại thì dựng lại", () => {
     load();
-    setPrefs({ zalo: false });
-    assert.strictEqual(bubbles().length, 3);
-    setPrefs({ zalo: true });
-    assert.strictEqual(bubbles().length, 4);
+    setPrefs({ apps: false });
+    assert.strictEqual(bubbles().length, 0);
+    setPrefs({ apps: true });
+    assert.strictEqual(bubbles().length, 1);
   });
 
   test("đổi kích thước dựng lại bong bóng", () => {
@@ -861,30 +910,62 @@ if (require.main === module) {
     for (const w of bubbles()) assert.strictEqual(w._gestures.length, 2, "bật lại có recognizer");
   });
 
-  test("4 bong bóng cùng mép không chồng lên nhau", () => {
+  test("cửa sổ chọn ứng dụng liệt kê tất cả app trong máy", () => {
     load();
-    // đặt cả 4 về cùng mép phải, sát nhau, rồi ép dựng lại
-    const list = bubbles();
-    list.forEach((w, i) => {
-      w.__raw; // no-op
+    const lw = openLauncher();
+    const root = lw.subviews[0];
+    const scroll = root.subviews.find(v => v._cls === "UIScrollView");
+    assert.strictEqual(scroll.subviews.length, rt.apps.length);
+    const names = scroll.subviews.map(cell => {
+      const lab = cell.subviews.find(v => v._cls === "UILabel");
+      return lab && lab._text;
     });
-    setPrefs({ size: 60 });
-    const bs = bubbles();
-    const byRight = bs.filter(w => w._frame[0] + 30 > rt.device.width / 2);
-    byRight.sort((a, b) => a._frame[1] - b._frame[1]);
-    for (let i = 1; i < byRight.length; i++) {
-      assert.ok(byRight[i]._frame[1] - byRight[i - 1]._frame[1] >= 60, "cách nhau đủ");
-    }
+    for (const app of rt.apps) assert.ok(names.includes(app.name), "có " + app.name);
   });
 
-  test("app chưa cài thì không có bong bóng", () => {
+  test("bấm ✕ đóng cửa sổ chọn ứng dụng", () => {
     load();
-    rt.notInstalled = ["vn.com.vng.zingalo"];
-    setPrefs({});
-    assert.strictEqual(bubbles().length, 3);
-    rt.notInstalled = [];
-    setPrefs({});
-    assert.strictEqual(bubbles().length, 4);
+    const lw = openLauncher();
+    const root = lw.subviews[0];
+    const head = root.subviews[0];
+    const closeBtn = head.subviews.find(v => v._gestures && v._gestures.some(g => g._cls === "UITapGestureRecognizer"));
+    const tap = closeBtn._gestures.find(g => g._cls === "UITapGestureRecognizer");
+    const h = rt.hooks.find(h => h.cls === "UIWindow" && h.sel === "addGestureRecognizer:");
+    tap._state = 3;
+    h.fn(wrap(lw), () => {}, wrap(tap));
+    advance(60);
+    assert.ok(lw._hidden, "cửa sổ chọn ứng dụng ẩn");
+  });
+
+  test("chọn app khác trong danh sách thì cửa sổ nổi chuyển sang app đó", () => {
+    load();
+    newScene("vn.com.vng.zingalo");
+    newScene("com.facebook.Messenger");
+    openApp("vn.com.vng.zingalo");
+    openLauncher();
+    pickApp("com.facebook.Messenger");
+    const logs = rt.logs.join("\n");
+    assert.ok(/showFloat Messenger/.test(logs), "chuyển sang Messenger");
+    assert.ok(/launcher open apps=/.test(logs), "đã mở lại danh sách");
+  });
+
+  test("cửa sổ chọn ứng dụng xoay ngang vẫn nằm trong màn hình", () => {
+    load();
+    const lw = openLauncher();
+    rt.orientation = 3;
+    advance(700);
+    const f = lw._frame;
+    assert.ok(f[0] >= 0 && f[1] >= 0 && f[0] + f[2] <= 393 && f[1] + f[3] <= 852, "trong màn hình");
+  });
+
+  test("chạm bong bóng lần nữa thì đóng cửa sổ chọn ứng dụng", () => {
+    load();
+    const lw = openLauncher();
+    assert.ok(lw && !lw._hidden, "đang mở");
+    const b = bubbles()[0];
+    gesture(b, "tap", 3, b._frame[0] + 28, b._frame[1] + 28);
+    advance(60);
+    assert.ok(lw._hidden, "đã đóng");
   });
 
   test("khoá máy thì ẩn cửa sổ, mở thì hiện lại", () => {
@@ -897,21 +978,13 @@ if (require.main === module) {
     for (const w of bubbles()) assert.strictEqual(w._hidden, false);
   });
 
-  test("số chưa đọc hiện badge (và badge ẩn khi tắt mục unread)", () => {
+  test("bong bóng Ứng dụng không hiện badge số chưa đọc", () => {
     load();
     rt.badges = { "com.apple.MobileSMS": 3, "vn.com.vng.zingalo": 120 };
     advance(2000);
-    const ms = bubbles().find(w => bubbleView(w).subviews.length);
-    const counts = bubbles().map(w => {
-      const bg = badgeOf(w);
-      if (!bg) return 0;
-      const lab = bg.subviews.length ? raw(bg.subviews[0]) : null;
-      return bg._hidden ? 0 : parseInt(lab && lab._text ? lab._text : "0", 10);
-    });
-    assert.ok(counts.includes(3), "có badge 3: " + counts);
-    assert.ok(counts.includes(99), "120 -> 99+: " + counts);
-    setPrefs({ unread: false });
-    assert.ok(!badgeOf(bubbles()[0]) || badgeOf(bubbles()[0])._hidden);
+    const bg = badgeOf(bubbles()[0]);
+    assert.ok(bg, "có view badge");
+    assert.strictEqual(bg._hidden, true, "badge ẩn");
   });
 
   test("cửa sổ sót lại của lần chạy trước bị ẩn và gỡ tag", () => {
@@ -935,7 +1008,7 @@ if (require.main === module) {
     setSwitch(false);
     assert.strictEqual(bubbles().length, 0);
     setSwitch(true);
-    assert.strictEqual(bubbles().length, 4);
+    assert.strictEqual(bubbles().length, 1);
     assert.ok(rt.timers.length >= 1);
   });
 
@@ -960,7 +1033,7 @@ if (require.main === module) {
       rt.scene = rt.scene || origScene;
       phase = 1;
       advance(1200);
-      assert.ok(bubbles().length === 4, "scene xuất hiện thì dựng đủ 4 bong bóng: " + bubbles().length);
+      assert.ok(bubbles().length === 1, "scene xuất hiện thì dựng bong bóng Ứng dụng: " + bubbles().length);
     } finally {
       UIApplication.prototype.windowSceneManager = savedManager;
     }
@@ -977,26 +1050,17 @@ if (require.main === module) {
     assert.ok(Math.abs(v._transform[0]) < 1e-6, "đã xoay 90°");
   });
 
-  test("chạm bong bóng mở cửa sổ nổi: scene của app được đưa vào panel nhỏ, có thanh tiêu đề và nút đóng", () => {
+  test("chọn app trong danh sách mở cửa sổ nổi: scene của app được đưa vào panel nhỏ", () => {
     load();
-    // giả lập app Zalo đã có scene (đang chạy nền)
     const sc = newScene("vn.com.vng.zingalo", { frame: [0, 0, 393, 852] });
     rt.foregroundCalls = [];
-    const w = bubbles().find(w => {
-      const d = bubbleView(w); return d && d._center;
-    });
-    // tìm bong bóng Zalo: dựa vào badge? Không có badge; chọn bong bóng đầu tiên rồi gọi tap cho cả 4 lần lượt
-    for (const bb of bubbles()) gesture(bb, "tap", 3, 100, 100);
-    advance(60);
-    // Zalo sẽ mở cửa sổ nổi (bubble của nó bị ẩn); app đã có scene nên không cần launch
+    openApp("vn.com.vng.zingalo");
     const fw = rt.windows.find(w => w._tag === 0x43484162);
     assert.ok(fw, "có cửa sổ nổi");
     assert.strictEqual(fw._hidden, false);
     assert.ok(sc._foreground, "scene được đẩy foreground");
     assert.ok(rt.foregroundCalls.length >= 1);
-    // Zalo bong bóng ẩn
-    const z = bubbles().find(b => b._hidden);
-    assert.ok(z, "bong bóng của app đang nổi bị ẩn");
+    assert.ok(launcherWindow()._hidden, "cửa sổ chọn ứng dụng đã đóng");
   });
 
   test("cửa sổ nổi có container host scene, host view của layer và bàn phím ở cửa sổ riêng", () => {
@@ -1012,8 +1076,7 @@ if (require.main === module) {
       return wrap(hv);
     };
     try {
-      for (const bb of bubbles()) gesture(bb, "tap", 3, 100, 100);
-      advance(60);
+      openApp("vn.com.vng.zingalo");
       const fw = rt.windows.find(w => w._tag === 0x43484162);
       assert.ok(fw, "có cửa sổ nổi");
       const root = fw.subviews[0];
@@ -1034,8 +1097,7 @@ if (require.main === module) {
   test("kéo thanh tiêu đề cửa sổ nổi thì cửa sổ dời đi, thả ra vẫn trong màn hình", () => {
     load();
     newScene("vn.com.vng.zingalo");
-    for (const bb of bubbles()) gesture(bb, "tap", 3, 100, 100);
-    advance(60);
+    openApp("vn.com.vng.zingalo");
     const fw = rt.windows.find(w => w._tag === 0x43484162);
     const before = fw._frame.slice();
     const root = fw.subviews[0];
@@ -1059,8 +1121,7 @@ if (require.main === module) {
   test("bấm ✕ đóng cửa sổ nổi: ẩn cửa sổ, bong bóng hiện lại, nhả assertion", () => {
     load();
     newScene("vn.com.vng.zingalo");
-    for (const bb of bubbles()) gesture(bb, "tap", 3, 100, 100);
-    advance(60);
+    openApp("vn.com.vng.zingalo");
     const fw = rt.windows.find(w => w._tag === 0x43484162);
     const root2 = fw.subviews[0];
     const closeBtn = root2.subviews.map(v => v.subviews.find(x => x._gestures && x._gestures.some(g => g._cls === "UITapGestureRecognizer"))).find(Boolean);
@@ -1072,17 +1133,14 @@ if (require.main === module) {
     h.fn(wrap(fw), () => {}, wrap(tap));
     advance(60);
     assert.strictEqual(fw._hidden, true, "cửa sổ nổi ẩn");
-    assert.ok(bubbles().every(b => !b._hidden), "bong bóng hiện lại");
+    assert.ok(bubbles().every(b => !b._hidden), "bong bóng Ứng dụng vẫn hiện");
   });
 
-  test("app chưa chạy: chạm bong bóng khởi động app ở nền rồi chờ scene, scene có thì mở cửa sổ nổi", () => {
+  test("app chưa chạy: chọn app trong danh sách thì khởi động app ở nền rồi chờ scene", () => {
     load();
-    const w = bubbles()[0];
     rt.launched = null;
-    for (const bb of bubbles()) gesture(bb, "tap", 3, 100, 100);
-    advance(60);
+    openApp("com.apple.MobileSMS");
     assert.ok(rt.launched, "đã gọi launchApplicationWithIdentifier:suspended:");
-    // chưa có scene: chờ, chưa mở cửa sổ
     assert.ok(!rt.windows.find(w => w._tag === 0x43484162 && !w._hidden), "chưa có cửa sổ khi scene chưa có");
     newScene("com.apple.MobileSMS");
     advance(500);
@@ -1090,12 +1148,11 @@ if (require.main === module) {
     assert.ok(fw && !fw._hidden, "scene xuất hiện thì mở cửa sổ nổi");
   });
 
-  test("tắt mục 'cửa sổ nổi' thì chạm bong bóng mở app toàn màn hình như cũ", () => {
+  test("tắt mục 'cửa sổ nổi' thì chọn app trong danh sách sẽ mở app toàn màn hình", () => {
     load();
     setPrefs({ float: false });
     rt.launched = null;
-    gesture(bubbles()[0], "tap", 3, 100, 100);
-    advance(60);
+    openApp("vn.com.vng.zingalo");
     assert.ok(rt.launched, "gọi launch app");
     assert.ok(!rt.windows.find(w => w._tag === 0x43484162), "không tạo cửa sổ nổi");
   });
@@ -1103,8 +1160,7 @@ if (require.main === module) {
   test("tắt tweak khi đang mở cửa sổ nổi: đóng cửa sổ, nhả assertion, bàn phím ẩn", () => {
     load();
     const sc = newScene("vn.com.vng.zingalo");
-    for (const bb of bubbles()) gesture(bb, "tap", 3, 100, 100);
-    advance(60);
+    openApp("vn.com.vng.zingalo");
     assert.ok(rt.assertions.some(a => a._acquired), "có assertion");
     setSwitch(false);
     const fw = rt.windows.find(w => w._tag === 0x43484162);
@@ -1124,8 +1180,7 @@ if (require.main === module) {
     FBSceneManager.prototype.externalApplicationSceneHandles = () => [];
     FBSceneManager.prototype["externalApplicationSceneHandlesForBundleIdentifiers:"] = () => [];
     try {
-      for (const bb of bubbles()) gesture(bb, "tap", 3, 100, 100);
-      advance(60);
+      openApp("com.facebook.Messenger");
       const fw = rt.windows.find(w => w._tag === 0x43484162 && !w._hidden);
       assert.ok(fw, "mở được cửa sổ nổi nhờ quét ivar map");
     } finally {
@@ -1147,8 +1202,7 @@ if (require.main === module) {
     FBSceneManager.prototype["sceneWithIdentifier:"] = () => null;
     FBSceneManager.prototype.externalApplicationSceneHandles = () => [];
     try {
-      for (const bb of bubbles()) gesture(bb, "tap", 3, 100, 100);
-      advance(60);
+      openApp("vn.com.vng.zingalo");
       const fw = rt.windows.find(w => w._tag === 0x43484162 && !w._hidden);
       assert.ok(fw, "mở được cửa sổ nổi nhờ đường lọc theo bundle");
     } finally {
@@ -1163,7 +1217,7 @@ if (require.main === module) {
     rt.wakeGivesLayers = true;
     const sc = newScene("vn.com.vng.zingalo", { layers: [] });
     assert.strictEqual(sc._layerManager._layers.length, 0, "bắt đầu 0 layer");
-    gesture(bubbles()[1], "tap", 3, 100, 100);     // Zalo
+    openApp("vn.com.vng.zingalo");
     advance(6000);
     const calls = rt.launchCalls;
     assert.ok(calls.some(c => c.bundle === "vn.com.vng.zingalo" && c.suspended === false), "đã đưa app ra trước");
@@ -1177,7 +1231,7 @@ if (require.main === module) {
   test("cửa sổ nổi 0 layer: hiện lớp phủ tạm thay vì ô đen, rồi tự mất khi có layer", () => {
     load();
     const sc = newScene("vn.com.vng.zingalo");   // có layer: không cần chờ
-    gesture(bubbles()[1], "tap", 3, 100, 100);
+    openApp("vn.com.vng.zingalo");
     advance(60);
     const fw = rt.windows.find(w => w._tag === 0x43484162 && !w._hidden);
     assert.ok(fw, "có cửa sổ nổi");
@@ -1197,7 +1251,7 @@ if (require.main === module) {
       return 0n;
     } } };
     rt.launchCalls = [];
-    gesture(bubbles()[1], "tap", 3, 100, 100);
+    openApp("vn.com.vng.zingalo");
     advance(2000);
     const kill = rt.cCalls.find(c => c[0] === "kill");
     assert.ok(kill, "đã gọi kill(pid, SIGCONT)");
@@ -1212,7 +1266,7 @@ if (require.main === module) {
     rt.layersAsSet = true;
     newScene("vn.com.vng.zingalo");
     rt.launched = null;
-    gesture(bubbles()[1], "tap", 3, 100, 100);
+    openApp("vn.com.vng.zingalo");
     advance(200);
     const fw = rt.windows.find(w => w._tag === 0x43484162 && !w._hidden);
     assert.ok(fw, "mở được cửa sổ nổi dù layers là đối tượng bọc");
@@ -1224,8 +1278,7 @@ if (require.main === module) {
     newScene("vn.com.vng.zingalo", { layers: [new FBSceneLayer(1)] });
     const mgr = new SBSceneManager();
     rt.sbSceneManager = mgr;
-    for (const bb of bubbles()) gesture(bb, "tap", 3, 100, 100);
-    advance(60);
+    openApp("vn.com.vng.zingalo");
     const fw = rt.windows.find(w => w._tag === 0x43484162);
     assert.ok(fw, "có cửa sổ nổi");
     assert.ok(/view=sceneVC/.test(rt.logs.join("\n")), "dùng view thật của SpringBoard");
@@ -1237,8 +1290,7 @@ if (require.main === module) {
   test("tên app trong đầu thẻ không đè lên icon", () => {
     load();
     newScene("vn.com.vng.zingalo");
-    for (const bb of bubbles()) gesture(bb, "tap", 3, 100, 100);
-    advance(60);
+    openApp("vn.com.vng.zingalo");
     const fw = rt.windows.find(w => w._tag === 0x43484162);
     const head = fw.subviews[0].subviews[0];
     const icon = head.subviews.find(v => v._cls === "UIImageView");
@@ -1250,8 +1302,7 @@ if (require.main === module) {
   test("kéo cửa sổ ra sát mép vẫn được, chỉ giữ một phần trên màn hình", () => {
     load();
     newScene("vn.com.vng.zingalo");
-    for (const bb of bubbles()) gesture(bb, "tap", 3, 100, 100);
-    advance(60);
+    openApp("vn.com.vng.zingalo");
     const fw = rt.windows.find(w => w._tag === 0x43484162);
     const head = fw.subviews[0].subviews[0];
     const pan = head._gestures.find(g => g._cls === "UIPanGestureRecognizer");
@@ -1267,8 +1318,7 @@ if (require.main === module) {
   test("kéo góc dưới-phải để đổi kích thước cửa sổ nổi", () => {
     load();
     newScene("vn.com.vng.zingalo");
-    for (const bb of bubbles()) gesture(bb, "tap", 3, 100, 100);
-    advance(60);
+    openApp("vn.com.vng.zingalo");
     const fw = rt.windows.find(w => w._tag === 0x43484162);
     const root = fw.subviews[0];
     const panViews = root.subviews.filter(v => v._gestures && v._gestures.some(g => g._cls === "UIPanGestureRecognizer"));
@@ -1287,8 +1337,7 @@ if (require.main === module) {
   test("xoay ngang: cửa sổ nổi vẫn nằm trong màn hình và đổi bố cục", () => {
     load();
     const sc = newScene("vn.com.vng.zingalo");
-    for (const bb of bubbles()) gesture(bb, "tap", 3, 100, 100);
-    advance(60);
+    openApp("vn.com.vng.zingalo");
     const fw = rt.windows.find(w => w._tag === 0x43484162);
     const before = fw._frame.slice();
     rt.orientation = 3;
@@ -1308,8 +1357,7 @@ if (require.main === module) {
     setPrefs({ kbview: false });
     newScene("vn.com.vng.zingalo", { layers: [new FBSceneLayer(1)] });
     rt.sbSceneManager = new SBSceneManager();
-    for (const bb of bubbles()) gesture(bb, "tap", 3, 100, 100);
-    advance(60);
+    openApp("vn.com.vng.zingalo");
     assert.ok(/view=container/.test(rt.logs.join("\n")), "lùi về container");
     assert.ok(!rt.hooks.some(h => h.cls === "SBKeyboardFocusCoordinator"), "không gắn hook bàn phím");
   });
@@ -1317,8 +1365,7 @@ if (require.main === module) {
   test("cửa sổ quay theo giao diện: không xoay thêm, cửa sổ nổi nằm ngang", () => {
     load();
     const sc = newScene("vn.com.vng.zingalo");
-    for (const bb of bubbles()) gesture(bb, "tap", 3, 100, 100);
-    advance(60);
+    openApp("vn.com.vng.zingalo");
     const fw = rt.windows.find(w => w._tag === 0x43484162);
     rt.orientation = 3; rt.windowLandscape = true; rt.sceneOrientation = 3; sc._settings._o = 3;
     advance(700);
@@ -1333,8 +1380,7 @@ if (require.main === module) {
   test("bàn phím hiện: cửa sổ nổi tự thu nhỏ và dời lên trên bàn phím", () => {
     load();
     const sc = newScene("vn.com.vng.zingalo", { layers: [new FBSceneLayer(1)] });
-    for (const bb of bubbles()) gesture(bb, "tap", 3, 100, 100);
-    advance(60);
+    openApp("vn.com.vng.zingalo");
     const fw = rt.windows.find(w => w._tag === 0x43484162);
     const before = fw._frame.slice();
     rt.keyboardFrame = [0, 516, 393, 336];

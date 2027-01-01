@@ -5,12 +5,12 @@
   {
    "id": "com.tweakhay.chatheads",
    "name": "ChatHeads",
-   "version": "1.7.1",
+   "version": "1.8",
    "author": "TweakHay",
-   "description": "Bong bóng chat nổi kiểu Messenger (vòng tròn trắng, icon app, huy hiệu) cho Messages, Zalo, Messenger và Telegram, nằm trên mọi app. Chạm bong bóng để mở cửa sổ nổi có giao diện thật của app; kéo góc để đổi kích thước, xoay ngang vẫn đúng chỗ, gõ được bằng bàn phím thật và cửa sổ tự né bàn phím.",
+   "description": "Một bong bóng Ứng dụng nổi trên mọi app. Chạm bong bóng để mở cửa sổ nổi liệt kê tất cả app trong máy; chọn app nào thì app đó mở trong cửa sổ nổi dạng chat head (kéo góc đổi kích thước, xoay ngang, gõ được bằng bàn phím thật và tự né bàn phím).",
    "section": "Floating Windows",
-   "file": "packages/com.tweakhay.chatheads-1.7.1.json",
-   "sha256": "c4bb2dd653de6eae424c6a39786eca415bf29189323e881f85a0326b16b23a40",
+   "file": "packages/com.tweakhay.chatheads-1.8.json",
+   "sha256": "05321e426860b53845bd726619fe98dac89dd8b3b8741a6bf66302ec2a9a899d",
    "icon": "icons/com.tweakhay.chatheads.png"
   }
  ],

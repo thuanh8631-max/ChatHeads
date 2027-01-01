@@ -17,7 +17,7 @@
 (function () {
   "use strict";
 
-  var VERSION = "3.1";
+  var VERSION = "3.2";
   var TAG = 0x444C5441;                 // "DLTA"
   var ACCENT = [1.0, 0.32, 0.16];       // cam đỏ
   var ROW_H = 44;
@@ -924,11 +924,12 @@
       ESP.camPick = 0n;
       ESP.camAt = 0;
       ESP.on = true;
-      ESP.timer = startFrameLoop();
+      var framed = installFrameHook();
+      ESP.timer = framed ? null : startFrameLoop();
       setStatus("ESP: đang chạy");
       logd("DeltaFFVN: ESP on fGame=" + ESP.fGame + " mList=" + ESP.mList + " mLocal=" + ESP.mLocal +
           " mPos=" + ESP.mPos + " mPosE=" + ESP.mPosE + " mCam=" + ESP.mCamMain + " mFov=" + ESP.mFov +
-          " mW2S=" + ESP.mW2S + " mHP=" + ESP.mHP);
+          " mW2S=" + ESP.mW2S + " mHP=" + ESP.mHP + " frameHook=" + (framed ? "yes" : "no"));
       return true;
     } catch (e) { setStatus("ESP: lỗi " + errText(e)); logd("DeltaFFVN: ESP start: " + errText(e)); return false; }
   }
@@ -1024,6 +1025,24 @@
     for (var i = from; i < ESP.boxes.length; i++) {
       try { ESP.boxes[i].view.setHidden_(true); } catch (e) {}
     }
+  }
+
+  // Unity (UnityFramework) gọi -[UnityAppController repaintDisplayLink] mỗi khung hình.
+  // Hook vào đó để ESP vẽ đúng nhịp khung của game (cùng ma trận camera mà game vừa dùng),
+  // thay vì timer rời rạc nên không còn lệch pha / rung khi camera xoay.
+  function installFrameHook() {
+    if (ESP.frameHooked) return ESP.frameHookOK;
+    ESP.frameHooked = true;
+    var ok = false;
+    try {
+      ok = hook("UnityAppController", "repaintDisplayLink", function (self, orig) {
+        var r = orig();
+        try { if (ESP.on) espTick(); } catch (e) {}
+        return r;
+      });
+    } catch (e) {}
+    ESP.frameHookOK = !!ok;
+    return ESP.frameHookOK;
   }
 
   // Vòng vẽ: timer 8 ms (125 Hz). Tick chỉ chiếu lại (rất nhẹ); phần nặng đọc game làm mỗi 33 ms.

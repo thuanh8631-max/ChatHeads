@@ -16,13 +16,13 @@
   {
    "id": "com.tweakhay.deltaffvn",
    "name": "Delta FFVN",
-   "version": "4.0",
+   "version": "4.2",
    "author": "Trần Hữu Long",
-   "description": "Delta Client FFVN — menu nổi cho Free Fire VN: giao diện Delta Client (nền than chì, cắt vát, rail tab, thẻ 2 cột, animation vào/ra), ESP khung + tên + HP, chẩn đoán il2cpp.",
+   "description": "Delta Client FFVN — menu nổi cho Free Fire VN: giao diện Delta Client (cắt vát, rail tab, thẻ 2 cột, animation), font Tektur nhúng, ESP khung + tên + HP.",
    "section": "Free Fire",
    "app": "com.garena.ffvn",
-   "file": "packages/com.tweakhay.deltaffvn-4.0.json",
-   "sha256": "6610ac47cf351ed7cdca38a9184da750819bafb1e82a64b3c852560e87d49fd8",
+   "file": "packages/com.tweakhay.deltaffvn-4.2.json",
+   "sha256": "4a9b9120853873f6921e88a7b483b53d539123330b931265b821c84152af79cb",
    "icon": "icons/com.tweakhay.deltaffvn.png"
   }
  ],

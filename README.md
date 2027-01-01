@@ -82,42 +82,38 @@ cần cài jinsb (iOS 27.0 – 27.2.1, arm64e) rồi thêm source này vào app.
 Tweak thứ hai trong cùng repo, chạy **trong app Free Fire VN** (`com.garena.ffvn`), không phải
 SpringBoard.
 
-- **Nút Δ nổi** trên game: kéo để dời, thả thì bám mép trái/phải, chạm để mở/đóng menu.
-- **Giao diện Delta Client** (`v4.0`): nền than chì gần đen, ngôn ngữ **cắt vát** lấy từ hình tam
-  giác Δ (góc trên-phải và dưới-trái của panel, thẻ, nút, công tắc đều vát), viền hairline, chữ
-  mono cho nhãn/trạng thái, nhấn ember cam đỏ.
-  - Header: logo Δ vát phát sáng + wordmark `DELTA` / `CLIENT · FFVN`, chip phiên bản, nút ⧉ sao
-    chép log và ✕ đóng (kéo header để dời panel).
+- **Nút Δ nổi** trên game: kéo để dời, thả thì bám mép trái/phải, chạm để mở/đóng panel. Nút có
+  tấm vát góc, halo vát thở theo nhịp, chữ Δ + `FFVN`.
+- **Giao diện Delta Client**: nền than chì gần đen, ngôn ngữ **cắt vát** lấy từ hình tam giác Δ
+  (góc trên-phải và dưới-trái của panel, thẻ, nút, công tắc đều vát), viền hairline, chữ mono cho
+  nhãn/trạng thái, nhấn ember cam đỏ.
+  - Header: logo Δ vát phát sáng + wordmark `DELTA` / `CLIENT · FFVN`, chip phiên bản, nút icon
+    nét `copy` (sao chép log) và `close` (đóng), kéo header để dời panel.
   - **Rail dọc bên trái** (01 ESP · 02 GIAO DIỆN · 03 HỆ THỐNG) làm tab, vạch ember trượt theo tab.
   - Nội dung **2 cột thẻ** (card vát góc, tiêu đề có gạch ember), hàng switch vát với knob vuông bo,
-    hàng thanh trượt với nút kim cương, hàng hành động (ví dụ *Sao chép log*) và hàng thông tin.
+    hàng thanh trượt với nút kim cương, hàng hành động (Sao chép log) và hàng thông tin.
   - Animation: panel mở bằng fade + trượt + scale nhẹ, đóng nhanh hơn; thẻ hiện so le khi đổi tab;
-    rail trượt vạch; công tắc đổi màu + knob trượt; chạm có pop nhẹ; nút Δ có vòng Δ vát thở.
+    rail trượt vạch; công tắc đổi màu + knob trượt; chạm có pop nhẹ.
   - Chân panel: chấm trạng thái (ember/đỏ/xám) + dòng trạng thái ESP, tag `DELTA CLIENT · FFVN`.
-- Các mục: **Bám mép khi thả**, **Rung khi chạm**, **Khóa nút Δ**, **ESP người chơi**, và
-  **Chẩn đoán il2cpp**. Mỗi mục là một phần tử trong `FEATURES` ở đầu `tweak.js`; thêm `apply(on)`
-  là nối xong.
+- **Font Tektur nhúng** (SIL OFL): Medium/Regular, subset ASCII + Latin + đầy đủ dấu tiếng Việt + Δ
+  (~19 KB mỗi bản, base64 trong script). Nạp qua `CTFontManagerCreateFontDescriptorFromData`
+  (`malloc` → `CFDataCreate` → descriptor → `UIFont fontWithDescriptor:size:`), không cần cài font
+  vào máy. Không nạp được thì tự lùi về font hệ thống.
 - **ESP người chơi**: đọc `GameFacade.CurrentGame` (static) → `MatchGame.m_Match` (0x90) →
   `HGLGCJPLLHH.ICECFHAFBJC()` ra `List<Player>`; mỗi `Player` lấy transform (0x58), tên
-  (`OriginalNickName` 0x510), HP (`get_CurHP`), chiếu bằng `Camera.main.WorldToScreenPoint`
-  (gọi qua `il2cpp_runtime_invoke`) rồi vẽ khung + tên + HP bằng `UIView` (chạm xuyên qua, không
-  chặn game). Cần jinsb 2.4+ vì phải có `__jinsb.tools` (C/F/mem) và `__memory`/`__address`.
-- **Chẩn đoán il2cpp** ghi ra tab Log của jinsb: có `__jinsb.tools` hay không, số assembly/image,
-  `GameFacade.CurrentGame`, `MatchGame.m_Match` (0x90), class `HGLGCJPLLHH` và danh sách người
-  chơi. Đây là bước thăm dò trước khi nối ESP (Free Fire là Unity IL2CPP nên phải đi qua API
-  `il2cpp_*` xuất ra từ UnityFramework, không hook được bằng selector Objective-C).
-- Nút và bảng là **UIView thường thêm vào cửa sổ của chính app**, nên nằm trên giao diện game, tự
-  xoay theo app, và chỉ chặn cảm ứng đúng trong vùng của chúng: chạm ra ngoài vẫn xuống game.
-- Cảm ứng dùng gesture recognizer với target là cửa sổ app, action `addGestureRecognizer:`; hook
-  `-[UIWindow addGestureRecognizer:]` bắt lời gọi đó (cùng cách ChatHeads làm trong SpringBoard).
-- Cài đặt trong tab **Apps → Delta FFVN**: kích thước nút, độ đậm nút.
+  (`OriginalNickName` 0x510), HP (`get_CurHP`), chiếu bằng `Camera.allCameras` +
+  `worldToCameraMatrix`/`projectionMatrix` (gọi qua `il2cpp_runtime_invoke`) rồi vẽ khung + thanh
+  máu + tên + khoảng cách bằng `UIView` (chạm xuyên qua, không chặn game). Vẽ 8 ms/tick, đọc lại
+  danh sách ~20 ms, hook `UnityAppController.repaintDisplayLink` để bám nhịp khung Unity. Cần jinsb
+  2.4+ vì phải có `__jinsb.tools` (C/F/mem) và `__memory`/`__address`.
+- **Chẩn đoán il2cpp**: bật để ghi log API, `CurrentGame`, `m_Match`, danh sách người chơi; nút copy
+  trong header lấy 200 dòng gần nhất từ bộ đệm log.
 
 **Cài đặt:** mở jinsb → tab **Apps** → chọn **Free Fire VN** → **Inject**. Tweak chạy đến khi app
 đóng; mở lại game thì Inject lại.
 
 **Giới hạn:** tweak không tạo cửa sổ riêng nên chỉ hoạt động khi app có cửa sổ đang hiện; nếu game
-dựng lại cửa sổ, tweak tự gắn lại trong vòng 0,5 giây. Đây là bản khung menu — chưa có tính năng
-game nào được nối.
+dựng lại cửa sổ, tweak tự gắn lại trong vòng 0,5 giây.
 
 ## Cài đặt
 

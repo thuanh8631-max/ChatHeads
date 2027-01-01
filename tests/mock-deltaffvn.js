@@ -433,10 +433,12 @@ fire(btnTap, 3, [10, 10]);
 runTimers(rt.now + 400);
 assert.strictEqual(rt.win._children.includes(panel), false, "bảng phải đóng khi chạm nút lần nữa");
 
-// --- nút sao chép log trong thanh trên
-let copyHit = null;
-(function scan(v) { if (!v) return; if (v._children.some(c => c._text === "⧉")) copyHit = v; v._children.forEach(scan); })(panel);
-assert.ok(copyHit, "có nút sao chép log");
+// --- nút sao chép log trong thanh trên (icon vẽ bằng CAShapeLayer, không còn chữ "⧉")
+const header = panel._children.find(v => v._frame[3] === 54);
+assert.ok(header, "có header");
+const headBtns = header._children.filter(v => v._gestures.some(g => g._cls === "UITapGestureRecognizer"));
+assert.strictEqual(headBtns.length, 2, "header có 2 nút");
+const copyHit = headBtns[0];
 fire(findGesture(copyHit, "UITapGestureRecognizer"), 3, [5, 5]);
 runTimers(rt.now + 100);
 assert.ok(rt.pasteboard._text && rt.pasteboard._text.includes("DeltaFFVN"), "log được copy vào pasteboard");

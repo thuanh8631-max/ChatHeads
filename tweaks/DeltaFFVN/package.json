@@ -1,11 +1,11 @@
 {
   "id": "com.tweakhay.deltaffvn",
   "name": "Delta FFVN",
-  "version": "4.12",
+  "version": "4.13",
   "author": "Trần Hữu Long",
   "section": "Free Fire",
   "app": "com.garena.ffvn",
-  "description": "Delta Client FFVN — menu nổi cho Free Fire VN: giao diện Delta Client, font Tektur nhúng, ESP bật/tắt từng phần (BOX, Tên, Số thứ tự, Máu, Khoảng cách, Line, Đếm địch). 4.12: giữ lại nội dung tab khi đóng/mở menu (chỉ dựng lại khi đổi tab/đổi cấu hình) — hết tụt FPS do mở/đóng nhiều lần; 4.11: tab MÀU 63 màu (7×9), lưới CALayer + 1 gesture/bảng, bỏ shadow panel; 4.10 thêm tab MÀU; 4.9 ESP Line có select vị trí TRÊN/GIỮA/DƯỚI (mặc định TRÊN); 4.8 sửa ESP mất trong training do so khớp exact class m_Match quá chặt; 4.7 thêm ESP Line (mặc định tắt) + bảng ĐỊCH top-center (mặc định bật); vẫn tắt log mặc định, cache UIColor/CGColor và chống crash il2cpp.",
+  "description": "Delta Client FFVN — menu nổi cho Free Fire VN: giao diện Delta Client, font Tektur nhúng, ESP bật/tắt từng phần (BOX, Tên, Số thứ tự, Máu, Khoảng cách, Line, Đếm địch). 4.13: thêm ESP Xương (12 bone Player, 1 CAShapeLayer/path, mặc định tắt); 4.12 giữ lại nội dung tab khi đóng/mở menu — hết tụt FPS do mở/đóng nhiều lần; 4.11: tab MÀU 63 màu (7×9), lưới CALayer + 1 gesture/bảng, bỏ shadow panel; 4.10 thêm tab MÀU; 4.9 ESP Line có select vị trí TRÊN/GIỮA/DƯỚI (mặc định TRÊN); 4.8 sửa ESP mất trong training do so khớp exact class m_Match quá chặt; 4.7 thêm ESP Line (mặc định tắt) + bảng ĐỊCH top-center (mặc định bật); vẫn tắt log mặc định, cache UIColor/CGColor và chống crash il2cpp.",
   "prefs": [
     {
       "key": "log",

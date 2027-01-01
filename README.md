@@ -107,9 +107,9 @@ SpringBoard.
   Unity qua hook `UnityAppController.repaintDisplayLink` (timer 8 ms chỉ là dự phòng khi hook lỗi).
   Đọc lại danh sách + toạ độ mọi player mỗi ~30 ms, HP ~100 ms, camera ~500 ms (cách đọc trực tiếp
   như 4.4). Cần jinsb 2.4+ vì phải có `__jinsb.tools` (C/F/mem) và `__memory`/`__address`.
-  - Tab ESP có công tắc riêng cho từng phần: `ESP BOX`, `ESP Tên`, `ESP Số thứ tự`, `ESP Máu`,
-    `ESP Khoảng cách`, `ESP Line`, `ESP Đếm địch`. Tab **MÀU** có 2 thẻ chọn màu cho khung và line
-    (63 màu mỗi bên), áp dụng ngay khi chọn.
+  - Tab ESP có công tắc riêng cho từng phần: `ESP BOX`, `ESP Tên`, `ESP Số thứ tự`, `ESP Xương`,
+    `ESP Máu`, `ESP Khoảng cách`, `ESP Line`, `ESP Đếm địch`. Tab **MÀU** có 2 thẻ chọn màu cho
+    khung và line (63 màu mỗi bên), áp dụng ngay khi chọn.
   - Bảng tên là hình chữ nhật nền đen trong suốt đặt trên khung: ô số thứ tự nền xanh ở đầu
     (1, 2, 3…), tên người chơi chữ trắng căn giữa; khoảng cách (`m`) nằm dưới khung.
   - Thanh máu bên trái; khung viền đỏ; mọi phần đều ẩn/hiện độc lập theo công tắc.
@@ -164,6 +164,12 @@ SpringBoard.
     hàng trăm UIView/CAShapeLayer/gesture nên mở/đóng nhiều lần làm tụt FPS; nay chỉ remove/add
     panel view + animation vào/ra. Khi mở lại vẫn cập nhật lại switch `key=` và dòng trạng thái ESP
     ở tab HỆ THỐNG (Camera...).
+  - **4.13:** thêm **ESP Xương** (mặc định tắt, tab ESP): đọc 12 bone của Player
+    (`get_HipsBoneTransform`, `get_SpineBoneTransform`, `get_NeckBone`, `get_HeadBoneTransform`,
+    arm/hand/leg/foot left/right), nối thành skeleton. Cả bộ xương gom vào **1 `UIBezierPath` + 1
+    `CAShapeLayer`** toàn màn hình (không tạo view/gesture cho từng xương); màu xương dùng chung
+    màu ESP Box. Mỗi lần đọc nặng (30 Hz) tốn thêm 24 lời gọi il2cpp/player nên mặc định tắt,
+    bật khi cần. Hàng `ESP Xương` dùng hàng switch thấp 36 pt để card 5 switch vẫn vừa màn 375 pt.
   - **Tắt ghi log mặc định:** `logd` không ghi gì khi `LOG_ON=false` nên không có dòng log nào,
     không lưu bộ đệm (nút "Sao chép log" chỉ còn phần tiêu đề). Bật lại bằng công tắc **"Ghi log
     chẩn đoán"** trong tab HỆ THỐNG, hoặc bật switch `log` trong cấu hình jinsb.

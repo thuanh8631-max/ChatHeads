@@ -57,10 +57,15 @@ function selName(prop) {
 
 function layerFor(o) {
   if (!o._layer) {
-    o._layer = new Proxy({ _corner: 0 }, {
+    const t = { _corner: 0, _sublayers: [] };
+    o._layer = new Proxy(t, {
       get(t, prop) {
-        if (prop in t) return t[prop];
-        return (...args) => { if (prop === "setCornerRadius_") t._corner = args[0]; return undefined; };
+        if (prop === "_corner" || prop === "_sublayers") return t[prop];
+        if (prop === "setCornerRadius_") return (v) => { t._corner = v; };
+        if (prop === "addSublayer_") return (l) => { t._sublayers.push(l); };
+        if (prop === "insertSublayer_atIndex_") return (l, i) => { t._sublayers.splice(i || 0, 0, l); };
+        if (prop === "sublayers") return () => t._sublayers;
+        return (...args) => undefined;
       }
     });
   }
@@ -110,6 +115,20 @@ function baseCall(o, sel, args) {
     case "keyWindow": return rt.win;
     case "sharedApplication": return rt.app;
     case "mainScreen": return rt.screen;
+    case "moveToPoint:": (o._pathOps = o._pathOps || []).push(["M", args[0]]); return undefined;
+    case "addLineToPoint:": (o._pathOps = o._pathOps || []).push(["L", args[0]]); return undefined;
+    case "addQuadCurveToPoint:controlPoint:": (o._pathOps = o._pathOps || []).push(["Q", args[0], args[1]]); return undefined;
+    case "CGPath": return o._proxy;
+    case "setPath:": o._path = args[0]; return undefined;
+    case "path": return o._path;
+    case "setFillColor:": o._fillColor = args[0]; return undefined;
+    case "setStrokeColor:": o._strokeColor = args[0]; return undefined;
+    case "setLineWidth:": o._lineWidth = args[0]; return undefined;
+    case "setLineCap:": o._lineCap = args[0]; return undefined;
+    case "setLineJoin:": o._lineJoin = args[0]; return undefined;
+    case "addSublayer:": (o._sublayers = o._sublayers || []).push(args[0]); return undefined;
+    case "insertSublayer:atIndex:": (o._sublayers = o._sublayers || []).splice(args[1] || 0, 0, args[0]); return undefined;
+    case "sublayers": return o._sublayers || [];
     case "clearColor": return makeObj("UIColor");
     case "colorWithRed:green:blue:alpha:": return makeObj("UIColor");
     case "systemFontOfSize:": return makeObj("UIFont");
@@ -138,7 +157,8 @@ const classes = {
   UIPasteboard: true,
   UIView: true, UIWindow: true, UILabel: true, UIColor: true, UIFont: true,
   UIGestureRecognizer: true, UITapGestureRecognizer: true, UIPanGestureRecognizer: true,
-  UIApplication: true, UIScreen: true, UIImpactFeedbackGenerator: true
+  UIApplication: true, UIScreen: true, UIImpactFeedbackGenerator: true,
+  CAShapeLayer: true, UIBezierPath: true
 };
 
 function cls(name) {
@@ -214,6 +234,10 @@ function fakeMem(text) {
   const a = internAt; internAt += BigInt(text.length + 1);
   putStr(a, text); interned.set(text, a); return a;
 }
+const BONE_METHODS = ["get_HipsBoneTransform", "get_SpineBoneTransform", "get_NeckBone",
+  "get_HeadBoneTransform", "get_ArmBoneLeft", "get_ArmBoneRight", "get_HandBoneLeft",
+  "get_HandBoneRight", "get_LegBoneLeft", "get_LegBoneRight", "get_FootBoneLeft", "get_FootBoneRight"];
+const BONE_METHOD_ADDRS = BONE_METHODS.map(n => fakeMem(n));
 function fakeC(name, ...args) {
   switch (name) {
     case "memcpy": {
@@ -301,10 +325,13 @@ const fakeTools2 = { C: function (name, ...args) {
       if (nm === fakeMem("get_depth")) return 0x10007012n;
       if (nm === fakeMem("get_transform")) return 0x10007013n;
       if (nm === fakeMem("get_forward")) return 0x10007014n;
+      const bIdx = BONE_METHOD_ADDRS.indexOf(nm);
+      if (bIdx >= 0) return 0x10007200n + BigInt(bIdx);
       return 0n;
     }
     case "il2cpp_runtime_invoke": {
       const fn = args[0], obj = args[1];
+      if (fn >= 0x10007200n && fn < 0x10007200n + BigInt(BONE_METHOD_ADDRS.length)) return 0x1000B000n; // bone transform
       if (fn === 0x10007001n) return 0x1000A000n;                   // camera
       if (fn === 0x10007002n) {
         if (rt.posThrows) { if (args[3]) FVIEW.setBigUint64(foff(args[3]), 0xDEADBEEFn, true); return 0n; }
@@ -429,7 +456,7 @@ tapView(findByText(panel, "ESP")._superview);
 const espRow = findByText(panel, "ESP người chơi")._superview;
 assert.ok(espRow, "có hàng ESP người chơi");
 // Tab ESP có công tắc riêng cho từng phần.
-for (const part of ["ESP BOX", "ESP Tên", "ESP Số thứ tự", "ESP Máu", "ESP Khoảng cách"]) {
+for (const part of ["ESP BOX", "ESP Tên", "ESP Số thứ tự", "ESP Xương", "ESP Máu", "ESP Khoảng cách"]) {
   assert.ok(findByText(panel, part), "tab ESP có công tắc " + part);
 }
 tapView(espRow);
@@ -455,6 +482,14 @@ assert.ok(findByText(panel, "GIỮA"), "có option GIỮA");
 assert.ok(findByText(panel, "DƯỚI"), "có option DƯỚI");
 tapView(findByText(panel, "GIỮA")._superview);
 runTimers(rt.now + 100);
+// --- ESP Xương: bật, CAShapeLayer có path xương
+tapView(findByText(panel, "ESP Xương")._superview);
+runTimers(rt.now + 2000);
+assert.ok(rt.logs.some(l => l.includes("bones=12/12")), "ESP log có đủ 12 bone API");
+const boneShape = ((espRoot._layer && espRoot._layer._sublayers) || [])
+  .find(l => l._cls === "CAShapeLayer" && l._path && l._path._pathOps && l._path._pathOps.length);
+assert.ok(boneShape, "ESP Xương vẽ path vào CAShapeLayer");
+assert.ok(!rt.logs.some(l => l.includes("ESP tick:")), "ESP Xương không lỗi runtime");
 // --- CurrentGame là FrontEndGame (lobby): 0x90 là postEffect, không được gọi ICECFHAFBJC
 FVIEW.setBigUint64(foff(0x10006000n), 0x10004700n, true);
 const listCallsBefore = rt.listCalls;
@@ -473,7 +508,7 @@ runTimers(rt.now + 200);
 assert.ok(!rt.logs.some(l => l.includes("ESP tick:")), "vẫn không lỗi sau exception");
 
 // --- tắt hết thành phần ESP rồi bật lại một phần: state phải dựng lại, vẫn vẽ khung
-for (const part of ["ESP BOX", "ESP Tên", "ESP Số thứ tự", "ESP Máu", "ESP Khoảng cách",
+for (const part of ["ESP BOX", "ESP Tên", "ESP Số thứ tự", "ESP Xương", "ESP Máu", "ESP Khoảng cách",
                     "ESP Line", "ESP Đếm địch"]) {
   tapView(findByText(panel, part)._superview);
 }

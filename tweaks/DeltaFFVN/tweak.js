@@ -17,7 +17,7 @@
 (function () {
   "use strict";
 
-  var VERSION = "4.12";
+  var VERSION = "4.13";
   var LOG_ON = false;                   // tắt ghi log (bật lại bằng công tắc trong tab HỆ THỐNG)
   var TAG = 0x444C5441;                 // "DLTA"
   var ACCENT = [1.0, 0.34, 0.18];       // ember cam đỏ
@@ -238,7 +238,7 @@
                statusInfo: null, tabViews: [], rail: [], foot: null,
                switches: {}, w: 0, h: 0, indicator: null, prevTab: 0, railY: 0 };
   // Từng phần của ESP bật/tắt riêng trong tab ESP (khung, tên, số thứ tự, máu, khoảng cách).
-  var OPTS = { box: true, name: true, num: true, hp: true, dist: true, line: false, count: true, linePos: 0, boxColor: 0, lineColor: 1, size: null, opacity: null };
+  var OPTS = { box: true, name: true, num: true, hp: true, dist: true, line: false, count: true, bones: false, linePos: 0, boxColor: 0, lineColor: 1, size: null, opacity: null };
 
   var C_INK = rgb(0.032, 0.036, 0.05, 0.965);
   var C_SURF = rgb(0.055, 0.064, 0.088, 0.92);
@@ -522,16 +522,23 @@
   }
 
   function drawSwitchRow(parent, y, w, item) {
-    var row = cls("UIView").alloc().initWithFrame_([0, y, w, ROW]);
-    if (!row) return ROW;
+    var rh = item.rowH || ROW, compact = rh < ROW;
+    var row = cls("UIView").alloc().initWithFrame_([0, y, w, rh]);
+    if (!row) return rh;
     row.setUserInteractionEnabled_(true);
     var title = textLabel(item.title, 14, C_TXT, "Tektur-Medium", 0);
-    if (title) { title.setFrame_([12, 4, w - 66, 19]); row.addSubview_(title); }
-    var desc = textLabel(item.desc || "", 11, C_MUT, null, 0);
-    if (desc) { desc.setFrame_([12, 22, w - 66, 15]); row.addSubview_(desc); }
+    if (title) {
+      if (compact) title.setFrame_([12, Math.max(2, Math.round((rh - 19) / 2)), w - 66, 19]);
+      else title.setFrame_([12, 4, w - 66, 19]);
+      row.addSubview_(title);
+    }
+    if (!compact) {
+      var desc = textLabel(item.desc || "", 11, C_MUT, null, 0);
+      if (desc) { desc.setFrame_([12, 22, w - 66, 15]); row.addSubview_(desc); }
+    }
     var sw = buildSwitch(!!item.get());
     if (sw) {
-      sw.track.setFrame_([w - 56, 8, 44, 24]);
+      sw.track.setFrame_([w - 56, compact ? Math.round((rh - 24) / 2) : 8, 44, 24]);
       row.addSubview_(sw.track);
       if (item.key) MENU.switches[item.key] = sw;
     }
@@ -542,7 +549,7 @@
       popAnim(sw ? sw.track : row, 1.06, 0.18);
     }));
     parent.addSubview_(row);
-    return ROW;
+    return rh;
   }
 
   function drawSliderRow(parent, y, w, item) {
@@ -773,8 +780,9 @@
   function cardHeight(items) {
     var h = CARD_TITLE + 4;
     for (var i = 0; i < items.length; i++) {
-      var kd = items[i].kind;
-      h += (kd === "slider" ? SLIDER_ROW : (kd === "choice" ? CHOICE_ROW : (kd === "colors" ? COLOR_ROW : ROW)));
+      var it = items[i], kd = it.kind;
+      if (it.rowH) h += it.rowH;
+      else h += (kd === "slider" ? SLIDER_ROW : (kd === "choice" ? CHOICE_ROW : (kd === "colors" ? COLOR_ROW : ROW)));
     }
     return h + 8;
   }
@@ -811,7 +819,9 @@
           { kind: "switch", title: "ESP Tên", desc: "Bảng tên trên khung",
             get: function () { return !!OPTS.name; }, set: function (v) { OPTS.name = v; } },
           { kind: "switch", title: "ESP Số thứ tự", desc: "Số nền xanh đầu tên",
-            get: function () { return !!OPTS.num; }, set: function (v) { OPTS.num = v; } }
+            get: function () { return !!OPTS.num; }, set: function (v) { OPTS.num = v; } },
+          { kind: "switch", title: "ESP Xương", rowH: 36, desc: "Vẽ xương khớp",
+            get: function () { return !!OPTS.bones; }, set: function (v) { OPTS.bones = v; } }
         ] },
         { title: "THÀNH PHẦN", items: [
           { kind: "switch", title: "ESP Máu", desc: "Thanh máu bên trái",
@@ -1574,8 +1584,20 @@
     mGameCam: 0n, mPixW: 0n, mPixH: 0n,
     mAllCams: 0n, mEnabled: 0n, mDepth: 0n, mTr: 0n, mFwd: 0n, mW2CM: 0n, mProj: 0n, camInfo: "",
     match: 0n, mMatchGame: 0n, gameCls: 0n, gameIsMatch: false,
-    countView: null, countLbl: null, countText: "", countHidden: true
+    countView: null, countLbl: null, countText: "", countHidden: true,
+    mBones: null, boneReady: false, boneLayer: null, boneHidden: true
   };
+
+  // 12 bone chuẩn lấy từ Player; thứ tự này được dùng cho mảng toạ độ của target.
+  var BONE_API = [
+    ["hips", "get_HipsBoneTransform"], ["spine", "get_SpineBoneTransform"],
+    ["neck", "get_NeckBone"], ["head", "get_HeadBoneTransform"],
+    ["armL", "get_ArmBoneLeft"], ["armR", "get_ArmBoneRight"],
+    ["handL", "get_HandBoneLeft"], ["handR", "get_HandBoneRight"],
+    ["legL", "get_LegBoneLeft"], ["legR", "get_LegBoneRight"],
+    ["footL", "get_FootBoneLeft"], ["footR", "get_FootBoneRight"]
+  ];
+  var BONE_LINKS = [[0,1],[1,2],[2,3],[1,4],[1,5],[4,6],[5,7],[0,8],[0,9],[8,10],[9,11]];
 
   // Tìm class theo tên, thử lần lượt các namespace (tên trong dump có thể lệch).
   function findClass(img, namespaces, name) {
@@ -1700,6 +1722,15 @@
       ESP.mFwd = C("il2cpp_class_get_method_from_name", trc, mem("get_forward"), 0n);
       ESP.mW2CM = C("il2cpp_class_get_method_from_name", camc, mem("get_worldToCameraMatrix"), 0n);
       ESP.mProj = C("il2cpp_class_get_method_from_name", camc, mem("get_projectionMatrix"), 0n);
+      // Bone API: resolve 12 getter theo tên; thiếu vài cái vẫn có thể vẽ phần còn lại.
+      ESP.mBones = {};
+      var bcount = 0, bmiss = [];
+      for (var bi = 0; bi < BONE_API.length; bi++) {
+        var bm = C("il2cpp_class_get_method_from_name", pc, mem(BONE_API[bi][1]), 0n);
+        if (bm) { ESP.mBones[BONE_API[bi][0]] = bm; bcount++; }
+        else bmiss.push(BONE_API[bi][1]);
+      }
+      ESP.boneReady = !!(ESP.mBones.hips && ESP.mBones.spine);
       if (!ESP.fGame || !ESP.mList || !ESP.mPos || !ESP.mCamMain || !ESP.mW2S) {
         setStatus("ESP: thiếu hàm");
         logd("DeltaFFVN: ESP — thiếu hàm game=" + ESP.fGame + " list=" + ESP.mList + " pos=" + ESP.mPos +
@@ -1713,6 +1744,8 @@
       ESP.root.setBackgroundColor_(clearColor());
       ESP.root.setUserInteractionEnabled_(false);
       ESP.root.setTag_(TAG + 3);
+      ESP.boneLayer = buildBoneLayer();
+      ESP.boneHidden = true;
       ESP.countView = null; ESP.countLbl = null; ESP.countText = ""; ESP.countHidden = true;
       var cb = buildCountBox();
       if (cb) {
@@ -1737,7 +1770,9 @@
       setStatus("ESP: đang chạy");
       logd("DeltaFFVN: ESP on fGame=" + ESP.fGame + " mList=" + ESP.mList + " mLocal=" + ESP.mLocal +
           " mPos=" + ESP.mPos + " mPosE=" + ESP.mPosE + " mCam=" + ESP.mCamMain + " mFov=" + ESP.mFov +
-          " mW2S=" + ESP.mW2S + " mHP=" + ESP.mHP + " frameHook=" + (framed ? "yes" : "no"));
+          " mW2S=" + ESP.mW2S + " mHP=" + ESP.mHP + " bones=" + bcount + "/" + BONE_API.length +
+          (bmiss.length ? " boneMiss=" + bmiss.join(",") : "") +
+          " frameHook=" + (framed ? "yes" : "no"));
       return true;
     } catch (e) { setStatus("ESP: lỗi " + errText(e)); logd("DeltaFFVN: ESP start: " + errText(e)); return false; }
   }
@@ -1749,6 +1784,7 @@
     if (ESP.root) { try { ESP.root.removeFromSuperview(); } catch (e2) {} }
     ESP.root = null;
     ESP.countView = null; ESP.countLbl = null; ESP.countText = ""; ESP.countHidden = true;
+    ESP.boneLayer = null; ESP.boneHidden = true; ESP.mBones = null; ESP.boneReady = false;
     ESP.boxes = [];
     ESP.targets = [];
   }
@@ -1870,10 +1906,39 @@
     return w;
   }
 
+  // Lớp xương toàn màn hình: 1 CAShapeLayer, mỗi lần đọc lại vẽ 1 path cho tất cả target.
+  function buildBoneLayer() {
+    if (!ESP.root) return null;
+    var LC = cls("CAShapeLayer");
+    if (!LC) return null;
+    var L = LC.layer();
+    if (!L) return null;
+    try {
+      L.setFrame_([0, 0, st.sw, st.sh]);
+      L.setFillColor_(clearColor().CGColor());
+      L.setStrokeColor_(espColor(OPTS.boxColor, 0.9).CGColor());
+      L.setLineWidth_(1.25);
+      L.setLineCap_("round");
+      L.setLineJoin_("round");
+      L.setHidden_(true);
+      try { ESP.root.layer().insertSublayer_atIndex_(L, 0); }
+      catch (eIns) { ESP.root.layer().addSublayer_(L); }
+      return L;
+    } catch (e) { return null; }
+  }
+  function hideBones() {
+    if (ESP.boneLayer && !ESP.boneHidden) {
+      ESP.boneHidden = true;
+      try { ESP.boneLayer.setHidden_(true); } catch (eBh) {}
+      try { ESP.boneLayer.setPath_(null); } catch (eBp) {}
+    }
+  }
+
   // Áp màu đang chọn (OPTS.boxColor/lineColor) cho mọi khung/line đã dựng.
   function applyEspColors() {
     var boxCol = espColor(OPTS.boxColor, 0.95).CGColor();
     var lineCol = espColor(OPTS.lineColor, 0.8);
+    try { if (ESP.boneLayer) ESP.boneLayer.setStrokeColor_(espColor(OPTS.boxColor, 0.9).CGColor()); } catch (eBoneCol) {}
     var arr = ESP.boxes || [];
     for (var i = 0; i < arr.length; i++) {
       var b = arr[i];
@@ -2016,6 +2081,72 @@
     return depth > 0.05 && pw > 0.0001;
   }
 
+  // Vẽ xương: gom mọi target vào 1 UIBezierPath rồi gán cho CAShapeLayer (không tạo view/gesture).
+  function drawBones(now, tg, V, P, haveMat) {
+    if (!ESP.boneLayer) return;
+    if (!OPTS.bones || !ESP.boneReady || !haveMat || !tg || !tg.length) { hideBones(); return; }
+    var PathCls = cls("UIBezierPath");
+    var path = PathCls ? PathCls.bezierPath() : null;
+    if (!path) return;
+    var out = [0, 0, 0, 0];
+    var ws = st.sw, hs = st.sh;
+    var any = false;
+    for (var i = 0; i < tg.length; i++) {
+      var t = tg[i];
+      if (!t || !t.bones) continue;
+      var b = t.bones;
+      if (b.length < BONE_API.length * 3) continue;
+      var lead = clamp((now - t.t) / 1000 + 0.02, 0, 0.12);
+      var ox = t.vx * lead, oy = t.vy * lead, oz = t.vz * lead;
+      var pts = [];
+      for (var j = 0; j < BONE_API.length; j++) {
+        var bi = j * 3;
+        var x = b[bi], y = b[bi + 1], z = b[bi + 2];
+        if (!(x === x && y === y && z === z)) { pts.push(null); continue; }
+        if (!projectPoint(V, P, x + ox, y + oy, z + oz, out)) { pts.push(null); continue; }
+        var nx = out[0] / out[2], ny = out[1] / out[2];
+        pts.push([(nx * 0.5 + 0.5) * ws, hs - (ny * 0.5 + 0.5) * hs]);
+      }
+      for (var k = 0; k < BONE_LINKS.length; k++) {
+        var a = pts[BONE_LINKS[k][0]], c = pts[BONE_LINKS[k][1]];
+        if (!a || !c) continue;
+        if ((a[0] < -500 && c[0] < -500) || (a[0] > ws + 500 && c[0] > ws + 500) ||
+            (a[1] < -500 && c[1] < -500) || (a[1] > hs + 500 && c[1] > hs + 500)) continue;
+        path.moveToPoint_([a[0], a[1]]);
+        path.addLineToPoint_([c[0], c[1]]);
+        any = true;
+      }
+    }
+    if (!any) { hideBones(); return; }
+    try {
+      ESP.boneLayer.setPath_(path.CGPath());
+      if (ESP.boneHidden) {
+        ESP.boneHidden = false;
+        ESP.boneLayer.setHidden_(false);
+      }
+    } catch (eBone) {}
+  }
+
+  // Đọc toạ độ world 12 bone của 1 Player. Bone nào chết/không có thì để NaN.
+  function readBones(pl) {
+    var M = ESP.mBones;
+    if (!M || !ESP.boneReady) return null;
+    var out = [], any = false;
+    for (var i = 0; i < BONE_API.length; i++) {
+      var m = M[BONE_API[i][0]];
+      var t = m ? rinv(m, pl, 0n) : 0n;
+      if (t && rd64(t + 0x10n)) {
+        var pb = rinv(ESP.mPos, t, 0n);
+        if (pb) {
+          var v = boxVec3(pb);
+          out.push(v[0], v[1], v[2]); any = true; continue;
+        }
+      }
+      out.push(NaN, NaN, NaN);
+    }
+    return any ? out : null;
+  }
+
   // Đọc danh sách người chơi: world pos (nội suy được), HP, tên. Không đọc ma trận camera đây.
   function readTargets(now) {
     var il = IL, C = il.C;
@@ -2131,8 +2262,10 @@
           vz = prevT.vz * 0.5 + vz * 0.5;
         }
       }
+      var bones = (OPTS.bones && ESP.boneReady) ? readBones(pl) : null;
       next.push({ pl: pk, wx: wx, wy: wy, wz: wz, vx: vx, vy: vy, vz: vz, t: now,
-                  hp: hp, hpOk: hpOk, hpAt: hpAt, maxhp: playerMaxHP(pl), name: playerName(pl) });
+                  hp: hp, hpOk: hpOk, hpAt: hpAt, maxhp: playerMaxHP(pl), name: playerName(pl),
+                  bones: bones });
     }
     ESP.targets = next;
     ESP.camForTick = cam;
@@ -2298,11 +2431,12 @@
       var il = IL;
       if (!il) return;
       // Tắt hết thành phần: không gọi il2cpp, không cập nhật UIKit.
-      if (!(OPTS.box || OPTS.name || OPTS.num || OPTS.hp || OPTS.dist || OPTS.line || OPTS.count)) {
+      if (!(OPTS.box || OPTS.name || OPTS.num || OPTS.hp || OPTS.dist || OPTS.line || OPTS.count || OPTS.bones)) {
         if (ESP.anyOff !== true) {
           ESP.anyOff = true;
           ESP.targets = [];
           espHide(0);
+          hideBones();
           if (ESP.countView && !ESP.countHidden) {
             ESP.countHidden = true;
             try { ESP.countView.setHidden_(true); } catch (eC0) {}
@@ -2320,6 +2454,7 @@
         if (ESP.rootW !== st.sw || ESP.rootH !== st.sh) {
           ESP.rootW = st.sw; ESP.rootH = st.sh;
           try { ESP.root.setFrame_([0, 0, st.sw, st.sh]); } catch (e0) {}
+          try { if (ESP.boneLayer) ESP.boneLayer.setFrame_([0, 0, st.sw, st.sh]); } catch (eBoneSize) {}
           placeCountBox();
         }
         if (raised) {   // chỉ nâng z-order khi mới gắn lại, tránh 2 lời gọi ObjC mỗi khung
@@ -2347,6 +2482,7 @@
       var P = ESP.P || [];
       var haveMat = V.length === 16 && P.length === 16;
       var drawn = drawTargets(now, V, P, haveMat);
+      if (heavy) drawBones(now, ESP.targets, V, P, haveMat);
 
       // Đo chi phí thật của vòng ESP (đưa vào log mỗi 1,5 s để theo dõi trên máy).
       var spent = Date.now() - t0;

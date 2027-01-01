@@ -108,7 +108,7 @@ SpringBoard.
   Đọc lại danh sách + toạ độ mọi player mỗi ~30 ms, HP ~100 ms, camera ~500 ms (cách đọc trực tiếp
   như 4.4). Cần jinsb 2.4+ vì phải có `__jinsb.tools` (C/F/mem) và `__memory`/`__address`.
   - Tab ESP có công tắc riêng cho từng phần: `ESP BOX`, `ESP Tên`, `ESP Số thứ tự`, `ESP Máu`,
-    `ESP Khoảng cách`.
+    `ESP Khoảng cách`, `ESP Line`, `ESP Đếm địch`.
   - Bảng tên là hình chữ nhật nền đen trong suốt đặt trên khung: ô số thứ tự nền xanh ở đầu
     (1, 2, 3…), tên người chơi chữ trắng căn giữa; khoảng cách (`m`) nằm dưới khung.
   - Thanh máu bên trái; khung viền đỏ; mọi phần đều ẩn/hiện độc lập theo công tắc.
@@ -132,6 +132,16 @@ SpringBoard.
     chỉ trả 0 và đếm `exc=`; kiểm tra `m_CachedPtr` (0x10) của Transform/Camera trước khi gọi;
     game/match/list/camera mất thì xoá `ESP.targets` để không vẽ khung cũ; đổi trận thì bỏ cache
     tên/HP theo con trỏ player.
+  - **4.7:** thêm `ESP Line` (đường từ vị trí local player tới từng khung; mỗi target chỉ 1
+    `setTransform`, fallback từ đáy giữa màn hình nếu không lấy được vị trí local; **mặc định tắt**
+    để giữ hiệu năng như 4.6, bật trong tab ESP) và `ESP Đếm địch` (bảng `ĐỊCH N` ở giữa mép trên,
+    N = số target còn sống ESP nhận diện, chưa lọc đồng đội; mặc định bật).
+    Sửa crash `EXC_BAD_ACCESS` trong UnityFramework: `GameFacade.CurrentGame` có thể là
+    `FrontEndGame`/`HotupdaterGame`, lúc đó offset 0x90 là field khác (`FrontEndGame.postEffect`),
+    không phải `MatchGame.m_Match`; ESP đọc field đó làm con trỏ match rồi gọi `ICECFHAFBJC` trên
+    object sai. 4.7 kiểm tra class runtime của CurrentGame bằng `il2cpp_class_is_assignable_from`
+    (so với `MatchGame`), và kiểm tra object ở 0x90 đúng class `HGLGCJPLLHH` trước khi gọi method.
+    Ở lobby ESP không đọc m_Match, chỉ ẩn.
   - **Tắt ghi log mặc định:** `logd` không ghi gì khi `LOG_ON=false` nên không có dòng log nào,
     không lưu bộ đệm (nút "Sao chép log" chỉ còn phần tiêu đề). Bật lại bằng công tắc **"Ghi log
     chẩn đoán"** trong tab HỆ THỐNG, hoặc bật switch `log` trong cấu hình jinsb.

@@ -20,7 +20,8 @@ const rt = {
   timers: [],
   now: 0,
   hooksInstalled: 0,
-  posThrows: false
+  posThrows: false,
+  listCalls: 0
 };
 
 function makeObj(clsName) {
@@ -73,6 +74,9 @@ function baseCall(o, sel, args) {
     case "setFrame:": o._frame = args[0].slice(); return undefined;
     case "addSubview:":
       if (args[0]) { args[0]._superview = o; o._children.push(args[0]); }
+      return undefined;
+    case "insertSubview:atIndex:":
+      if (args[0]) { args[0]._superview = o; o._children.splice(args[1] || 0, 0, args[0]); }
       return undefined;
     case "removeFromSuperview":
       if (o._superview) {
@@ -195,6 +199,8 @@ put64(0x10001010n, 0x10002020n);       // assemblies[2]
 putStr(0x10003000n, "mscorlib.dll");   // image 0 name
 putStr(0x10003100n, "Assembly-CSharp.dll"); // image 1 name
 putStr(0x10003200n, "UnityEngine.CoreModule.dll"); // image 2 name
+put64(0x10006000n, 0x10004600n);           // game.klass = MatchGame
+put64(0x10006100n, 0x10004100n);           // match.klass = HGLGCJPLLHH
 put64(0x10006000n + 0x90n, 0x10006100n);  // game.m_Match
 put64(0x10007000n + 0x10n, 0x10008000n);  // list._items
 put32(0x10007000n + 0x18n, 2);            // list._size
@@ -230,8 +236,10 @@ function fakeC(name, ...args) {
       if (nm === fakeMem("Camera")) return 0x10004300n;
       if (nm === fakeMem("Transform")) return 0x10004400n;
       if (nm === fakeMem("CameraControllerManager")) return 0x10004500n;
+      if (nm === fakeMem("MatchGame")) return 0x10004600n;
       return 0n;
     }
+    case "il2cpp_class_is_assignable_from": return (args[0] === 0x10004600n && args[1] === 0x10004600n) ? 1 : 0;
     case "il2cpp_class_get_field_from_name": return 0x10005000n;
     case "il2cpp_field_get_offset": return 0n;
     case "il2cpp_field_static_get_value": put64(args[1], 0x10006000n); return 0n;
@@ -309,7 +317,7 @@ const fakeTools2 = { C: function (name, ...args) {
       if (fn === 0x10007006n) { const a = 0x10012000n; FVIEW.setInt32(foff(a + 0x10n), 200, true); return a; }
       if (fn === 0x10007008n) { const a = 0x10013000n; FVIEW.setInt32(foff(a + 0x10n), 2556, true); return a; }
       if (fn === 0x10007009n) { const a = 0x10014000n; FVIEW.setInt32(foff(a + 0x10n), 1179, true); return a; }
-      if (fn === 0x1000700Bn) return 0x10007000n;                   // list
+      if (fn === 0x1000700Bn) { rt.listCalls++; return 0x10007000n; } // list
       if (fn === 0x1000700Cn) return 0x1000A000n;                   // Camera.main
       if (fn === 0x1000700En) { const a = 0x10015000n;              // worldToCameraMatrix = identity
         for (let i = 0; i < 16; i++) FVIEW.setFloat32(foff(a + 0x10n + BigInt(i * 4)), i % 5 === 0 ? 1 : 0, true); return a; }
@@ -431,6 +439,33 @@ assert.ok(rt.logs.some(l => l.includes("DeltaFFVN: ESP")), "ESP chạy (có th�
 runTimers(rt.now + 2000);
 assert.ok(rt.logs.some(l => l.includes("DeltaFFVN: ESP n=") && l.includes("drawn=1")), "ESP vẽ được 1 target");
 assert.ok(!rt.logs.some(l => l.includes("ESP tick:")), "vòng ESP không lỗi runtime");
+// --- có bảng đếm địch top-center + line view được vẽ
+const espRoot = rt.win._children.find(v => v._tag === 0x444C5441 + 3);
+assert.ok(espRoot, "ESP root đã gắn vào cửa sổ");
+assert.ok(findByText(espRoot, "ĐỊCH 1"), "bảng đếm địch hiển thị số địch");
+// ESP Line mặc định tắt để giữ hiệu năng; bật lên để kiểm tra
+tapView(findByText(panel, "ESP Line")._superview);
+runTimers(rt.now + 1000);
+let hasLine = false;
+walk(espRoot, v => { if (v._frame[2] === 1 && v._frame[3] === 2 && !v._hidden) hasLine = true; });
+assert.ok(hasLine, "ESP Line được tạo và hiển thị khi bật");
+// --- CurrentGame là FrontEndGame (lobby): 0x90 là postEffect, không được gọi ICECFHAFBJC
+FVIEW.setBigUint64(foff(0x10006000n), 0x10004700n, true);
+const listCallsBefore = rt.listCalls;
+runTimers(rt.now + 2000);
+assert.ok(rt.logs.some(l => l.includes("not-match")), "phát hiện CurrentGame không phải MatchGame");
+assert.strictEqual(rt.listCalls, listCallsBefore, "không gọi ICECFHAFBJC khi CurrentGame không phải MatchGame");
+FVIEW.setBigUint64(foff(0x10006000n), 0x10004600n, true);
+runTimers(rt.now + 2000);
+assert.ok(rt.logs.some(l => l.includes("DeltaFFVN: ESP n=") && l.includes("drawn=1")), "vào lại MatchGame thì ESP chạy");
+// --- object ở m_Match sai class: không được gọi mList trên nó
+FVIEW.setBigUint64(foff(0x10006100n), 0x10004800n, true);
+const listCallsBefore2 = rt.listCalls;
+runTimers(rt.now + 2000);
+assert.ok(rt.logs.some(l => l.includes("match-cls")), "phát hiện m_Match sai class");
+assert.strictEqual(rt.listCalls, listCallsBefore2, "không gọi ICECFHAFBJC khi m_Match sai class");
+FVIEW.setBigUint64(foff(0x10006100n), 0x10004100n, true);
+runTimers(rt.now + 2000);
 // --- method game ném exception: rinv phải bắt qua con trỏ exc, không làm sập app
 rt.posThrows = true;
 runTimers(rt.now + 2000);
@@ -440,7 +475,8 @@ runTimers(rt.now + 200);
 assert.ok(!rt.logs.some(l => l.includes("ESP tick:")), "vẫn không lỗi sau exception");
 
 // --- tắt hết thành phần ESP rồi bật lại một phần: state phải dựng lại, vẫn vẽ khung
-for (const part of ["ESP BOX", "ESP Tên", "ESP Số thứ tự", "ESP Máu", "ESP Khoảng cách"]) {
+for (const part of ["ESP BOX", "ESP Tên", "ESP Số thứ tự", "ESP Máu", "ESP Khoảng cách",
+                    "ESP Line", "ESP Đếm địch"]) {
   tapView(findByText(panel, part)._superview);
 }
 runTimers(rt.now + 500);

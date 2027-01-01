@@ -17,7 +17,7 @@
 (function () {
   "use strict";
 
-  var VERSION = "4.6";
+  var VERSION = "4.7";
   var LOG_ON = false;                   // tắt ghi log (bật lại bằng công tắc trong tab HỆ THỐNG)
   var TAG = 0x444C5441;                 // "DLTA"
   var ACCENT = [1.0, 0.34, 0.18];       // ember cam đỏ
@@ -206,7 +206,7 @@
   var MENU = { tab: 0, tabs: ["ESP", "GIAO DIỆN", "HỆ THỐNG"], content: null, tabViews: [], rail: [], foot: null,
                switches: {}, w: 0, h: 0, indicator: null, prevTab: 0, railY: 0 };
   // Từng phần của ESP bật/tắt riêng trong tab ESP (khung, tên, số thứ tự, máu, khoảng cách).
-  var OPTS = { box: true, name: true, num: true, hp: true, dist: true, size: null, opacity: null };
+  var OPTS = { box: true, name: true, num: true, hp: true, dist: true, line: false, count: true, size: null, opacity: null };
 
   var C_INK = rgb(0.032, 0.036, 0.05, 0.965);
   var C_SURF = rgb(0.055, 0.064, 0.088, 0.92);
@@ -639,11 +639,11 @@
           { kind: "switch", title: "ESP Máu", desc: "Thanh máu bên trái",
             get: function () { return !!OPTS.hp; }, set: function (v) { OPTS.hp = v; } },
           { kind: "switch", title: "ESP Khoảng cách", desc: "Cự ly dưới khung",
-            get: function () { return !!OPTS.dist; }, set: function (v) { OPTS.dist = v; } }
-        ] },
-        { title: "TRẠNG THÁI", items: [
-          { kind: "info", title: ESP.status || "ESP: tắt",
-            desc: "Camera " + (ESP.camPick ? "đã bắt" : "chưa bắt") + " · allCameras" }
+            get: function () { return !!OPTS.dist; }, set: function (v) { OPTS.dist = v; } },
+          { kind: "switch", title: "ESP Line", desc: "Đường tới từng địch",
+            get: function () { return !!OPTS.line; }, set: function (v) { OPTS.line = v; } },
+          { kind: "switch", title: "ESP Đếm địch", desc: "Số địch ở top center",
+            get: function () { return !!OPTS.count; }, set: function (v) { OPTS.count = v; } }
         ] }
       ];
     }
@@ -678,7 +678,9 @@
       { title: "THIẾT BỊ", items: [
         { kind: "info", title: "Delta Client v" + VERSION, desc: "Free Fire VN · com.garena.ffvn" },
         { kind: "info", title: (device.model || "?") + " · iOS " + (device.system || "?"), desc: st.sw + "×" + st.sh + " pt" },
-        { kind: "info", title: toolsOf() ? "il2cpp tools: sẵn sàng" : "il2cpp tools: thiếu", desc: "__jinsb.tools / __memory" }
+        { kind: "info", title: toolsOf() ? "il2cpp tools: sẵn sàng" : "il2cpp tools: thiếu", desc: "__jinsb.tools / __memory" },
+        { kind: "info", title: ESP.status || "ESP: tắt",
+          desc: "Camera " + (ESP.camPick ? "đã bắt" : "chưa bắt") + " · allCameras" }
       ] }
     ];
   }
@@ -1356,7 +1358,9 @@
     fGame: 0n, mList: 0n, mPos: 0n, mPosE: 0n, mCamMain: 0n, mFov: 0n, mW2S: 0n, mHP: 0n, mMaxHP: 0n, mLocal: 0n,
     mGameCam: 0n, mPixW: 0n, mPixH: 0n,
     mAllCams: 0n, mEnabled: 0n, mDepth: 0n, mTr: 0n, mFwd: 0n, mW2CM: 0n, mProj: 0n, camInfo: "",
-    match: 0n
+    match: 0n, matchCls: 0n, mMatchGame: 0n, gameCls: 0n, gameIsMatch: false,
+    countView: null, countLbl: null, countText: "", countHidden: true,
+    selfOk: false, selfWx: 0, selfWy: 0, selfWz: 0
   };
 
   // Tìm class theo tên, thử lần lượt các namespace (tên trong dump có thể lệch).
@@ -1449,12 +1453,13 @@
       if (!cs || !core) { setStatus("ESP: thiếu image " + (cs ? "core" : "cs")); logd("DeltaFFVN: ESP — thiếu image cs=" + cs + " core=" + core); return false; }
       var gf = findClass(cs, ["COW", ""], "GameFacade");
       var mc = findClass(cs, ["COW.GamePlay", "COW", ""], "HGLGCJPLLHH");
+      var mgc = findClass(cs, ["COW", "COW.GamePlay", ""], "MatchGame");
       var pc = findClass(cs, ["COW.GamePlay", "COW", ""], "Player");
       var camc = findClass(core, ["", "UnityEngine"], "Camera");
       var trc = findClass(core, ["", "UnityEngine"], "Transform");
       var ccmc = findClass(cs, ["COW.GamePlay", "COW", ""], "CameraControllerManager");
-      if (!gf || !mc || !pc || !camc || !trc) {
-        var miss = (!gf ? "GameFacade " : "") + (!mc ? "HGLGCJPLLHH " : "") + (!pc ? "Player " : "") +
+      if (!gf || !mc || !mgc || !pc || !camc || !trc) {
+        var miss = (!gf ? "GameFacade " : "") + (!mc ? "HGLGCJPLLHH " : "") + (!mgc ? "MatchGame " : "") + (!pc ? "Player " : "") +
                    (!camc ? "Camera " : "") + (!trc ? "Transform " : "");
         setStatus("ESP: thiếu class " + miss);
         logd("DeltaFFVN: ESP — thiếu class: " + miss + "| gf=" + gf + " mc=" + mc + " pc=" + pc +
@@ -1487,11 +1492,22 @@
             " cam=" + ESP.mCamMain + " w2s=" + ESP.mW2S);
         return false;
       }
+      ESP.matchCls = mc;
+      ESP.mMatchGame = mgc;
+      ESP.gameCls = 0n; ESP.gameIsMatch = false;
       ESP.root = cls("UIView").alloc().initWithFrame_([0, 0, st.sw, st.sh]);
       if (!ESP.root) return false;
       ESP.root.setBackgroundColor_(clearColor());
       ESP.root.setUserInteractionEnabled_(false);
       ESP.root.setTag_(TAG + 3);
+      ESP.countView = null; ESP.countLbl = null; ESP.countText = ""; ESP.countHidden = true;
+      ESP.selfOk = false; ESP.selfWx = 0; ESP.selfWy = 0; ESP.selfWz = 0;
+      var cb = buildCountBox();
+      if (cb) {
+        ESP.countView = cb.view; ESP.countLbl = cb.label;
+        ESP.root.addSubview_(cb.view);
+      }
+      placeCountBox();
       ESP.boxes = [];
       ESP.lastLog = 0;
       ESP.targets = [];
@@ -1520,6 +1536,7 @@
     if (ESP.timer) { try { ESP.timer(); } catch (e) {} ESP.timer = null; }
     if (ESP.root) { try { ESP.root.removeFromSuperview(); } catch (e2) {} }
     ESP.root = null;
+    ESP.countView = null; ESP.countLbl = null; ESP.countText = ""; ESP.countHidden = true;
     ESP.boxes = [];
     ESP.targets = [];
   }
@@ -1528,6 +1545,8 @@
   // Bảng tên là hình chữ nhật nền đen trong suốt: ô số thứ tự nền xanh ở đầu, tên chữ trắng.
   // Mỗi phần tử là một UIView con của khung; khung đặt tại [x, y, w, h] (gốc trên-trái).
   var PLATE_H = 15;
+  var LINE_TH = 2;                     // độ dày ESP Line
+  var COUNT_W = 104, COUNT_H = 26;     // bảng đếm địch top-center
   function buildBox() {
     var box = cls("UIView").alloc().initWithFrame_([0, 0, 0, 0]);
     if (!box) return null;
@@ -1598,8 +1617,23 @@
       } catch (eD) {}
       box.addSubview_(dist);
     }
+    // ESP Line: một view mảnh cho mỗi khung; mỗi khung chỉ cần 1 setTransform (xoay+scale+dời).
+    var line = cls("UIView").alloc().initWithFrame_([0, 0, 1, LINE_TH]);
+    if (line) {
+      line.setBackgroundColor_(rgb(1.0, 0.34, 0.18, 0.8));
+      line.setUserInteractionEnabled_(false);
+      line.setHidden_(true);
+      try { line.setAutoresizingMask_(0); } catch (eLm) {}
+      try { line.setCenter_([0, 0]); } catch (eLc) {}
+      if (ESP.root) {
+        try { ESP.root.insertSubview_atIndex_(line, 0); } catch (eLi) {
+          try { ESP.root.addSubview_(line); } catch (eLi2) {}
+        }
+      }
+    }
     if (ESP.root) ESP.root.addSubview_(box);
-    return { view: box, plate: plateV, badge: badge, num: num, name: name, dist: dist, hbg: hbg, hfill: hfill };
+    return { view: box, line: line, lineHidden: true, plate: plateV, badge: badge, num: num, name: name,
+             dist: dist, hbg: hbg, hfill: hfill };
   }
 
   // Bề rộng tên cho bảng tên: ưu tiên sizeToFit của UILabel; nếu không có thì ước lượng theo ký tự.
@@ -1622,6 +1656,34 @@
       if (!(w > 0)) w = size * 2;
     }
     return w;
+  }
+
+  // Bảng đếm địch ở giữa mép trên (một view duy nhất, không tạo per-target).
+  function buildCountBox() {
+    var v = cls("UIView").alloc().initWithFrame_([0, 0, COUNT_W, COUNT_H]);
+    if (!v) return null;
+    v.setUserInteractionEnabled_(false);
+    v.setHidden_(true);
+    v.setBackgroundColor_(clearColor());
+    if (!plate(v, COUNT_W, COUNT_H, 7, 7, rgb(0.03, 0.035, 0.05, 0.84), rgb(ACCENT[0], ACCENT[1], ACCENT[2], 0.9), 1)) {
+      try {
+        v.setBackgroundColor_(rgb(0.03, 0.035, 0.05, 0.84));
+        v.layer().setBorderWidth_(1);
+        v.layer().setBorderColor_(rgb(ACCENT[0], ACCENT[1], ACCENT[2], 0.9).CGColor());
+        v.layer().setCornerRadius_(8);
+      } catch (eC1) {}
+    }
+    var l = textLabel("ĐỊCH 0", 12, rgb(1, 1, 1, 1), "Tektur-Medium", 1);
+    if (l) { l.setFrame_([0, 2, COUNT_W, COUNT_H - 4]); v.addSubview_(l); }
+    return { view: v, label: l };
+  }
+  function placeCountBox() {
+    var cv = ESP.countView;
+    if (!cv) return;
+    var m = margins();
+    var x = Math.round((st.sw - COUNT_W) / 2);
+    var y = Math.round(m.t + 2);
+    try { cv.setFrame_([x, y, COUNT_W, COUNT_H]); } catch (ePc) {}
   }
 
   function espBox(i) {
@@ -1654,10 +1716,14 @@
   function espHide(from) {
     for (var i = from; i < ESP.boxes.length; i++) {
       var b = ESP.boxes[i];
-      if (!b || !b.view) continue;
-      if (b.h_box !== true) {
+      if (!b) continue;
+      if (b.view && b.h_box !== true) {
         b.h_box = true;   // đồng bộ cache với putView để lần vẽ lại không bị kẹt hidden
         try { b.view.setHidden_(true); } catch (e) {}
+      }
+      if (b.line && !b.lineHidden) {
+        b.lineHidden = true;
+        try { b.line.setHidden_(true); } catch (eLh) {}
       }
     }
   }
@@ -1728,11 +1794,29 @@
   // Đọc danh sách người chơi: world pos (nội suy được), HP, tên. Không đọc ma trận camera đây.
   function readTargets(now) {
     var il = IL, C = il.C;
+    ESP.selfOk = false;
+    ESP.camForTick = 0n;   // chỉ dùng camera vừa xác nhận trong lần đọc này
     C("il2cpp_field_static_get_value", ESP.fGame, il.A(il.scr));
     var game = il.dv.getBigUint64(il.scr, true);
-    if (!game) { ESP.targets = []; return "game=0"; }
+    if (!game) { ESP.targets = []; ESP.camPick = 0n; ESP.camAt = 0; return "game=0"; }
+    // CurrentGame là BaseGame: ở lobby nó là FrontEndGame (0x90 = postEffect), không phải
+    // MatchGame (0x90 = m_Match). Không kiểm tra class thì sẽ đọc postEffect làm m_Match rồi
+    // gọi ICECFHAFBJC trên object sai → crash trong Unity (EXC_BAD_ACCESS).
+    var gk = rd64(game);
+    if (gk !== ESP.gameCls) {
+      ESP.gameCls = gk;
+      ESP.gameIsMatch = false;
+      if (gk && ESP.mMatchGame) {
+        var ma = il.C("il2cpp_class_is_assignable_from", ESP.mMatchGame, gk);
+        var mb2 = ma ? 1 : il.C("il2cpp_class_is_assignable_from", gk, ESP.mMatchGame);
+        ESP.gameIsMatch = !!(ma || mb2);
+      }
+    }
+    if (!ESP.gameIsMatch) { ESP.targets = []; ESP.camPick = 0n; ESP.camAt = 0; return "not-match"; }
     var match = rd64(game + 0x90n);
     if (!match) { ESP.targets = []; return "match=0"; }
+    // Object ở 0x90 phải đúng class HGLGCJPLLHH trước khi gọi method của nó.
+    if (ESP.matchCls && rd64(match) !== ESP.matchCls) { ESP.targets = []; return "match-cls"; }
     // Đổi trận: bỏ cache tên/HP theo con trỏ player cũ (con trỏ có thể bị tái sử dụng).
     if (match !== ESP.match) {
       ESP.match = match;
@@ -1772,6 +1856,19 @@
 
     var local = 0n;
     if (ESP.mLocal) { var lb = rinv(ESP.mLocal, match, 0n); if (lb) local = lb; }
+    // Vị trí local player làm gốc cho ESP Line (nếu có; không thì vẽ từ đáy giữa màn hình).
+    if (OPTS.line && local && ESP.mPos) {
+      var str = rd64(local + 0x58n);
+      if (str && rd64(str + 0x10n)) {
+        var sb = rinv(ESP.mPos, str, 0n);
+        if (!sb && ESP.mPosE) sb = rinv(ESP.mPosE, local, 0n);
+        if (sb) {
+          var sp = boxVec3(sb);
+          ESP.selfWx = sp[0]; ESP.selfWy = sp[1]; ESP.selfWz = sp[2];
+          ESP.selfOk = true;
+        }
+      }
+    }
 
     // Projection đổi rất ít: đọc ở đây, dùng cho cả 2 khung.
     if (ESP.mProj) {
@@ -1851,6 +1948,8 @@
 
   // Vẽ khung: chiếu lại world pos mỗi khung bằng ma trận camera MỚI (vừa đọc trong espTick).
   // Nhờ vậy khi camera xoay, khung bám sát điểm thế giới theo từng khung thay vì nội suy màn hình.
+  var SELF_A = [0, 0, 0, 0];
+  var TR6 = [0, 0, 0, 0, 0, 0];
   function drawTargets(now, V, P, haveMat) {
     var tg = ESP.targets || [];
     var outA = [0, 0, 0, 0], outB = [0, 0, 0, 0];
@@ -1858,6 +1957,16 @@
     var hs = st.sh, ws = st.sw;
     var showBox = !!OPTS.box, showName = !!OPTS.name, showNum = !!OPTS.num;
     var showHP = !!OPTS.hp, showDist = !!OPTS.dist;
+    var showLine = !!OPTS.line;
+    // Gốc của ESP Line: vị trí local player trên màn hình; nếu không có thì đáy giữa màn hình.
+    var ax = ws * 0.5, ay = hs - 2;
+    if (showLine && ESP.selfOk) {
+      if (projectPoint(V, P, ESP.selfWx, ESP.selfWy, ESP.selfWz, SELF_A)) {
+        var snx = SELF_A[0] / SELF_A[2], sny = SELF_A[1] / SELF_A[2];
+        var ssx = (snx * 0.5 + 0.5) * ws, ssy = hs - (sny * 0.5 + 0.5) * hs;
+        if (ssx > -60 && ssx < ws + 60 && ssy > -60 && ssy < hs + 60) { ax = ssx; ay = ssy; }
+      }
+    }
     for (var i = 0; i < tg.length; i++) {
       var t = tg[i];
       if (!t) continue;
@@ -1883,6 +1992,27 @@
       if (box.lastBoxOn !== showBox) {
         box.lastBoxOn = showBox;
         try { box.view.layer().setBorderWidth_(showBox ? 1.2 : 0); } catch (eB) {}
+      }
+      // ESP Line: từ local player (hoặc đáy giữa màn hình) tới giữa khung.
+      if (box.line) {
+        if (showLine) {
+          var bx = sx, by = sy - hpt * 0.5;
+          var ldx = bx - ax, ldy = by - ay;
+          var len = Math.sqrt(ldx * ldx + ldy * ldy);
+          if (len > 8) {
+            var lcs = ldx / len, lsn = ldy / len;
+            // View có bounds 1×LINE_TH, anchor ở giữa, position (0,0): transform vừa scale dài,
+            // vừa xoay, vừa dời tâm tới trung điểm.
+            TR6[0] = len * lcs; TR6[1] = len * lsn; TR6[2] = -lsn; TR6[3] = lcs;
+            TR6[4] = (ax + bx) * 0.5; TR6[5] = (ay + by) * 0.5;
+            try { box.line.setTransform_(TR6); } catch (eLt) {}
+            if (box.lineHidden) { box.lineHidden = false; try { box.line.setHidden_(false); } catch (eLh) {} }
+          } else if (!box.lineHidden) {
+            box.lineHidden = true; try { box.line.setHidden_(true); } catch (eLh2) {}
+          }
+        } else if (!box.lineHidden) {
+          box.lineHidden = true; try { box.line.setHidden_(true); } catch (eLh3) {}
+        }
       }
       // Bảng tên nền đen trong suốt: ô số xanh + tên, căn giữa phía trên khung.
       // Chữ chỉ set lại khi đổi tên (setText_ mỗi khung làm UILabel layout lại liên tục).
@@ -1932,6 +2062,25 @@
       drawn++;
     }
     espHide(drawn);
+    // Bảng đếm địch: tổng số target còn sống mà ESP nhận diện (đã trừ local).
+    if (ESP.countView) {
+      var showCount = !!OPTS.count && tg.length > 0;
+      if (showCount) {
+        var ctext = "ĐỊCH " + tg.length;
+        if (ESP.countText !== ctext) {
+          ESP.countText = ctext;
+          try { ESP.countLbl.setText_(ctext); } catch (eCt) {}
+        }
+        if (ESP.countHidden) {
+          ESP.countHidden = false;
+          try { ESP.countView.setHidden_(false); } catch (eCh) {}
+        }
+        if (ESP.root) { try { ESP.root.bringSubviewToFront_(ESP.countView); } catch (eCf) {} }
+      } else if (!ESP.countHidden) {
+        ESP.countHidden = true;
+        try { ESP.countView.setHidden_(true); } catch (eCh2) {}
+      }
+    }
     return drawn;
   }
 
@@ -1945,11 +2094,15 @@
       var il = IL;
       if (!il) return;
       // Tắt hết thành phần: không gọi il2cpp, không cập nhật UIKit.
-      if (!(OPTS.box || OPTS.name || OPTS.num || OPTS.hp || OPTS.dist)) {
+      if (!(OPTS.box || OPTS.name || OPTS.num || OPTS.hp || OPTS.dist || OPTS.line || OPTS.count)) {
         if (ESP.anyOff !== true) {
           ESP.anyOff = true;
           ESP.targets = [];
           espHide(0);
+          if (ESP.countView && !ESP.countHidden) {
+            ESP.countHidden = true;
+            try { ESP.countView.setHidden_(true); } catch (eC0) {}
+          }
           espSay("ẩn (tắt hết thành phần)", true);
         }
         return;
@@ -1963,6 +2116,7 @@
         if (ESP.rootW !== st.sw || ESP.rootH !== st.sh) {
           ESP.rootW = st.sw; ESP.rootH = st.sh;
           try { ESP.root.setFrame_([0, 0, st.sw, st.sh]); } catch (e0) {}
+          placeCountBox();
         }
         if (raised) {   // chỉ nâng z-order khi mới gắn lại, tránh 2 lời gọi ObjC mỗi khung
           if (st.btn && attached(st.btn.view)) { try { win.bringSubviewToFront_(st.btn.view); } catch (eB) {} }
@@ -1978,7 +2132,7 @@
 
       // Ma trận camera MỚI mỗi khung → khung bám theo khi camera xoay.
       var V = ESP.V || [];
-      var cam = ESP.camForTick || ESP.camPick;
+      var cam = ESP.camForTick;
       if (cam && ESP.mW2CM) {
         try {
           var vb = rinv(ESP.mW2CM, cam, 0n);

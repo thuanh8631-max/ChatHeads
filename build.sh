@@ -25,7 +25,7 @@ Chạm bong bóng để mở cửa sổ nổi có giao diện thật của app.<
 <p><b>Cách dùng:</b> mở jinsb → tab <b>Sources</b> → nút <b>+</b> → nhập địa chỉ này rồi Install,
 sau đó bật ChatHeads ở tab Tweaks.</p>
 <p>Nội dung source: <a href="repo.json">repo.json</a> ·
-<a href="packages/com.tweakhay.chatheads-1.1.json">gói 1.1</a></p>
+<a href="packages/com.tweakhay.chatheads-1.2.json">gói 1.2</a></p>
 <p>Hướng dẫn đầy đủ: <a href="https://github.com/thuanh8631-max/ChatHeads">github.com/thuanh8631-max/ChatHeads</a></p>
 </body></html>
 HTML

@@ -86,6 +86,8 @@
     launching: {},             // bundle -> { key, until, poll } chờ scene
     floatDrag: null,
     floatAttaching: false,
+    floatSinceTick: 0,         // st.ticks lúc mở cửa sổ nổi, để phát hiện app không vẽ gì
+    floatFallback: false,      // đã tự mở app toàn màn hình vì cửa sổ nổi trống
     floatDirty: false,         // layer của scene nổi vừa đổi: dựng lại host view ở tick sau
     kbHosts: [],               // host view ngoài (bàn phím) đang gắn trong cửa sổ bàn phím
     kbWin: null,
@@ -96,6 +98,14 @@
   // ---------------- tiện ích ----------------
   function errText(e) { try { return String(e); } catch (x) { return "error"; } }
   function logOnce(key, msg) { if (logged[key]) return; logged[key] = true; log(msg); }
+  // Lỗi trong callback after/every bị jinsb nuốt (chỉ ghi ở tầng C khi exception còn treo), nên tự bắt
+  // và ghi lại dưới dạng log của tweak để thấy trên tab Log.
+  function guard(what, fn) {
+    return function () {
+      try { return fn.apply(null, arguments); }
+      catch (e) { log("ChatHeads: " + what + ": " + errText(e)); }
+    };
+  }
   function clamp(v, lo, hi) { return v < lo ? lo : (v > hi ? hi : v); }
   function responds(obj, sel) {
     if (!obj) return false;
@@ -754,10 +764,16 @@
         }
       }
       // SBSceneManager: tìm qua scene handle của app (phương thức lớp, giống MilkyWay).
+      // Identity lấy từ FBSSceneIdentity (iOS 26) hoặc SBSceneIdentityProvider (bản cũ).
       var SBM = cls("SBSceneManager");
-      var FBSI = cls("FBSSceneIdentity");
-      if (SBM && FBSI && responds(SBM, "existingSceneHandleForSceneIdentity:") && responds(FBSI, "identityForIdentifier:")) {
-        var identity = FBSI.identityForIdentifier_(bundle);
+      if (SBM && responds(SBM, "existingSceneHandleForSceneIdentity:")) {
+        var identity = null;
+        var FBSI = cls("FBSSceneIdentity");
+        if (FBSI && responds(FBSI, "identityForIdentifier:")) identity = call(FBSI, "identityForIdentifier:", bundle);
+        if (!identity) {
+          var IP = cls("SBSceneIdentityProvider");
+          if (IP && responds(IP, "identityForIdentifier:")) identity = call(IP, "identityForIdentifier:", bundle);
+        }
         if (identity) {
           var handle = call(SBM, "existingSceneHandleForSceneIdentity:", identity);
           var st2 = call(handle, "scene");
@@ -1263,6 +1279,8 @@
     if (!b) return;
     var bundle = b.def.bundle;
     var scene = sceneForBundle(bundle);
+    log("ChatHeads: scene for " + bundle + " = " + (scene ? sceneId(scene) || "yes" : "none") +
+        " (mgr=" + (sceneManager() ? "yes" : "none") + ", pid=" + appPid(bundle) + ")");
     if (scene) { showFloat(b, scene); return; }
     if (st.launching[bundle]) return;
     st.launching[bundle] = { key: b.key, tries: 0 };
@@ -1270,12 +1288,13 @@
       var app = sharedApp();
       if (responds(app, "launchApplicationWithIdentifier:suspended:")) {
         app.launchApplicationWithIdentifier_suspended_(bundle, true);
+        log("ChatHeads: launched " + bundle + " in the background, waiting for its scene");
       }
-    } catch (e) {}
+    } catch (e) { log("ChatHeads: launch " + bundle + " failed: " + errText(e)); }
     // Giữ app không bị treo trong lúc chờ scene (reason BackgroundUI).
     acquireKeepAlive(bundle);
     var tries = 0;
-    var poll = every(0.3, function () {
+    var poll = every(0.3, guard("poll", function () {
       try {
         if (!st.on || !st.launching[bundle]) { poll(); return; }
         tries++;
@@ -1283,6 +1302,7 @@
         if (sc) {
           poll();
           delete st.launching[bundle];
+          log("ChatHeads: scene appeared for " + bundle + " after " + tries + " tries");
           setSceneForeground(sc, true);
           if (st.bubbles[b.key]) showFloat(st.bubbles[b.key], sc);
           return;
@@ -1294,18 +1314,21 @@
           logOnce("noScene:" + bundle, "ChatHeads: no floating scene for " + bundle + " after launch");
           openApp(b);
         }
-      } catch (e2) {}
-    });
+      } catch (e2) { log("ChatHeads: poll " + bundle + ": " + errText(e2)); }
+    }));
   }
 
   function showFloat(b, scene) {
-    if (!st.on || !b || !scene) return;
+    if (!st.on || !b || !scene) { log("ChatHeads: showFloat skipped (on=" + st.on + " bubble=" + !!b + " scene=" + !!scene + ")"); return; }
+    log("ChatHeads: showFloat " + b.def.name + " scene " + (sceneId(scene) || "?"));
     // Đóng cửa sổ cũ (nếu khác app) và nhả assertion của app cũ.
     if (st.float && st.float.key !== b.key) closeFloat(true);
     var f = st.float && st.float.key === b.key ? st.float : null;
     if (!f) {
       f = buildFloatWindow(b, scene);
-      if (!f) { openApp(b); return; }
+      if (!f) { log("ChatHeads: could not build the floating window - opening " + b.def.name + " full screen"); openApp(b); return; }
+      log("ChatHeads: floating window built for " + b.def.name + " host=" + (f.container ? "yes" : "no") +
+          " size=" + f.w + "x" + f.h + " layers=" + (f.hosts.length + st.kbHosts.length));
     } else {
       // Dùng lại: cập nhật scene + kích thước
       f.scene = scene;
@@ -1326,9 +1349,13 @@
       }
     }
     st.float = f;
+    st.floatSinceTick = st.ticks;
+    st.floatFallback = false;
     acquireKeepAlive(b.def.bundle);
     setSceneForeground(scene, true);
-    refreshFloatLayers(true);
+    var drew = refreshFloatLayers(true);
+    log("ChatHeads: float layers " + (st.float.hosts.length) + " main + " + st.kbHosts.length +
+        " external, drew=" + drew);
     // Layer của app có thể xuất hiện muộn hơn cảnh báo foreground: dựng lại sau ít lâu.
     try {
       after(0.4, function () {
@@ -1338,6 +1365,7 @@
     clampFloat(f);
     try { f.win.setHidden_(!!st.locked); } catch (e6) {}
     applyLook();
+    log("ChatHeads: floating window for " + b.def.name + " placed at " + f.x + "," + f.y + " level=" + FLOAT_LEVEL);
   }
 
   // Đóng cửa sổ nổi. keepApp=false: chỉ ẩn, giữ app chạy (dùng khi tắt tweak); mặc định
@@ -1425,12 +1453,11 @@
       // discrete gesture: action gọi lúc Recognized/Ended. Mở cửa sổ nổi bằng after() để hook trả
       // về ngay, không giữ SpringBoard chờ. Tắt "float" thì mở app toàn màn hình như cũ.
       try { pop(b.view, 1.2, true); } catch (e0) {}
-      after(0.02, function () {
-        try {
-          if (floatEnabled()) openFloat(b);
-          else openApp(b);
-        } catch (e2) {}
-      });
+      log("ChatHeads: tap " + b.def.name + " (float=" + (floatEnabled() ? "on" : "off") + ")");
+      after(0.02, guard("tap", function () {
+        if (floatEnabled()) openFloat(b);
+        else openApp(b);
+      }));
     }
   }
 
@@ -1477,6 +1504,17 @@
             if (!sc && !appRunning(st.float.def.bundle) && (st.ticks % 6) === 0) {
               logOnce("floatGone:" + st.float.key, "ChatHeads: app for the floating window is gone - closing it");
               closeFloat(true);
+            }
+            // Không có layer nào sau ~4 s: app không vẽ được trong cửa sổ nổi. Đóng cửa sổ rồi
+            // mở app toàn màn hình để không "đứng hình", và ghi log để biết mà xử lý.
+            if (st.float && (st.float.hosts.length + st.kbHosts.length) === 0 &&
+                !st.floatFallback && (st.ticks - st.floatSinceTick) > 10) {   // ~6 s không có layer
+              st.floatFallback = true;
+              var fb = st.float;
+              log("ChatHeads: no scene layer was drawn for " + fb.def.bundle +
+                  " - opening it full screen instead");
+              closeFloat(true);
+              try { openApp(fb); } catch (eF) {}
             }
           }
         } catch (e6) {}
@@ -1627,7 +1665,11 @@
 
   // ---------------- bắt đầu ----------------
   try {
-    log("ChatHeads 1.1 on " + device.model + " (iOS " + device.system + ")");
+    log("ChatHeads 1.2 on " + device.model + " (iOS " + device.system + ") floatPref=" + floatEnabled() +
+        " sceneManager=" + (sceneManager() ? "yes" : "none") +
+        " hostContainer=" + (cls("_UISceneLayerHostContainerView") ? "yes" : "none") +
+        " assertClass=" + (cls("RBSAssertion") ? "yes" : "none") +
+        " passThrough=" + (cls("SBFTouchPassThroughWindow") ? "yes" : "none"));
     turnOn();
   } catch (e) {
     log("ChatHeads: start: " + errText(e));

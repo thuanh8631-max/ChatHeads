@@ -26,6 +26,8 @@ cần cài jinsb (iOS 27.0 – 27.2.1, arm64e) rồi thêm source này vào app.
   hình nên vẫn chạm được app bên dưới ở phần còn lại.
 - Bàn phím của app hiện trong **cửa sổ riêng** (cấp cao hơn), không bị cắt theo khung nhỏ.
 - Cửa sổ có hiệu ứng phóng to + mờ dần khi mở.
+- Nếu app không vẽ được gì trong cửa sổ nổi (sau ~6 giây không có layer, ví dụ app từ chối vẽ
+  khi không ở foreground), tweak tự đóng cửa sổ nổi và mở app toàn màn hình để bạn không bị kẹt.
 - App chưa chạy thì tweak khởi động app ở nền, chờ scene xuất hiện rồi mới hiện cửa sổ. Nếu sau
   khoảng 12 giây không có scene, tweak tự mở app toàn màn hình để bạn không bị kẹt.
 - Tắt mục **“Chạm bong bóng thì mở cửa sổ nổi”** để quay lại hành vi cũ: chạm bong bóng mở app
@@ -145,8 +147,14 @@ tự ẩn (`whenGone`).
 
 ## Gỡ rối
 
-- Xem **tab Log** của jinsb, tìm các dòng `[JS com.tweakhay.chatheads]` (ví dụ “ChatHeads 1.1 on
-  iPhone…”).
+- Xem **tab Log** của jinsb, tìm các dòng `[JS com.tweakhay.chatheads]` (ví dụ “ChatHeads 1.2 on
+  iPhone… floatPref=true…”). Nếu vẫn thấy “ChatHeads 1.0/1.1 on” thì máy **đang chạy bản cũ**:
+  cài 1.2 xong phải **Respring** rồi Inject lại mới nạp script mới (jinsb không tự nạp lại script
+  đang chạy khi cài bản cập nhật).
+- Chạm bong bóng mà **không thấy cửa sổ nổi nào**: xem Log. Nếu thiếu dòng `ChatHeads: tap …` thì
+  bản đang chạy là 1.0/1.1 (cũ). Nếu có `scene for … = none` và `mgr=none` thì jinsb/SpringBoard
+  không cho tìm scene. Nếu có `showFloat` / `floating window built` nhưng vẫn không thấy gì thì
+  scene không vẽ (thử log “no scene layer was drawn”); tweak sẽ tự mở app toàn màn hình sau ~4 s.
 - Bong bóng không hiện: kiểm tra (1) jinsb đã Inject, (2) tweak đã bật ở tab Tweaks, (3) app đó
   có trong máy / đã bật công tắc, (4) respring rồi Inject lại.
 - Không chạm được gì khác ngoài bong bóng: tắt tweak trong tab Tweaks; bong bóng chỉ chiếm một

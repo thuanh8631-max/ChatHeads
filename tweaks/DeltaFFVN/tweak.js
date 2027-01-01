@@ -17,7 +17,7 @@
 (function () {
   "use strict";
 
-  var VERSION = "4.23";
+  var VERSION = "4.24";
   var LOG_ON = false;                   // tắt ghi log (bật lại bằng công tắc trong tab HỆ THỐNG)
   var TAG = 0x444C5441;                 // "DLTA"
   var ACCENT = [1.0, 0.34, 0.18];       // ember cam đỏ
@@ -922,8 +922,8 @@
             text: function (v) { return v + " px"; },
             get: function () { return numberValue(OPTS.aimFov, 100); },
             set: function (v) { OPTS.aimFov = v; } },
-          { kind: "choice", title: "Mục tiêu", rowH: 50,
-            options: ["KHI BẮN", "KHI SCOPE", "LUÔN LUÔN", "BẮN+SCOPE"],
+          { kind: "choice", title: "Mục tiêu",
+            options: ["KHI BẮN", "KHI SCOPE", "LUÔN LUÔN"],
             get: function () { return OPTS.aimMode === undefined ? 2 : OPTS.aimMode; },
             set: function (v) { OPTS.aimMode = v; } }
         ] },
@@ -2410,23 +2410,15 @@
   function aimTick(now, V, P, haveMat, cam) {
     if (!OPTS.aimbot || !ESP.local || !ESP.mSetAim || !haveMat) return;
     var mode = OPTS.aimMode === undefined ? 2 : (OPTS.aimMode | 0);
-    if (mode < 0 || mode > 3) mode = 2;
-    if (mode !== 2) {
-      var needFire = (mode === 0 || mode === 3), needScope = (mode === 1 || mode === 3);
-      var firing = false, sighting = false;
-      if (needFire) {
-        if (!ESP.mIsFire) return;
-        var fb = rinv(ESP.mIsFire, ESP.local, 0n);
-        firing = boxBool(fb);
-      }
-      if (needScope) {
-        if (!ESP.mIsSight) return;
-        var sb = rinv(ESP.mIsSight, ESP.local, 0n);
-        sighting = boxBool(sb);
-      }
-      if (mode === 0 && !firing) return;
-      if (mode === 1 && !sighting) return;
-      if (mode === 3 && !(firing && sighting)) return;
+    if (mode < 0 || mode > 2) mode = 2;
+    if (mode === 0) {
+      if (!ESP.mIsFire) return;
+      var fb = rinv(ESP.mIsFire, ESP.local, 0n);
+      if (!boxBool(fb)) return;
+    } else if (mode === 1) {
+      if (!ESP.mIsSight) return;
+      var sb = rinv(ESP.mIsSight, ESP.local, 0n);
+      if (!boxBool(sb)) return;
     }
     var tg = ESP.targets || [];
     if (!tg.length) return;

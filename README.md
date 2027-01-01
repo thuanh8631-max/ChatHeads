@@ -109,7 +109,7 @@ SpringBoard.
   như 4.4). Cần jinsb 2.4+ vì phải có `__jinsb.tools` (C/F/mem) và `__memory`/`__address`.
   - Tab ESP có công tắc riêng cho từng phần: `ESP BOX`, `ESP Tên`, `ESP Số thứ tự`, `ESP Xương`,
     `ESP Máu`, `ESP Khoảng cách`, `ESP Line`, `ESP Đếm địch`. Tab **AIMBOT** có card bật/tắt,
-    chọn ĐẦU/NGỰC/BỤNG và card **BẬT FOV** (bán kính + 4 chế độ kích hoạt). Tab **MÀU** có 4 thẻ chọn màu:
+    chọn ĐẦU/NGỰC/BỤNG và card **BẬT FOV** (bán kính + 3 chế độ kích hoạt). Tab **MÀU** có 4 thẻ chọn màu:
     **BOX / LINE / XƯƠNG / KHOẢNG CÁCH** (63 màu mỗi bảng), áp dụng ngay khi chọn; 4 bảng xếp
     2×2 nên tab MÀU dùng `UIScrollView`, vuốt dọc để xem bảng xương và khoảng cách.
   - Bảng tên là hình chữ nhật nền đen trong suốt đặt trên khung: ô số thứ tự nền xanh ở đầu
@@ -222,6 +222,8 @@ SpringBoard.
     `IsKnockedDownBleed` (`0x13C8`), `IsKnockDownBleedingFromGS` (`0x13C9`), `IsFrozenKnockDown`
     (`0xE8`), và `CalKnockDownRemainingTime() > 0`; có một trong các điều kiện đó là bỏ aim.
     Log ESP thêm `knockTime=yes/no`.
+  - **4.24:** bỏ chế độ `BẮN+SCOPE` trong card BẬT FOV; còn 3 chế độ `KHI BẮN / KHI SCOPE /
+    LUÔN LUÔN`. Chế độ `KHI BẮN` chỉ đọc `IsFiring`, `KHI SCOPE` chỉ đọc `get_IsSighting`.
   - **Tắt ghi log mặc định:** `logd` không ghi gì khi `LOG_ON=false` nên không có dòng log nào,
     không lưu bộ đệm (nút "Sao chép log" chỉ còn phần tiêu đề). Bật lại bằng công tắc **"Ghi log
     chẩn đoán"** trong tab HỆ THỐNG, hoặc bật switch `log` trong cấu hình jinsb.

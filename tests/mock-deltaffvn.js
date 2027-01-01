@@ -647,7 +647,8 @@ assert.ok(findByText(panel, "Bật FOV"), "tab Aimbot có switch FOV");
 assert.ok(findByText(panel, "Bán kính FOV"), "tab Aimbot có FOV");
 assert.ok(findByText(panel, "Mục tiêu"), "FOV card có Mục tiêu");
 assert.ok(findByText(panel, "KHI BẮN") && findByText(panel, "KHI SCOPE") &&
-          findByText(panel, "LUÔN LUÔN") && findByText(panel, "BẮN+SCOPE"), "có đủ 4 chế độ FOV");
+          findByText(panel, "LUÔN LUÔN"), "có đủ 3 chế độ FOV");
+assert.ok(!findByText(panel, "BẮN+SCOPE"), "đã bỏ chế độ BẮN+SCOPE");
 assert.ok(findByText(panel, "ĐẦU"), "tab Aimbot có chọn vị trí");
 tapView(findByText(panel, "Bật AIMBOT")._superview);
 runTimers(rt.now + 2000);

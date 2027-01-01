@@ -17,7 +17,7 @@
 (function () {
   "use strict";
 
-  var VERSION = "2.3";
+  var VERSION = "2.4";
   var TAG = 0x444C5441;                 // "DLTA"
   var ACCENT = [1.0, 0.32, 0.16];       // cam đỏ
   var ROW_H = 44;
@@ -778,7 +778,8 @@
   var ESP = {
     on: false, timer: null, root: null, boxes: [],
     fGame: 0n, mList: 0n, mPos: 0n, mPosE: 0n, mCamMain: 0n, mFov: 0n, mW2S: 0n, mHP: 0n, mMaxHP: 0n, mLocal: 0n,
-    mGameCam: 0n, mPixW: 0n, mPixH: 0n
+    mGameCam: 0n, mPixW: 0n, mPixH: 0n,
+    mAllCams: 0n, mEnabled: 0n, mDepth: 0n, mTr: 0n, mFwd: 0n, mW2CM: 0n, mProj: 0n, camInfo: ""
   };
 
   // Tìm class theo tên, thử lần lượt các namespace (tên trong dump có thể lệch).
@@ -788,6 +789,67 @@
       if (c) return c;
     }
     return 0n;
+  }
+
+  // Ma trận 4x4 (Unity, cột-trước): 16 float liên tiếp.
+  function matOf(p) {
+    var m = [];
+    if (!p) return m;
+    IL.C("memcpy", IL.A(IL.scr), p + 0x10n, 64n);
+    for (var i = 0; i < 16; i++) m.push(IL.dv.getFloat32(IL.scr + i * 4, true));
+    return m;
+  }
+  // [x', y', z', w'] = m * [x, y, z, w]  (m: 16 float theo bộ nhớ, hàng/cột như Unity).
+  function mv4(m, x, y, z, w) {
+    return [
+      m[0] * x + m[4] * y + m[8] * z + m[12] * w,
+      m[1] * x + m[5] * y + m[9] * z + m[13] * w,
+      m[2] * x + m[6] * y + m[10] * z + m[14] * w,
+      m[3] * x + m[7] * y + m[11] * z + m[15] * w
+    ];
+  }
+  function boxF32At(p, o) {
+    if (!p) return 0;
+    IL.C("memcpy", IL.A(IL.scr), p + 0x10n + BigInt(o || 0), 4n);
+    return IL.dv.getFloat32(IL.scr, true);
+  }
+  // Tất cả camera đang có (Camera.allCameras), tối đa 16.
+  function allCameras() {
+    if (!ESP.mAllCams) return [];
+    var arr = IL.C("il2cpp_runtime_invoke", ESP.mAllCams, 0n, 0n, 0n);
+    if (!arr) return [];
+    var n = rd32(arr + 0x18n);
+    if (!(n > 0)) return [];
+    if (n > 16) n = 16;
+    var out = [];
+    for (var i = 0; i < n; i++) {
+      var c = rd64(arr + 0x20n + BigInt(i) * 8n);
+      if (c) out.push(c);
+    }
+    return out;
+  }
+  function camArea(c) {
+    var w = 0, h = 0;
+    if (ESP.mPixW) { var pw = IL.C("il2cpp_runtime_invoke", ESP.mPixW, c, 0n, 0n); if (pw) w = boxI32(pw); }
+    if (ESP.mPixH) { var ph = IL.C("il2cpp_runtime_invoke", ESP.mPixH, c, 0n, 0n); if (ph) h = boxI32(ph); }
+    return [w, h];
+  }
+  // Chọn camera đang bật có diện tích pixel lớn nhất (camera chính của trận).
+  function pickCamera() {
+    var list = allCameras();
+    var best = 0n, bestA = -1, info = [];
+    for (var i = 0; i < list.length; i++) {
+      var c = list[i];
+      var en = 1;
+      if (ESP.mEnabled) { var eb = IL.C("il2cpp_runtime_invoke", ESP.mEnabled, c, 0n, 0n); if (eb) en = boxI32(eb) ? 1 : 0; }
+      var wh = camArea(c);
+      var a = wh[0] * wh[1];
+      info.push("c" + i + ":" + wh[0] + "x" + wh[1] + (en ? "" : "(off)"));
+      if (en && a > bestA) { bestA = a; best = c; }
+    }
+    ESP.camInfo = info.join(" ");
+    if (!best && list.length) best = list[0];
+    return best;
   }
 
   function espStart() {
@@ -835,6 +897,13 @@
       if (ccmc) ESP.mGameCam = C("il2cpp_class_get_method_from_name", ccmc, mem("get_GameCamera"), 0n);
       ESP.mPixW = C("il2cpp_class_get_method_from_name", camc, mem("get_pixelWidth"), 0n);
       ESP.mPixH = C("il2cpp_class_get_method_from_name", camc, mem("get_pixelHeight"), 0n);
+      ESP.mAllCams = C("il2cpp_class_get_method_from_name", camc, mem("get_allCameras"), 0n);
+      ESP.mEnabled = C("il2cpp_class_get_method_from_name", camc, mem("get_enabled"), 0n);
+      ESP.mDepth = C("il2cpp_class_get_method_from_name", camc, mem("get_depth"), 0n);
+      ESP.mTr = C("il2cpp_class_get_method_from_name", camc, mem("get_transform"), 0n);
+      ESP.mFwd = C("il2cpp_class_get_method_from_name", trc, mem("get_forward"), 0n);
+      ESP.mW2CM = C("il2cpp_class_get_method_from_name", camc, mem("get_worldToCameraMatrix"), 0n);
+      ESP.mProj = C("il2cpp_class_get_method_from_name", camc, mem("get_projectionMatrix"), 0n);
       if (!ESP.fGame || !ESP.mList || !ESP.mPos || !ESP.mCamMain || !ESP.mW2S) {
         setStatus("ESP: thiếu hàm");
         logd("DeltaFFVN: ESP — thiếu hàm game=" + ESP.fGame + " list=" + ESP.mList + " pos=" + ESP.mPos +
@@ -974,9 +1043,9 @@
       var n = rd32(list + 0x18n);
       if (!(n > 0)) { espHide(0); espSay("n=0"); return; }
       if (n > 60) n = 60;
-      var cam = 0n;
-      if (ESP.mGameCam) {
-        // m_CameraControllerManager là field 0xE0 của MatchGame (game), KHÔNG phải của m_Match.
+      // Camera: ưu tiên camera đang bật có pixel lớn nhất (Camera.allCameras), không thì camera game.
+      var cam = pickCamera();
+      if (!cam && ESP.mGameCam) {
         var ccm = rd64(game + 0xE0n);
         if (ccm) {
           var gc = C("il2cpp_runtime_invoke", ESP.mGameCam, ccm, 0n, 0n);
@@ -999,6 +1068,21 @@
       var screenH = st.sh * scale;
       var tanHalf = Math.tan(fov * Math.PI / 360);
       if (!(tanHalf > 0.05)) tanHalf = 0.5;
+      // Ma trận để tự chiếu (không phụ thuộc overload WorldToScreenPoint).
+      var V = [], P = [];
+      try {
+        if (ESP.mW2CM) { var vb = C("il2cpp_runtime_invoke", ESP.mW2CM, cam, 0n, 0n); V = matOf(vb); }
+        if (ESP.mProj) { var prb = C("il2cpp_runtime_invoke", ESP.mProj, cam, 0n, 0n); P = matOf(prb); }
+      } catch (eM) { V = []; P = []; }
+      var haveMat = V.length === 16 && P.length === 16;
+      var camPos = "";
+      if (ESP.mTr && ESP.mPos) {
+        var trb = C("il2cpp_runtime_invoke", ESP.mTr, cam, 0n, 0n);
+        if (trb) {
+          var tpb = C("il2cpp_runtime_invoke", ESP.mPos, trb, 0n, 0n);
+          if (tpb) camPos = boxF32(tpb).toFixed(1) + "," + boxF32(tpb, 4).toFixed(1) + "," + boxF32(tpb, 8).toFixed(1);
+        }
+      }
       var drawn = 0, cNoTr = 0, cNoPos = 0, cNoSb = 0, cSz = 0, cOff = 0, cSmall = 0, cHp = 0;
       var firstW = "", firstS = "";
       for (var i = 0; i < n; i++) {
@@ -1015,24 +1099,49 @@
         }
         var wx = boxF32(pb), wy = boxF32(pb, 4), wz = boxF32(pb, 8);
         if (!firstW) firstW = wx.toFixed(1) + "," + wy.toFixed(1) + "," + wz.toFixed(1);
-        il.dv.setFloat32(il.scr + 0x100, wx, true);
-        il.dv.setFloat32(il.scr + 0x104, wy, true);
-        il.dv.setFloat32(il.scr + 0x108, wz, true);
-        il.dv.setInt32(il.scr + 0x120, 0, true);
-        il.dv.setBigUint64(il.scr + 0x140, il.A(il.scr + 0x100), true);
-        il.dv.setBigUint64(il.scr + 0x148, il.A(il.scr + 0x120), true);
-        var sb = C("il2cpp_runtime_invoke", ESP.mW2S, cam, il.A(il.scr + 0x140), 0n);
-        if (!sb) { cNoSb++; continue; }
-        var sx = boxF32(sb), sy = boxF32(sb, 4), sz = boxF32(sb, 8);
-        if (!firstS) firstS = sx.toFixed(1) + "," + sy.toFixed(1) + "," + sz.toFixed(2);
-        if (!(sz > 0.05)) { cSz++; continue; }
-        var x = sx / scale;
-        var y = st.sh - sy / scale;
-        if (x < -80 || x > st.sw + 80 || y < -80 || y > st.sh + 80) { cOff++; continue; }
-        var hpx = 1.75 * screenH / (2 * tanHalf * sz);
-        var hpt = hpx / scale;
+        // Chiếu bằng ma trận trước: mv = V * [x,y,z,1], clip = P * mv.
+        var sx = 0, sy = 0, sz = 0, hpt = 0;
+        if (haveMat) {
+          var mv = mv4(V, wx, wy, wz, 1);
+          var clip = mv4(P, mv[0], mv[1], mv[2], mv[3]);
+          var depth = -mv[2];
+          var cw = clip[3];
+          if (!firstS) firstS = "ndc=" + (cw ? (clip[0] / cw).toFixed(2) : "?") + "," + (cw ? (clip[1] / cw).toFixed(2) : "?") + " d=" + depth.toFixed(1);
+          if (!(depth > 0.05) || !(cw > 0.0001)) { cSz++; continue; }
+          var nx = clip[0] / cw, ny = clip[1] / cw;
+          sx = (nx * 0.5 + 0.5) * st.sw;
+          sy = (ny * 0.5 + 0.5) * st.sh;           // từ dưới lên
+          sz = depth;
+          var x0 = sx, y0 = st.sh - sy;
+          // Đỉnh đầu = feet + 1.75 theo trục Y thế giới.
+          var mh = mv4(V, wx, wy + 1.75, wz, 1);
+          var ch = mv4(P, mh[0], mh[1], mh[2], mh[3]);
+          var nhy = ch[3] ? ch[1] / ch[3] : ny;
+          var y1 = st.sh - (nhy * 0.5 + 0.5) * st.sh;
+          hpt = Math.abs(y0 - y1);
+          sy = y0;                                  // y toạ độ đỉnh (từ trên xuống)
+          sx = x0;
+        } else {
+          il.dv.setFloat32(il.scr + 0x100, wx, true);
+          il.dv.setFloat32(il.scr + 0x104, wy, true);
+          il.dv.setFloat32(il.scr + 0x108, wz, true);
+          il.dv.setInt32(il.scr + 0x120, 0, true);
+          il.dv.setBigUint64(il.scr + 0x140, il.A(il.scr + 0x100), true);
+          il.dv.setBigUint64(il.scr + 0x148, il.A(il.scr + 0x120), true);
+          var sb = C("il2cpp_runtime_invoke", ESP.mW2S, cam, il.A(il.scr + 0x140), 0n);
+          if (!sb) { cNoSb++; continue; }
+          var wsx = boxF32(sb), wsy = boxF32(sb, 4), wsz = boxF32(sb, 8);
+          if (!firstS) firstS = wsx.toFixed(1) + "," + wsy.toFixed(1) + "," + wsz.toFixed(2);
+          if (!(wsz > 0.05)) { cSz++; continue; }
+          sx = wsx / scale;
+          sy = st.sh - wsy / scale;
+          sz = wsz;
+          hpt = 1.75 * screenH / (2 * tanHalf * sz) / scale;
+        }
+        if (sx < -80 || sx > st.sw + 80 || sy < -80 || sy > st.sh + 80) { cOff++; continue; }
         if (!(hpt > 4) || hpt > st.sh) { cSmall++; continue; }
         var wpt = Math.max(6, hpt * 0.42);
+        var x = sx, y = sy;
         var hp = 0, hpOk = false;
         if (ESP.mHP) {
           var hb = C("il2cpp_runtime_invoke", ESP.mHP, pl, 0n, 0n);
@@ -1074,10 +1183,10 @@
       espHide(drawn);
       espSay("n=" + n + " drawn=" + drawn + " noTr=" + cNoTr + " noPos=" + cNoPos + " noSb=" + cNoSb +
              " sz=" + cSz + " off=" + cOff + " small=" + cSmall + " hp=" + cHp +
-             " w=" + (firstW || "-") + " s=" + (firstS || "-") +
+             " w=" + (firstW || "-") + " s=" + (firstS || "-") + " mat=" + (haveMat ? "yes" : "no") +
              " scale=" + scale + " fov=" + fov.toFixed(0) + " local=" + (local ? "yes" : "no") +
-             " cam=" + cam + " pix=" + pixW + "x" + pixH +
-             " ccm=" + (ESP.mGameCam ? "yes" : "no"));
+             " cam=" + cam + " pix=" + pixW + "x" + pixH + " pos=" + (camPos || "-") +
+             " cams[" + (ESP.camInfo || "?") + "]");
     } catch (e) { logOnce("esp", "DeltaFFVN: ESP tick: " + errText(e)); }
   }
 

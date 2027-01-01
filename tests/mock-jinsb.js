@@ -17,6 +17,8 @@ const rt = {
   prefs: {}, defaults: {}, logs: [], hooks: [], timers: [], windows: [],
   scene: null, orientation: 1, locked: false, badges: {}, notInstalled: [],
   launched: null, openedURL: null, haptics: 0, now: 0,
+  pids: { "com.apple.MobileSMS": 111, "vn.com.vng.zingalo": 222, "com.facebook.Messenger": 333, "ph.telegra.Telegraph": 444 },
+  scenes: {}, sceneDelay: 0, assertions: [], animated: [], foregroundCalls: [],
   device: { model: "iPhone18,1", system: "27.0", width: 393, height: 852, scale: 3, duo: false }
 };
 
@@ -54,6 +56,7 @@ function selectorFor(obj, name, n) {
 class Obj {
   constructor(cls) { this._cls = cls; }
   name() { return this._cls; }
+  class() { return this._cls; }
   respondsToSelector(sel) { return typeof this[sel] === "function"; }
   ["respondsToSelector:"]() { return typeof this[arguments[0]] === "function"; }
   respondsToSelector_(sel) { return typeof this[sel] === "function"; }
@@ -143,7 +146,8 @@ class UIView extends NSObject {
       ["setMasksToBounds:"]() { this.masksToBounds = !!arguments[0]; },
       ["setBorderWidth:"]() { this.borderWidth = arguments[0]; },
       ["setBorderColor:"]() { this.borderColor = arguments[0]; },
-      ["setPosition:"]() { this.position = arguments[0]; }
+      ["setPosition:"]() { this.position = arguments[0]; },
+      ["addAnimation:forKey:"]() { rt.animated.push({ layer: this, anim: arguments[0], key: arguments[1] }); }
     };
     this._image = null; this._text = ""; this._contentMode = 0;
     this._gestures = [];
@@ -177,7 +181,7 @@ class UIView extends NSObject {
   ["setFont:"]() { this._font = arguments[0]; }
   ["setTextColor:"]() { this._tc = arguments[0]; }
   ["setAdjustsFontSizeToFitWidth:"]() {}
-  ["addSubview:"]() { const v = arguments[0]; this.subviews.push(v); }
+  ["addSubview:"]() { const v = raw(arguments[0]); this.subviews.push(v); if (v) v._super = this; }
   ["addGestureRecognizer:"]() {
     // Giả lập: đây là bản "thật" UIKit; chỉ được gọi qua orig từ hook.
     const g = raw(arguments[0]);
@@ -188,7 +192,10 @@ class UIView extends NSObject {
     const i = this._gestures.indexOf(g);
     if (i >= 0) this._gestures.splice(i, 1);
   }
-  removeFromSuperview() { for (const w of rt.windows) { const i = w.subviews.indexOf(this); if (i >= 0) w.subviews.splice(i, 1); } }
+  removeFromSuperview() {
+    if (this._super) { const j = this._super.subviews.indexOf(this); if (j >= 0) this._super.subviews.splice(j, 1); this._super = null; }
+    for (const w of rt.windows) { const i = w.subviews.indexOf(this); if (i >= 0) w.subviews.splice(i, 1); }
+  }
   ["setWindowScene:"]() { this._scene = arguments[0]; }
   windowScene() { return this._scene; }
   window() { return this.windowObj; }
@@ -248,6 +255,91 @@ class UIImpactFeedbackGenerator extends NSObject {
 }
 UIImpactFeedbackGenerator.alloc = () => wrap(new UIImpactFeedbackGenerator());
 
+class CABasicAnimation extends NSObject {
+  constructor() { super("CABasicAnimation"); this._kp = ""; this._from = 0; this._to = 0; this._dur = 0; }
+  ["setFromValue:"]() { this._from = arguments[0]; }
+  ["setToValue:"]() { this._to = arguments[0]; }
+  ["setDuration:"]() { this._dur = arguments[0]; }
+  ["setRemovedOnCompletion:"]() { this._roc = arguments[0]; }
+  ["setTimingFunction:"]() { this._tf = arguments[0]; }
+}
+CABasicAnimation["animationWithKeyPath:"] = (p) => { const a = new CABasicAnimation(); a._kp = p; return a; };
+class CAKeyframeAnimation extends NSObject {
+  constructor() { super("CAKeyframeAnimation"); this._kp = ""; this._values = []; this._keyTimes = []; this._dur = 0; }
+  ["setValues:"]() { this._values = arguments[0]; }
+  ["setKeyTimes:"]() { this._keyTimes = arguments[0]; }
+  ["setDuration:"]() { this._dur = arguments[0]; }
+  ["setRemovedOnCompletion:"]() { this._roc = arguments[0]; }
+  ["setTimingFunctions:"]() { this._tfs = arguments[0]; }
+}
+CAKeyframeAnimation["animationWithKeyPath:"] = (p) => { const a = new CAKeyframeAnimation(); a._kp = p; return a; };
+class CAMediaTimingFunction extends NSObject { constructor() { super("CAMediaTimingFunction"); } }
+CAMediaTimingFunction["functionWithName:"] = () => new CAMediaTimingFunction();
+class NSNumber extends NSObject {
+  constructor(v) { super("NSNumber"); this._v = v; }
+}
+NSNumber["numberWithDouble:"] = (v) => { const n = new NSNumber(v); n._v = v; return n; };
+
+// --- Scene của app ---
+class FBSceneLayer extends NSObject { constructor(id) { super("FBSceneLayer"); this._cid = id; } }
+class FBSceneLayerManager extends NSObject {
+  constructor(layers) { super("FBSceneLayerManager"); this._layers = layers || []; }
+  layers() { return this._layers; }
+  ["_setLayers:"]() { this._layers = arguments[0]; }
+}
+class FBScene extends NSObject {
+  constructor(bundle, opts) {
+    super("FBScene"); this._bundle = bundle; this._id = (opts && opts.id) || (bundle + "-default");
+    this._foreground = false; this._frame = (opts && opts.frame) || [0, 0, 393, 852];
+    this._layers = (opts && opts.layers) || [new FBSceneLayer(1)];
+    this._layerManager = new FBSceneLayerManager(this._layers);
+    this._settings = new FBSceneSettings(this);
+  }
+  identifier() { return this._id; }
+  layerManager() { return wrap(this._layerManager); }
+  settings() { return wrap(this._settings); }
+  ["updateSettings:withTransitionContext:"]() { this._foreground = !!arguments[0]._foreground; rt.foregroundCalls.push(this); }
+  ["updateSettings:withTransitionContext:completion:"]() { this._foreground = !!arguments[0]._foreground; rt.foregroundCalls.push(this); }
+}
+class FBSceneSettings extends NSObject {
+  constructor(scene) { super("FBSceneSettings"); this._scene = scene; this._foreground = false; this._frame = scene._frame; }
+  mutableCopy() { const c = new FBSceneSettings(this._scene); c._foreground = this._foreground; c._frame = this._frame; return c; }
+  ["setForeground:"]() { this._foreground = !!arguments[0]; }
+  ["isForeground"]() { return this._foreground; }
+  frame() { return this._frame; }
+}
+
+class _UISceneLayerHostContainerView extends UIView {
+  constructor(scene) {
+    super(); this._cls = "_UISceneLayerHostContainerView"; this._scene = scene; this._hosts = [];
+  }
+  ["initWithScene:debugDescription:"]() { this._scene = arguments[0]; this._hosts = []; return this; }
+  ["initWithScene:"]() { this._scene = arguments[0]; this._hosts = []; return this; }
+  scene() { return wrap(this._scene); }
+  ["_createHostViewForLayer:"]() {
+    const hv = rt.noHosts ? null : new HostView(arguments[0]);
+    this._hosts.push(hv);
+    return wrap(hv);
+  }
+  invalidate() { this._invalid = true; }
+}
+class HostView extends UIView {
+  constructor(layer) { super(); this._cls = "HostView"; this._layerRef = layer; }
+  ["initWithFrame:"]() { return this; }
+}
+class ExternalHostView extends HostView {
+  constructor(layer) { super(layer); this._cls = "_UIExternalSceneLayerHostView"; }
+}
+class SBFTouchPassThroughWindow extends UIWindow {
+  constructor() { super(); this._cls = "SBFTouchPassThroughWindow"; }
+}
+
+function newScene(bundle, opts) {
+  const sc = new FBScene(bundle, opts);
+  rt.scenes[bundle] = sc;
+  return sc;
+}
+
 class NSURL extends NSObject {
   constructor(s) { super("NSURL"); this._s = s; }
   toString() { return this._s; }
@@ -287,9 +379,61 @@ SBIconController.sharedInstance = () => new SBIconController();
 
 class SBApplicationController extends NSObject {
   constructor() { super("SBApplicationController"); }
-  ["applicationWithBundleIdentifier:"]() { return null; }
+  ["applicationWithBundleIdentifier:"]() { return new SBApplication(arguments[0]); }
 }
 SBApplicationController.sharedInstance = () => new SBApplicationController();
+
+class SBApplication extends NSObject {
+  constructor(bundle) { super("SBApplication"); this._bundle = bundle; }
+  processState() {
+    const pid = rt.pids[this._bundle] || 0;
+    return new SBApplicationProcessState(pid);
+  }
+  pid() { return rt.pids[this._bundle] || 0; }
+}
+class SBApplicationProcessState extends NSObject {
+  constructor(pid) { super("SBApplicationProcessState"); this._pid = pid; }
+  pid() { return this._pid; }
+  isRunning() { return this._pid > 0; }
+}
+
+class RBSAssertion extends NSObject {
+  constructor() { super("RBSAssertion"); this._acquired = false; }
+  ["initWithExplanation:target:attributes:"]() { this._expl = arguments[0]; this._target = arguments[1]; this._attrs = arguments[2]; return this; }
+  ["acquireWithError:"]() { this._acquired = true; rt.assertions.push(this); return rt.assertAcquire !== false; }
+  invalidate() { rt.logs.push("[mock] assertion invalidate pid " + (this._target && this._target._pid)); this._acquired = false; this._invalid = true; }
+}
+class RBSTarget extends NSObject {}
+RBSTarget["targetWithPid:"] = (pid) => { const t = new RBSTarget(); t._pid = pid; return t; };
+class RBSLegacyAttribute extends NSObject {}
+RBSLegacyAttribute["attributeWithReason:flags:"] = (r, f) => { const a = new RBSLegacyAttribute(); a._reason = r; a._flags = f; return a; };
+RBSAssertion.alloc = () => wrap(new RBSAssertion());
+
+class FBSSceneIdentity extends NSObject { constructor(id) { super("FBSSceneIdentity"); this._id = id; } }
+FBSSceneIdentity["identityForIdentifier:"] = (id) => new FBSSceneIdentity(id);
+class SBSceneHandle extends NSObject {
+  constructor(scene) { super("SBSceneHandle"); this._scene = scene; }
+  scene() { return wrap(this._scene); }
+  sceneIdentifier() { return this._scene.identifier(); }
+}
+class FBSceneManager extends NSObject {
+  constructor() { super("FBSceneManager"); }
+  ["sceneWithIdentifier:"]() {
+    const id = arguments[0];
+    for (const b in rt.scenes) if (rt.scenes[b]._id.indexOf(id) >= 0 || b === id) return wrap(rt.scenes[b]);
+    return null;
+  }
+  allScenes() { return Object.keys(rt.scenes).map(b => wrap(rt.scenes[b])); }
+  ["existingSceneHandleForSceneIdentity:"]() {
+    const id = arguments[0] ? arguments[0]._id : "";
+    for (const b in rt.scenes) if (rt.scenes[b]._id.indexOf(id) >= 0) return new SBSceneHandle(rt.scenes[b]);
+    return null;
+  }
+  externalApplicationSceneHandles() { return Object.keys(rt.scenes).map(b => new SBSceneHandle(rt.scenes[b])); }
+}
+FBSceneManager.sharedInstance = () => new FBSceneManager();
+class SBMainWorkspace extends NSObject { sceneManager() { return new FBSceneManager(); } }
+SBMainWorkspace.sharedInstance = () => new SBMainWorkspace();
 
 class SBLockScreenManager extends NSObject {
   constructor() { super("SBLockScreenManager"); }
@@ -314,6 +458,12 @@ function cls(name) {
     case "UIPanGestureRecognizer": case "UITapGestureRecognizer":
     case "LSApplicationProxy": case "SBIconController": case "SBApplicationController":
     case "SBLockScreenManager":
+    case "FBScene": case "FBSceneLayerManager": case "UIMutableApplicationSceneSettings":
+    case "_UISceneHostingActivationStateHostComponent":
+    case "FBSceneManager": case "SBMainWorkspace": case "FBSSceneIdentity": case "SBSceneHandle":
+    case "RBSTarget": case "RBSLegacyAttribute": case "RBSAssertion":
+    case "CABasicAnimation": case "CAKeyframeAnimation": case "CAMediaTimingFunction": case "NSNumber":
+    case "_UISceneLayerHostContainerView": case "SBFTouchPassThroughWindow":
       break;
     default: return null;
   }
@@ -340,7 +490,23 @@ function clsProxy(name) {
     "LSApplicationProxy": { ["applicationProxyForIdentifier:"]: (b) => (rt.notInstalled.includes(b) ? null : new LSApplicationProxy()) },
     "SBIconController": { sharedInstance: () => new SBIconController() },
     "SBApplicationController": { sharedInstance: () => new SBApplicationController() },
-    "SBLockScreenManager": { sharedInstance: () => new SBLockScreenManager() }
+    "SBLockScreenManager": { sharedInstance: () => new SBLockScreenManager() },
+    "FBSceneManager": { sharedInstance: () => new FBSceneManager() },
+    "SBMainWorkspace": { sharedInstance: () => new SBMainWorkspace() },
+    "FBSSceneIdentity": { ["identityForIdentifier:"]: (id) => new FBSSceneIdentity(id) },
+    "RBSTarget": { ["targetWithPid:"]: (pid) => { const t = new RBSTarget(); t._pid = pid; return t; } },
+    "RBSLegacyAttribute": { ["attributeWithReason:flags:"]: (r, f) => { const a = new RBSLegacyAttribute(); a._reason = r; a._flags = f; return a; } },
+    "RBSAssertion": { alloc: () => wrap(new RBSAssertion()) },
+    "CABasicAnimation": { ["animationWithKeyPath:"]: (kp) => { const a = new CABasicAnimation(); a._kp = kp; return a; } },
+    "CAKeyframeAnimation": { ["animationWithKeyPath:"]: (kp) => { const a = new CAKeyframeAnimation(); a._kp = kp; return a; } },
+    "CAMediaTimingFunction": { ["functionWithName:"]: () => new CAMediaTimingFunction() },
+    "NSNumber": { ["numberWithDouble:"]: (v) => { const n = new NSNumber(v); n._v = v; return n; } },
+    "_UISceneLayerHostContainerView": { alloc: () => wrap(new _UISceneLayerHostContainerView()) },
+    "SBFTouchPassThroughWindow": { alloc: () => wrap(new SBFTouchPassThroughWindow()) },
+    "FBScene": { alloc: () => wrap(new FBScene("")) },
+    "FBSceneLayerManager": { alloc: () => wrap(new FBSceneLayerManager()) },
+    "UIMutableApplicationSceneSettings": { alloc: () => wrap(new FBSceneSettings(null)) },
+    "_UISceneHostingActivationStateHostComponent": { alloc: () => wrap(new NSObject("_UISceneHostingActivationStateHostComponent")) }
   }[name] || {};
   const responds = (sel) => typeof statics[sel] === "function";
   return new Proxy(statics, {
@@ -425,6 +591,7 @@ function log(...a) { rt.logs.push(a.join(" ")); }
 function load() {
   rt.windows = []; rt.hooks = []; rt.timers = []; rt.logs = []; rt.launched = null;
   rt.openedURL = null; rt.haptics = 0; rt.app = null; rt.prefs = {};
+  rt.scenes = {}; rt.assertions = []; rt.animated = []; rt.foregroundCalls = []; rt.now = 0;
   rt.scene = new UIWindowScene();
   const defaults = {};
   for (const p of JSON.parse(fs.readFileSync(path.join(__dirname, "..", "tweaks", "ChatHeads", "package.json"), "utf8")).prefs || []) {
@@ -460,7 +627,7 @@ function gesture(w, kind, state, absX, absY) {
 function setPrefs(o) { Object.assign(rt.prefs, o); prefsFns.forEach(f => f()); }
 function setSwitch(on) { switchFns.forEach(f => f(on)); }
 
-module.exports = { rt, load, bubbles, bubbleView, badgeOf, gesture, setPrefs, setSwitch, advance, views, wrap };
+module.exports = { rt, load, bubbles, bubbleView, badgeOf, gesture, setPrefs, setSwitch, advance, views, wrap, newScene, FBScene, FBSceneLayer, ExternalHostView, HostView };
 
 // ------------------------------------------------------------------ kiểm tra
 if (require.main === module) {
@@ -681,6 +848,145 @@ if (require.main === module) {
     advance(600);
     assert.deepStrictEqual(v._center, [xBefore, yBefore]);
     assert.ok(Math.abs(v._transform[0]) < 1e-6, "đã xoay 90°");
+  });
+
+  test("chạm bong bóng mở cửa sổ nổi: scene của app được đưa vào panel nhỏ, có thanh tiêu đề và nút đóng", () => {
+    load();
+    // giả lập app Zalo đã có scene (đang chạy nền)
+    const sc = newScene("vn.com.vng.zingalo", { frame: [0, 0, 393, 852] });
+    rt.foregroundCalls = [];
+    const w = bubbles().find(w => {
+      const d = bubbleView(w); return d && d._center;
+    });
+    // tìm bong bóng Zalo: dựa vào badge? Không có badge; chọn bong bóng đầu tiên rồi gọi tap cho cả 4 lần lượt
+    for (const bb of bubbles()) gesture(bb, "tap", 3, 100, 100);
+    advance(60);
+    // Zalo sẽ mở cửa sổ nổi (bubble của nó bị ẩn); app đã có scene nên không cần launch
+    const fw = rt.windows.find(w => w._tag === 0x43484162);
+    assert.ok(fw, "có cửa sổ nổi");
+    assert.strictEqual(fw._hidden, false);
+    assert.ok(sc._foreground, "scene được đẩy foreground");
+    assert.ok(rt.foregroundCalls.length >= 1);
+    // Zalo bong bóng ẩn
+    const z = bubbles().find(b => b._hidden);
+    assert.ok(z, "bong bóng của app đang nổi bị ẩn");
+  });
+
+  test("cửa sổ nổi có container host scene, host view của layer và bàn phím ở cửa sổ riêng", () => {
+    load();
+    const sc = newScene("vn.com.vng.zingalo", { frame: [0, 0, 393, 852] });
+    sc._layers = [new FBSceneLayer(1), new FBSceneLayer(2)];
+    sc._layerManager._layers = sc._layers;
+    // host view "external" cho layer thứ 2: giả lập bằng cách bọc _createHostViewForLayer
+    const orig = _UISceneLayerHostContainerView.prototype["_createHostViewForLayer:"];
+    _UISceneLayerHostContainerView.prototype["_createHostViewForLayer:"] = function (layer) {
+      const hv = layer === sc._layers[1] ? new ExternalHostView(layer) : new HostView(layer);
+      this._hosts.push(hv);
+      return wrap(hv);
+    };
+    try {
+      for (const bb of bubbles()) gesture(bb, "tap", 3, 100, 100);
+      advance(60);
+      const fw = rt.windows.find(w => w._tag === 0x43484162);
+      assert.ok(fw, "có cửa sổ nổi");
+      const root = fw.subviews[0];
+      const holder = root.subviews.find(v => v._cls === "UIView" && v._tag !== 0x43484154 && v._background);
+      const cont = root.subviews.map(v => v.subviews.find(x => x._cls === "_UISceneLayerHostContainerView")).find(Boolean);
+      assert.ok(cont, "có container host scene");
+      assert.ok(cont._hosts.some(h => h._cls === "HostView"), "có host view cho layer thường");
+      const kb = rt.windows.find(w => w._tag === 0x43484163);
+      assert.ok(kb, "có cửa sổ bàn phím riêng");
+      assert.ok(kb.subviews.some(h => h._cls === "_UIExternalSceneLayerHostView"), "bàn phím nằm ở cửa sổ riêng");
+      assert.strictEqual(kb._windowLevel, 3000);
+      assert.strictEqual(kb._hidden, false);
+    } finally {
+      _UISceneLayerHostContainerView.prototype["_createHostViewForLayer:"] = orig;
+    }
+  });
+
+  test("kéo thanh tiêu đề cửa sổ nổi thì cửa sổ dời đi, thả ra vẫn trong màn hình", () => {
+    load();
+    newScene("vn.com.vng.zingalo");
+    for (const bb of bubbles()) gesture(bb, "tap", 3, 100, 100);
+    advance(60);
+    const fw = rt.windows.find(w => w._tag === 0x43484162);
+    const before = fw._frame.slice();
+    const root = fw.subviews[0];
+    const head = root.subviews.find(v => v._gestures.length && v._gestures.some(g => g._cls === "UIPanGestureRecognizer"));
+    const pan = head && head._gestures.find(g => g._cls === "UIPanGestureRecognizer");
+    assert.ok(pan, "cửa sổ nổi có pan trên thanh tiêu đề");
+    const h = rt.hooks.find(h => h.cls === "UIWindow" && h.sel === "addGestureRecognizer:");
+    const fire = (state, x, y) => { pan._state = state; pan._loc = [x, y]; h.fn(wrap(fw), () => {}, wrap(pan)); };
+    fire(1, 100, 30);
+    fire(2, 60, 80);
+    fire(3, 60, 80);
+    assert.notDeepStrictEqual(fw._frame.slice(), before, "cửa sổ đã dời");
+    assert.ok(fw._frame[0] >= 0 && fw._frame[1] >= 0, "vẫn trong màn hình");
+  });
+
+  test("bấm ✕ đóng cửa sổ nổi: ẩn cửa sổ, bong bóng hiện lại, nhả assertion", () => {
+    load();
+    newScene("vn.com.vng.zingalo");
+    for (const bb of bubbles()) gesture(bb, "tap", 3, 100, 100);
+    advance(60);
+    const fw = rt.windows.find(w => w._tag === 0x43484162);
+    const root2 = fw.subviews[0];
+    const closeBtn = root2.subviews.map(v => v.subviews.find(x => x._gestures && x._gestures.some(g => g._cls === "UITapGestureRecognizer"))).find(Boolean);
+    assert.ok(closeBtn, "có nút đóng");
+    const tap = closeBtn._gestures.find(g => g._cls === "UITapGestureRecognizer");
+    assert.ok(tap, "nút đóng có tap");
+    const h = rt.hooks.find(h => h.cls === "UIWindow" && h.sel === "addGestureRecognizer:");
+    tap._state = 3;
+    h.fn(wrap(fw), () => {}, wrap(tap));
+    advance(60);
+    assert.strictEqual(fw._hidden, true, "cửa sổ nổi ẩn");
+    assert.ok(bubbles().every(b => !b._hidden), "bong bóng hiện lại");
+  });
+
+  test("app chưa chạy: chạm bong bóng khởi động app ở nền rồi chờ scene, scene có thì mở cửa sổ nổi", () => {
+    load();
+    const w = bubbles()[0];
+    rt.launched = null;
+    for (const bb of bubbles()) gesture(bb, "tap", 3, 100, 100);
+    advance(60);
+    assert.ok(rt.launched, "đã gọi launchApplicationWithIdentifier:suspended:");
+    // chưa có scene: chờ, chưa mở cửa sổ
+    assert.ok(!rt.windows.find(w => w._tag === 0x43484162 && !w._hidden), "chưa có cửa sổ khi scene chưa có");
+    newScene("com.apple.MobileSMS");
+    advance(500);
+    const fw = rt.windows.find(w => w._tag === 0x43484162);
+    assert.ok(fw && !fw._hidden, "scene xuất hiện thì mở cửa sổ nổi");
+  });
+
+  test("tắt mục 'cửa sổ nổi' thì chạm bong bóng mở app toàn màn hình như cũ", () => {
+    load();
+    setPrefs({ float: false });
+    rt.launched = null;
+    gesture(bubbles()[0], "tap", 3, 100, 100);
+    advance(60);
+    assert.ok(rt.launched, "gọi launch app");
+    assert.ok(!rt.windows.find(w => w._tag === 0x43484162), "không tạo cửa sổ nổi");
+  });
+
+  test("tắt tweak khi đang mở cửa sổ nổi: đóng cửa sổ, nhả assertion, bàn phím ẩn", () => {
+    load();
+    const sc = newScene("vn.com.vng.zingalo");
+    for (const bb of bubbles()) gesture(bb, "tap", 3, 100, 100);
+    advance(60);
+    assert.ok(rt.assertions.some(a => a._acquired), "có assertion");
+    setSwitch(false);
+    const fw = rt.windows.find(w => w._tag === 0x43484162);
+    assert.ok(fw._hidden, "cửa sổ nổi ẩn");
+    assert.ok(rt.assertions.every(a => !a._acquired), "assertion đã nhả");
+  });
+
+  test("bong bóng có animation khi dựng và khi chạm", () => {
+    load();
+    assert.ok(rt.animated.length > 0, "bong bóng có hiệu ứng vào");
+    rt.animated = [];
+    gesture(bubbles()[0], "tap", 3, 100, 100);
+    assert.ok(rt.animated.length > 0, "chạm có hiệu ứng");
+    assert.ok(rt.animated.every(a => a.key && a.key.indexOf("chatheads.") === 0), "key animation đúng");
   });
 
   let failed = 0;

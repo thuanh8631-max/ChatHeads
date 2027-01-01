@@ -5,12 +5,12 @@
   {
    "id": "com.tweakhay.chatheads",
    "name": "ChatHeads",
-   "version": "1.0",
+   "version": "1.1",
    "author": "TweakHay",
-   "description": "Bong bóng chat nổi (chat head) của Messages, Zalo, Messenger và Telegram, nằm trên mọi app. Kéo để di chuyển, thả ra thì bám mép, chạm để mở app.",
+   "description": "Bong bóng chat nổi (chat head) của Messages, Zalo, Messenger và Telegram, nằm trên mọi app. Chạm vào bong bóng để mở một cửa sổ nổi có giao diện thật của app (giống chat head Android), kéo được, có hiệu ứng.",
    "section": "Floating Windows",
-   "file": "packages/com.tweakhay.chatheads-1.0.json",
-   "sha256": "3343487adc73d860224125248039862e808885741945efff08496be9b32b66ab",
+   "file": "packages/com.tweakhay.chatheads-1.1.json",
+   "sha256": "7343bf5e7fb86a8bd2cf142b220d14f958b3d5f69efd88d0ff320877ccdee260",
    "icon": "icons/com.tweakhay.chatheads.png"
   }
  ],

@@ -1,15 +1,27 @@
 // ChatHeads - bong bóng chat nổi cho mọi app (tweak jinsb, chạy trong SpringBoard).
 //
-// Mỗi app được bật có một cửa sổ nhỏ đúng bằng viên bong bóng, nằm trên cửa sổ của app
-// (windowLevel 1150, dưới alert). Vì cửa sổ chỉ phủ đúng viên bong bóng nên chạm ra ngoài
-// không bị chặn: cảm ứng vẫn đi xuống app như thường. Cửa sổ của tweak không quay theo giao
-// diện nên toạ độ trong đó luôn là toạ độ dựng đứng của màn hình; viên bong bóng được xoay
-// ngược lại để luôn đứng theo giao diện.
+// 1) Bong bóng: mỗi app được bật có một cửa sổ nhỏ đúng bằng viên bong bóng, nằm trên cửa sổ
+//    của app (windowLevel 1150, dưới alert). Vì cửa sổ chỉ phủ đúng viên bong bóng nên chạm ra
+//    ngoài không bị chặn: cảm ứng vẫn đi xuống app như thường. Cửa sổ của tweak không quay theo
+//    giao diện nên toạ độ trong đó luôn là toạ độ dựng đứng của màn hình; viên bong bóng được
+//    xoay ngược lại để luôn đứng theo giao diện.
+//
+// 2) Cửa sổ nổi (chat head kiểu Android): chạm bong bóng sẽ mở một cửa sổ nổi chứa CHÍNH
+//    giao diện app (scene của app được "host" lại trong SpringBoard), không phải mở app toàn
+//    màn hình. Cách làm theo tweak MilkyWay / SplitFloat: xin scene của app qua
+//    SBSceneManager, dựng _UISceneLayerHostContainerView, lấy từng layer bằng
+//    _createHostViewForLayer:, ép scene foreground để app vẽ, giữ tiến trình bằng RBSAssertion
+//    và đẩy lại foreground định kỳ. Layer bàn phím (_UIExternalSceneLayerHostView) nằm ở cửa
+//    sổ riêng cấp cao (UIWindowLevelAlert + 1000). Cửa sổ dùng SBFTouchPassThroughWindow (nó
+//    trả nil khi chạm vào chính nó) để chạm ra ngoài cửa sổ vẫn xuống app bên dưới.
+//    Nếu không dựng được cửa sổ (app không có scene sau khi chờ), tweak mở app toàn màn hình
+//    như cũ để không "đứng hình".
 //
 // Không thể truyền block sang SpringBoard. Cảm ứng dùng gesture recognizer của UIKit: pan và tap
 // nhắm vào cửa sổ bong bóng với action "addGestureRecognizer:". Khi có cử chỉ, UIKit gọi
 // [cửa sổ addGestureRecognizer:recognizer]; hook -[UIWindow addGestureRecognizer:] bắt lời gọi
-// có recognizer của ta, đọc state() và xử lý, còn các lời gọi khác đi tiếp bản gốc.
+// có recognizer của ta, đọc state() và xử lý, còn các lời gọi khác đi tiếp bản gốc. Cửa sổ nổi
+// dùng cùng cơ chế: recognizer gắn lên thanh tiêu đề / nút, target là cửa sổ nổi.
 //
 // Chọn action này vì nó an toàn cả khi hook không chạy (tweak tắt): bản gốc nhận đúng một
 // UIGestureRecognizer - thêm lại recognizer đã gắn, vô hại. Khi tắt tweak, recognizer được gỡ
@@ -32,11 +44,21 @@
   ];
 
   var TAG = 0x43484154;        // "CHAT" - tag của view bong bóng
-  var WTAG = 0x43484155;       // tag của cửa sổ tweak (dọn cửa sổ cũ còn sót)
+  var WTAG = 0x43484155;       // tag của cửa sổ bong bóng (dọn cửa sổ cũ còn sót)
+  var FTAG = 0x43484162;       // tag của cửa sổ nổi (WTAG+1..+4 là bong bóng, nên bắt đầu sau)
+  var KB_TAG = 0x43484163;     // cửa sổ bàn phím của cửa sổ nổi
   var WINDOW_LEVEL = 1150;     // dưới alert (~2000), trên cửa sổ app
+  var FLOAT_LEVEL = 1200;      // cửa sổ nổi, trên bong bóng
+  var KB_LEVEL = 3000;         // bàn phím của app trong cửa sổ nổi (UIWindowLevelAlert + 1000)
   var MARGIN_X = 12;           // cách mép trái/phải (pt)
   var MARGIN_TOP = 56;         // chừa thanh trạng thái / Dynamic Island
   var MARGIN_BOTTOM = 34;      // chừa home indicator
+  var TITLE_H = 40;            // thanh tiêu đề của cửa sổ nổi
+  var MIN_FLOAT_W = 220;
+  var MIN_FLOAT_H = 260;
+  // Lý do / cờ của RBSLegacyAttribute (giống MilkyWay): giữ app không bị treo, ưu tiên foreground.
+  var RBS_REASON_BACKGROUND_UI = 7;
+  var RBS_FLAGS = (1 << 0) | (1 << 1) | (1 << 3) | (1 << 5);
 
   var st = {
     on: true,
@@ -55,7 +77,19 @@
     locked: false,
     haptic: null,
     timer: null,
-    ticks: 0
+    ticks: 0,
+    // ---- cửa sổ nổi ----
+    float: null,               // { key, win, def, scene, host, title, ... } cửa sổ nổi đang mở
+    floatWin: null,            // cửa sổ nổi dùng lại giữa các lần mở/đóng
+    floatByTag: {},            // tag cửa sổ/nút -> chức năng cho hook
+    keep: {},                  // bundle -> { assertion, timer, scene, pid }
+    launching: {},             // bundle -> { key, until, poll } chờ scene
+    floatDrag: null,
+    floatAttaching: false,
+    floatDirty: false,         // layer của scene nổi vừa đổi: dựng lại host view ở tick sau
+    kbHosts: [],               // host view ngoài (bàn phím) đang gắn trong cửa sổ bàn phím
+    kbWin: null,
+    kbScene: null
   };
   var logged = {};
 
@@ -81,6 +115,65 @@
   function sharedApp() {
     var A = cls("UIApplication");
     return A ? A.sharedApplication() : null;
+  }
+  function classExists(name) {
+    try { return !!cls(name); } catch (e) { return false; }
+  }
+  function numberValue(v, fallback) {
+    if (v === null || v === undefined || v === "") return fallback;
+    var n = Number(v);
+    return isNaN(n) ? fallback : n;
+  }
+  function floatEnabled() {
+    var v = pref("float");
+    return v === null || v === undefined || v === "" ? true : !!v;
+  }
+  function floatWidth() {
+    var pct = clamp(Math.round(numberValue(pref("floatSize"), 82)), 55, 100);
+    var w = Math.round(st.sw * pct / 100);
+    return clamp(w, Math.min(MIN_FLOAT_W, st.sw - 24), st.sw - 24);
+  }
+
+  // ---------------- hiệu ứng (CoreAnimation: không cần block) ----------------
+  function anim(view, keyPath, from, to, duration, timing) {
+    if (!view) return;
+    try {
+      var A = cls("CABasicAnimation");
+      var N = cls("NSNumber");
+      if (!A || !N) return;
+      var a = A.animationWithKeyPath_(keyPath);
+      if (!a) return;
+      a.setFromValue_(N.numberWithDouble_(from));
+      a.setToValue_(N.numberWithDouble_(to));
+      a.setDuration_(duration);
+      a.setRemovedOnCompletion_(true);
+      var TF = cls("CAMediaTimingFunction");
+      if (timing && TF) {
+        var f = TF.functionWithName_(timing);
+        if (f) a.setTimingFunction_(f);
+      }
+      view.layer().addAnimation_forKey_(a, "chatheads." + keyPath);
+    } catch (e) {}
+  }
+  function pop(view, scale, up) {
+    if (!view) return;
+    try {
+      var A = cls("CAKeyframeAnimation");
+      var N = cls("NSNumber");
+      if (!A || !N) return;
+      var a = A.animationWithKeyPath_("transform.scale");
+      if (!a) return;
+      var big = scale || 1.14;
+      a.setValues_([N.numberWithDouble_(1), N.numberWithDouble_(big), N.numberWithDouble_(up === false ? 0.001 : 1)]);
+      a.setKeyTimes_([0, 0.35, 1]);
+      a.setDuration_(up === false ? 0.22 : 0.26);
+      a.setRemovedOnCompletion_(true);
+      view.layer().addAnimation_forKey_(a, "chatheads.pop");
+    } catch (e) {}
+  }
+  function pulse(view) {
+    anim(view, "transform.scale", 1, 1.18, 0.12, "easeOut");
+    try { after(0.12, function () { anim(view, "transform.scale", 1.18, 1, 0.16, "easeInEaseOut"); }); } catch (e) {}
   }
 
   // ---------------- hình học ----------------
@@ -293,7 +386,7 @@
           if (!mine) for (var k2 in st.wins) if (st.wins[k2].win && st.wins[k2].win.isEqual_(w)) { mine = true; break; }
           if (mine) continue;
           var t = 0; try { t = Number(w.tag()); } catch (e5) {}
-          if (t >= WTAG && t <= WTAG + APPS.length) {
+          if (t === FTAG || t === KB_TAG || (t >= WTAG && t <= WTAG + APPS.length)) {
             w.setHidden_(true);
             w.setTag_(0);
             try { if (responds(w, "setWindowScene:")) w.setWindowScene_(null); } catch (e) {}
@@ -323,10 +416,13 @@
     var lay = v.layer();
     lay.setCornerRadius_(size / 2);
     lay.setShadowColor_(rgb(0, 0, 0, 1).CGColor());
-    lay.setShadowOpacity_(0.3);
-    lay.setShadowRadius_(7);
-    lay.setShadowOffset_([0, 2]);
+    lay.setShadowOpacity_(0.34);
+    lay.setShadowRadius_(9);
+    lay.setShadowOffset_([0, 3]);
     lay.setMasksToBounds_(false);
+    // vòng sáng mỏng quanh bong bóng (giống chat head)
+    lay.setBorderWidth_(1.5);
+    lay.setBorderColor_(rgb(1, 1, 1, 0.55).CGColor());
 
     var icon = iconImage(def.bundle);
     var inset = icon ? Math.max(3, Math.round(size * 0.07)) : Math.round(size * 0.22);
@@ -380,9 +476,10 @@
     win.addSubview_(v);
     win.setFrame_([center[0] - size / 2, center[1] - size / 2, size, size]);
     win.setHidden_(!!st.locked);
+    pop(v, 1.18, true);
 
     return { key: def.key, def: def, size: size, win: win, view: v, img: img,
-             badge: badge, label: lbl, center: [center[0], center[1]], count: 0 };
+             badge: badge, label: lbl, center: [center[0], center[1]], count: 0, animating: false };
   }
 
   function placeWindow(b) {
@@ -449,11 +546,12 @@
     for (var k in st.bubbles) {
       var b = st.bubbles[k];
       var dragging = st.drag && st.drag.key === k;
+      var opened = st.float && st.float.key === k;      // app này đang mở trong cửa sổ nổi
       try {
         b.view.setAlpha_(dragging ? Math.max(alpha, 0.9) : alpha);
         b.view.setTransform_(transformFor(st.orientation));
         b.badge.setHidden_(!(pref("unread") && b.count > 0 && !locked));
-        b.win.setHidden_(!!locked);
+        b.win.setHidden_(!!locked || !!opened);
       } catch (e) {}
     }
   }
@@ -464,11 +562,13 @@
     for (var k in st.bubbles) {
       var b = st.bubbles[k];
       var n = unreadOn ? readUnread(b.def.bundle, r) : 0;
+      var prev = b.count;
       b.count = n;
       try {
         if (unreadOn && n > 0) {
           b.label.setText_(n > 99 ? "99+" : String(n));
           b.badge.setHidden_(!!st.locked);
+          if (n > prev && prev > 0) pop(b.badge, 1.28, true);   // có tin mới: huy hiệu nảy lên
         } else {
           b.badge.setHidden_(true);
         }
@@ -497,6 +597,9 @@
       if (!wanted[k] || old.size !== size) {
         hideBubble(old);
         delete st.bubbles[k];
+      } else if (st.float && st.float.key === k) {
+        // vẫn cần bong bóng nhưng app đang mở trong cửa sổ nổi: giữ cửa sổ bong bóng ẩn
+        try { old.win.setHidden_(true); } catch (e) {}
       }
     }
     var builtNow = false;
@@ -595,9 +698,227 @@
 
   function teardown() {
     detachGestures();
-    for (var k in st.bubbles) hideBubble(st.bubbles[k]);
+    for (var k in st.bubbles) {
+      hideBubble(st.bubbles[k]);
+      try { st.bubbles[k].view.removeFromSuperview(); } catch (e) {}
+    }
     st.bubbles = {};
     st.drag = null;
+  }
+
+  // ---------------- giữ app sống / đánh thức app ----------------
+  function sceneManager() {
+    try {
+      if (responds(cls("SBMainWorkspace"), "sharedInstance")) {
+        var ws = call(cls("SBMainWorkspace"), "sharedInstance");
+        if (ws) {
+          var m = call(ws, "sceneManager");
+          if (m) return m;
+          var w = call(ws, "workspace");
+          if (w) {
+            var m2 = call(w, "sceneManager");
+            if (m2) return m2;
+          }
+        }
+      }
+    } catch (e) {}
+    try {
+      var FB = cls("FBSceneManager");
+      if (FB && responds(FB, "sharedInstance")) return FB.sharedInstance();
+    } catch (e2) {}
+    return null;
+  }
+
+  // Scene của app: thử nhiều cách (giống MWSceneHelper). Trả về FBScene hoặc null.
+  function sceneForBundle(bundle) {
+    try {
+      var m = sceneManager();
+      if (!m) return null;
+      if (responds(m, "sceneWithIdentifier:")) {
+        var s = call(m, "sceneWithIdentifier:", bundle);
+        if (s) return s;
+      }
+      if (responds(m, "allScenes")) {
+        var all = call(m, "allScenes");
+        if (all) {
+          var arr = responds(all, "allObjects") ? all.allObjects() : all;
+          for (var i = 0; i < arr.length; i++) {
+            var sc = arr[i];
+            var id = call(sc, "identifier");
+            if (!id) id = call(sc, "sceneIdentifier");
+            if (id && String(id).indexOf(bundle) >= 0) {
+              var real = responds(sc, "layerManager") ? sc : (call(sc, "scene") || sc);
+              if (real) return real;
+            }
+          }
+        }
+      }
+      // SBSceneManager: tìm qua scene handle của app (phương thức lớp, giống MilkyWay).
+      var SBM = cls("SBSceneManager");
+      var FBSI = cls("FBSSceneIdentity");
+      if (SBM && FBSI && responds(SBM, "existingSceneHandleForSceneIdentity:") && responds(FBSI, "identityForIdentifier:")) {
+        var identity = FBSI.identityForIdentifier_(bundle);
+        if (identity) {
+          var handle = call(SBM, "existingSceneHandleForSceneIdentity:", identity);
+          var st2 = call(handle, "scene");
+          if (st2) return st2;
+        }
+      }
+      if (responds(m, "externalApplicationSceneHandles")) {
+        var hs = m.externalApplicationSceneHandles();
+        var harr = hs && responds(hs, "allObjects") ? hs.allObjects() : hs;
+        if (harr) {
+          for (var j = 0; j < harr.length; j++) {
+            var h = harr[j];
+            var sid = call(h, "sceneIdentifier");
+            if (sid && String(sid).indexOf(bundle) >= 0) {
+              var s2 = call(h, "scene");
+              if (s2) return s2;
+            }
+          }
+        }
+      }
+    } catch (e) {}
+    return null;
+  }
+
+  function sceneId(scene) {
+    try { return scene ? String(call(scene, "identifier") || "") : ""; } catch (e) { return ""; }
+  }
+
+  // Ép scene foreground để app vẽ (giống MilkyWay): mutableCopy settings -> setForeground:YES ->
+  // updateSettings:withTransitionContext:. Nếu không có thì thử 3 tham số.
+  function setSceneForeground(scene, fg) {
+    if (!scene) return false;
+    try {
+      var settings = call(scene, "settings");
+      if (settings) {
+        var mut = call(settings, "mutableCopy");
+        if (mut && responds(mut, "setForeground:")) {
+          call(mut, "setForeground:", !!fg);
+          if (responds(scene, "updateSettings:withTransitionContext:")) {
+            call(scene, "updateSettings:withTransitionContext:", mut, null);
+            return true;
+          }
+          if (responds(scene, "updateSettings:withTransitionContext:completion:")) {
+            call(scene, "updateSettings:withTransitionContext:completion:", mut, null, null);
+            return true;
+          }
+        }
+      }
+    } catch (e) {}
+    try {
+      if (responds(scene, "updateSettings:")) { var m2 = call(scene, "mutableSettings"); if (m2) { call(m2, "setForeground:", !!fg); call(scene, "updateSettings:", m2); return true; } }
+    } catch (e2) {}
+    return false;
+  }
+
+  function appObject(bundle) {
+    try {
+      var AC = cls("SBApplicationController");
+      if (!AC) return null;
+      var si = call(AC, "sharedInstance");
+      if (!si) return null;
+      if (responds(si, "applicationWithBundleIdentifier:")) return call(si, "applicationWithBundleIdentifier:", bundle);
+      if (responds(si, "applicationWithDisplayIdentifier:")) return call(si, "applicationWithDisplayIdentifier:", bundle);
+    } catch (e) {}
+    return null;
+  }
+  function appPid(bundle) {
+    try {
+      var a = appObject(bundle);
+      if (!a) return 0;
+      var ps = call(a, "processState");
+      if (ps) {
+        if (responds(ps, "pid")) { var p = call(ps, "pid"); if (p > 0) return p; }
+        if (responds(ps, "processIdentifier")) { var q = call(ps, "processIdentifier"); if (q > 0) return q; }
+      }
+      if (responds(a, "pid")) { var r = call(a, "pid"); if (r > 0) return r; }
+    } catch (e) {}
+    return 0;
+  }
+  function appRunning(bundle) {
+    try {
+      var a = appObject(bundle);
+      if (!a) return false;
+      var ps = call(a, "processState");
+      if (ps && responds(ps, "isRunning")) return !!ps.isRunning();
+    } catch (e) {}
+    return appPid(bundle) > 0;
+  }
+
+  // Giữ tiến trình app: RBSAssertion (reason BackgroundUI + cờ chống suspend). Một app vừa
+  // được khởi động ở chế độ suspended có thể chưa có pid ngay, nên thử lại mỗi giây.
+  function tryAcquireAssertion(bundle, rec) {
+    if (rec.assertion) return true;
+    try {
+      var pid = appPid(bundle);
+      if (pid <= 0 || pid === rec.deadPid) return false;
+      rec.pid = pid;
+      var T = cls("RBSTarget"), A = cls("RBSLegacyAttribute"), S = cls("RBSAssertion");
+      if (!T || !A || !S) return false;
+      if (!responds(T, "targetWithPid:") || !responds(A, "attributeWithReason:flags:")) return false;
+      var target = T.targetWithPid_(pid);
+      var attr = A.attributeWithReason_flags_(RBS_REASON_BACKGROUND_UI, RBS_FLAGS);
+      if (!target || !attr) return false;
+      var assertion = S.alloc().initWithExplanation_target_attributes_("ChatHeads floating window", target, [attr]);
+      if (!assertion || !responds(assertion, "acquireWithError:")) return false;
+      var ok = call(assertion, "acquireWithError:", null);
+      if (ok) {
+        rec.assertion = assertion;
+        logOnce("rbs:" + bundle, "ChatHeads: keep-alive assertion for " + bundle + " pid " + pid);
+        return true;
+      }
+      rec.deadPid = pid;      // đừng thử lại cùng pid mỗi giây (tránh log rác)
+    } catch (e) {
+      logOnce("rbsErr:" + bundle, "ChatHeads: RBS assertion failed for " + bundle + ": " + errText(e));
+    }
+    return false;
+  }
+
+  function acquireKeepAlive(bundle) {
+    if (!bundle) return;
+    var existing = st.keep[bundle];
+    if (existing) {
+      // Đã có: nếu tiến trình đổi (app bị kill rồi mở lại) thì nhả assertion cũ và làm lại.
+      if (existing.pid > 0) {
+        var now = appPid(bundle);
+        if (now === existing.pid) return;
+        if (now > 0) releaseKeepAlive(bundle, true);
+      } else if (existing.assertion) {
+        return;
+      }
+    }
+    if (!st.keep[bundle]) {
+      st.keep[bundle] = { assertion: null, timer: null, scene: null, pid: 0, deadPid: 0 };
+    }
+    var rec = st.keep[bundle];
+    if (!rec.timer) {
+      rec.timer = every(1.0, function () {
+        try {
+          if (!st.on || !st.keep[bundle]) return;
+          if (!rec.assertion) tryAcquireAssertion(bundle, rec);
+          var sc = sceneForBundle(bundle);
+          if (sc) { rec.scene = sc; setSceneForeground(sc, true); }
+        } catch (e2) {}
+      });
+    }
+    tryAcquireAssertion(bundle, rec);
+  }
+
+  function releaseKeepAlive(bundle, keepScene) {
+    var rec = st.keep[bundle];
+    if (!rec) return;
+    try { if (rec.timer) rec.timer(); } catch (e) {}
+    try { if (rec.assertion && responds(rec.assertion, "invalidate")) rec.assertion.invalidate(); } catch (e2) {}
+    if (!keepScene) {
+      try { if (rec.scene) setSceneForeground(rec.scene, false); } catch (e3) {}
+    }
+    delete st.keep[bundle];
+  }
+  function releaseAllKeepAlive() {
+    for (var k in st.keep) { try { releaseKeepAlive(k); } catch (e) {} }
+    st.keep = {};
   }
 
   // ---------------- mở app, rung ----------------
@@ -629,6 +950,427 @@
     } catch (e) {}
   }
 
+  // ================= cửa sổ nổi (chat head kiểu Android) =================
+  // Ý tưởng: đưa scene của app vào một UIWindow nhỏ của SpringBoard. App vẫn vẽ ở kích
+  // thước màn hình thật rồi ta thu nhỏ toàn bộ nội dung bằng transform, nên chữ và bố cục
+  // của app y như thật (giống MilkyWay/SplitFloat). Cửa sổ con không phủ cả màn hình nên
+  // chạm ra ngoài vẫn xuống app bên dưới; riêng bàn phím nằm ở cửa sổ riêng cấp cao và dùng
+  // SBFTouchPassThroughWindow (chạm vào chính nó thì trả nil).
+
+  function className(o) {
+    try { return String(call(o, "class")); } catch (e) { return ""; }
+  }
+  function floatSceneFrame(scene) {
+    try {
+      var s = call(scene, "settings");
+      var f = s ? call(s, "frame") : null;
+      if (f && f[2] > 0 && f[3] > 0) return [f[2], f[3]];
+    } catch (e) {}
+    return [st.sw, st.sh];
+  }
+
+  // Hàm giữ app sống (assertion) có áp cho scene id này không.
+  function keepForSceneId(id) {
+    if (!id) return false;
+    var s = String(id);
+    for (var k in st.keep) if (s.indexOf(k) >= 0) return true;
+    for (var k2 in st.launching) if (s.indexOf(k2) >= 0) return true;
+    return false;
+  }
+
+  // Tạo container host scene. iOS 26 dùng initWithScene:debugDescription:, đời cũ hơn
+  // initWithScene:.
+  function makeHostContainer(scene) {
+    var C = cls("_UISceneLayerHostContainerView");
+    if (!C || !scene) return null;
+    var c = null;
+    try {
+      if (responds(C, "instancesRespondToSelector:") && call(C, "instancesRespondToSelector:", "initWithScene:debugDescription:")) {
+        c = call(C.alloc(), "initWithScene:debugDescription:", scene, "ChatHeads");
+      }
+    } catch (e) {}
+    if (!c) { try { c = call(C.alloc(), "initWithScene:", scene); } catch (e2) {} }
+    return c || null;
+  }
+
+  function clearKbHosts() {
+    for (var i = 0; i < st.kbHosts.length; i++) {
+      try { st.kbHosts[i].removeFromSuperview(); } catch (e) {}
+    }
+    st.kbHosts = [];
+  }
+
+  // Dựng lại các host view của scene: mỗi layer một host view. Layer ngoài (bàn phím) cho vào
+  // cửa sổ bàn phím riêng.
+  function populateHost(f, scene) {
+    var c = f.container;
+    if (!c || !scene) return 0;
+    var lm = call(scene, "layerManager");
+    var layers = lm ? call(lm, "layers") : null;
+    var count = 0;
+    if (!layers || !layers.length) return 0;
+    for (var i = 0; i < layers.length; i++) {
+      var hv = null;
+      try { hv = call(c, "_createHostViewForLayer:", layers[i]); } catch (e) { hv = null; }
+      if (!hv) continue;
+      count++;
+      var name = className(hv);
+      if (name.indexOf("ExternalSceneLayerHostView") >= 0) {
+        // bàn phím / camera / alert: cửa sổ riêng, cấp cao
+        ensureKbWindow();
+        if (st.kbWin) {
+          try { hv.setFrame_([0, 0, st.sw, st.sh]); } catch (e2) {}
+          try { st.kbWin.addSubview_(hv); } catch (e3) {}
+          st.kbHosts.push(hv);
+        }
+      } else {
+        try {
+          hv.setFrame_([0, 0, f.ref[0], f.ref[1]]);
+          c.addSubview_(hv);
+        } catch (e4) {}
+        f.hosts.push(hv);
+      }
+    }
+    return count;
+  }
+
+  function ensureKbWindow() {
+    if (st.kbWin) return st.kbWin;
+    if (!st.scene) return null;
+    var C = cls("SBFTouchPassThroughWindow") || cls("UIWindow");
+    if (!C) return null;
+    var win = null;
+    try { win = call(C.alloc(), "initWithWindowScene:", st.scene); } catch (e) {}
+    if (!win) { try { win = call(C.alloc(), "initWithFrame:", [0, 0, st.sw, st.sh]); } catch (e2) {} }
+    if (!win) return null;
+    try {
+      win.setWindowLevel_(KB_LEVEL);
+      win.setBackgroundColor_(clearColor());
+      win.setTag_(KB_TAG);
+      win.setHidden_(true);
+      win.setFrame_([0, 0, st.sw, st.sh]);
+    } catch (e3) {}
+    whenGone(win, "setHidden:", 1);
+    st.kbWin = win;
+    return win;
+  }
+
+  // Frame cửa sổ nổi theo phần trăm bề ngang màn hình và giới hạn chiều cao.
+  function floatSizeFor(ref) {
+    var w = floatWidth();
+    var aspect = ref[1] / ref[0];
+    var h = Math.round(w * aspect);
+    var maxH = Math.round(st.sh * 0.72);
+    if (h > maxH) { h = maxH; w = Math.round(h / aspect); }
+    return [w, h];
+  }
+
+  function buildFloatWindow(b, scene) {
+    var win = st.floatWin;
+    if (!win) {
+      var C = cls("UIWindow");
+      if (!C) return null;
+      try { win = call(C.alloc(), "initWithWindowScene:", st.scene); } catch (e) { win = null; }
+      if (!win) { try { win = call(C.alloc(), "initWithFrame:", [0, 0, 100, 100]); } catch (e2) { win = null; } }
+      if (!win) return null;
+      try {
+        win.setWindowLevel_(FLOAT_LEVEL);
+        win.setBackgroundColor_(clearColor());
+        win.setTag_(FTAG);
+        win.setHidden_(true);
+      } catch (e3) {}
+      whenGone(win, "setHidden:", 1);
+      st.floatWin = win;
+    }
+    try { win.setTag_(FTAG); win.setWindowLevel_(FLOAT_LEVEL); } catch (eR) {}
+    var ref = floatSceneFrame(scene);
+    var sz = floatSizeFor(ref);
+    var w = sz[0], h = sz[1];
+
+    var root = call(cls("UIView").alloc(), "initWithFrame:", [0, 0, w, h + TITLE_H]);
+    root.setBackgroundColor_(rgb(0.08, 0.08, 0.10, 0.96));
+    root.setClipsToBounds_(true);
+    root.setUserInteractionEnabled_(true);
+    var rl = root.layer();
+    rl.setCornerRadius_(26);
+    rl.setShadowColor_(rgb(0, 0, 0, 1).CGColor());
+    rl.setShadowOpacity_(0.45);
+    rl.setShadowRadius_(18);
+    rl.setShadowOffset_([0, 8]);
+    rl.setMasksToBounds_(false);
+
+    // Khung chứa nội dung app (cắt theo góc bo của panel)
+    var holder = call(cls("UIView").alloc(), "initWithFrame:", [0, TITLE_H, w, h]);
+    holder.setClipsToBounds_(true);
+    holder.setBackgroundColor_(rgb(0, 0, 0, 1));
+    root.addSubview_(holder);
+
+    // Thanh tiêu đề: kéo để di chuyển, nút ✕ để đóng về bong bóng.
+    var head = call(cls("UIView").alloc(), "initWithFrame:", [0, 0, w, TITLE_H]);
+    head.setBackgroundColor_(rgb(0.13, 0.13, 0.16, 1));
+    head.setUserInteractionEnabled_(true);
+    var title = call(cls("UILabel").alloc(), "initWithFrame:", [14, 0, w - 60, TITLE_H]);
+    title.setText_(b.def.name);
+    title.setTextColor_(rgb(1, 1, 1, 1));
+    try { title.setFont_(cls("UIFont").boldSystemFontOfSize_(15)); } catch (e4) {}
+    head.addSubview_(title);
+    var close = call(cls("UIView").alloc(), "initWithFrame:", [w - TITLE_H, 0, TITLE_H, TITLE_H]);
+    close.setBackgroundColor_(clearColor());
+    close.setUserInteractionEnabled_(true);
+    var xlab = call(cls("UILabel").alloc(), "initWithFrame:", [0, 0, TITLE_H, TITLE_H]);
+    xlab.setText_("✕");
+    xlab.setTextAlignment_(1);
+    xlab.setTextColor_(rgb(0.9, 0.9, 0.95, 1));
+    try { xlab.setFont_(cls("UIFont").boldSystemFontOfSize_(16)); } catch (e5) {}
+    close.addSubview_(xlab);
+    head.addSubview_(close);
+    root.addSubview_(head);
+
+    win.addSubview_(root);
+    // hiện ra bằng hiệu ứng phóng to nhẹ + mờ dần
+    anim(root, "transform.scale", 0.82, 1, 0.24, "easeOut");
+    anim(root, "opacity", 0, 1, 0.18, "easeOut");
+
+    var f = {
+      key: b.key, def: b.def, win: win, root: root, holder: holder, head: head,
+      title: title, close: close, scene: scene, ref: ref, container: null, hosts: [],
+      w: w, h: h, x: Math.round((st.sw - w) / 2), y: Math.round(Math.max(marginTop(), (st.sh - h - TITLE_H) / 2)),
+      gestures: {}
+    };
+
+    // Container giữ scene, đặt giữa vùng nội dung rồi thu nhỏ.
+    var c = makeHostContainer(scene);
+    if (c) {
+      f.container = c;
+      try {
+        c.setFrame_([0, 0, ref[0], ref[1]]);
+        c.setTransform_([w / ref[0], 0, 0, h / ref[1], 0, 0]);
+        c.setCenter_([w / 2, h / 2]);
+        holder.addSubview_(c);
+      } catch (e6) {}
+    }
+
+    attachFloatGestures(f);
+    st.float = f;
+    return f;
+  }
+
+  function placeFloat(f) {
+    try { f.win.setFrame_([f.x, f.y, f.w, f.h + TITLE_H]); } catch (e) {}
+  }
+
+  function clampFloat(f) {
+    var w = f.w, h = f.h + TITLE_H;
+    f.x = clamp(f.x, 8, Math.max(8, st.sw - w - 8));
+    f.y = clamp(f.y, marginTop(), Math.max(marginTop(), st.sh - h - marginBottom()));
+    placeFloat(f);
+  }
+
+  function attachFloatGestures(f) {
+    var win = f.win;
+    st.floatAttaching = true;
+    try {
+      var pan = cls("UIPanGestureRecognizer").alloc().initWithTarget_action_(win, GESTURE_ACTION);
+      if (pan) { f.gestures.pan = pan; f.head.addGestureRecognizer_(pan); }
+      var tap = cls("UITapGestureRecognizer").alloc().initWithTarget_action_(win, GESTURE_ACTION);
+      if (tap) { f.gestures.close = tap; f.close.addGestureRecognizer_(tap); }
+    } catch (e) {}
+    st.floatAttaching = false;
+  }
+
+  function floatPanEvent(f, g) {
+    var state = 0;
+    try { state = Number(g.state()); } catch (e) {}
+    try {
+      var p = g.locationInView_(f.win);
+      var wf = f.win.frame();
+      if (!p || !wf) return;
+      var abs = [wf[0] + p[0], wf[1] + p[1]];
+      if (state === 1) {
+        st.floatDrag = { key: f.key, sx: abs[0], sy: abs[1], px: f.x, py: f.y };
+      } else if (state === 2) {
+        var d = st.floatDrag;
+        if (!d || d.key !== f.key) return;
+        f.x = d.px + (abs[0] - d.sx);
+        f.y = d.py + (abs[1] - d.sy);
+        clampFloat(f);
+      } else if (state === 3 || state === 4) {
+        var d2 = st.floatDrag;
+        if (!d2 || d2.key !== f.key) return;
+        st.floatDrag = null;
+        clampFloat(f);
+        if (state === 3) haptic();
+      }
+    } catch (e2) {}
+  }
+
+  // Kéo nội dung trong cửa sổ nổi không bị recognizer của ta cướp: chỉ recognizer của tiêu đề
+  // và nút đóng mới được xử lý, các lời gọi khác đi tiếp bản gốc.
+  function floatGesture(f, g) {
+    try {
+      if (!f || !g) return false;
+      if (f.gestures.pan && g.isEqual_(f.gestures.pan)) { floatPanEvent(f, g); return true; }
+      if (f.gestures.close && g.isEqual_(f.gestures.close)) {
+        var s = 0; try { s = Number(g.state()); } catch (e) {}
+        if (s === 3) { after(0.02, function () { try { closeFloat(true); } catch (e2) {} }); }
+        return true;
+      }
+    } catch (e3) {}
+    return false;
+  }
+
+  function layerSignature(scene) {
+    try {
+      var lm = call(scene, "layerManager");
+      var layers = lm ? call(lm, "layers") : null;
+      if (!layers || !layers.length) return "0";
+      var parts = [];
+      for (var i = 0; i < layers.length; i++) {
+        var l = layers[i];
+        var ctx = 0, name = "";
+        try { ctx = Number(call(l, "contextID") || 0); } catch (e) {}
+        try { name = String(call(l, "description") || ""); } catch (e2) {}
+        parts.push(ctx + ":" + name.length);
+      }
+      return layers.length + "/" + parts.join(",");
+    } catch (e3) { return "?"; }
+  }
+
+  // Dựng lại host view theo layer hiện tại. ignoreSig: bỏ qua so sánh (lần đầu). Trả về true
+  // nếu có dựng lại.
+  function refreshFloatLayers(ignoreSig) {
+    var f = st.float;
+    if (!f || !f.container || !f.scene) return false;
+    var sig = layerSignature(f.scene);
+    if (!ignoreSig && sig !== "?" && sig === f.layerSig) {
+      // không đổi: chỉ cập nhật ẩn/hiện cửa sổ bàn phím
+      try { if (st.kbWin) st.kbWin.setHidden_(!st.kbHosts.length || !!st.locked); } catch (e0) {}
+      return false;
+    }
+    f.layerSig = sig;
+    // Bỏ các host view cũ (giữ container), rồi tạo lại theo layer hiện tại.
+    for (var i = 0; i < f.hosts.length; i++) { try { f.hosts[i].removeFromSuperview(); } catch (e) {} }
+    f.hosts = [];
+    clearKbHosts();
+    populateHost(f, f.scene);
+    try { if (st.kbWin) st.kbWin.setHidden_(!st.kbHosts.length || !!st.locked); } catch (e3) {}
+    return true;
+  }
+
+  // Mở cửa sổ nổi cho app; nếu app chưa chạy thì khởi động ở chế độ suspended rồi chờ
+  // scene xuất hiện (giống MilkyWay mw_openInWindow).
+  function openFloat(b) {
+    if (!b) return;
+    var bundle = b.def.bundle;
+    var scene = sceneForBundle(bundle);
+    if (scene) { showFloat(b, scene); return; }
+    if (st.launching[bundle]) return;
+    st.launching[bundle] = { key: b.key, tries: 0 };
+    try {
+      var app = sharedApp();
+      if (responds(app, "launchApplicationWithIdentifier:suspended:")) {
+        app.launchApplicationWithIdentifier_suspended_(bundle, true);
+      }
+    } catch (e) {}
+    // Giữ app không bị treo trong lúc chờ scene (reason BackgroundUI).
+    acquireKeepAlive(bundle);
+    var tries = 0;
+    var poll = every(0.3, function () {
+      try {
+        if (!st.on || !st.launching[bundle]) { poll(); return; }
+        tries++;
+        var sc = sceneForBundle(bundle);
+        if (sc) {
+          poll();
+          delete st.launching[bundle];
+          setSceneForeground(sc, true);
+          if (st.bubbles[b.key]) showFloat(st.bubbles[b.key], sc);
+          return;
+        }
+        if (tries > 40) {            // ~12 s: bỏ, mở app toàn màn hình cho chắc
+          poll();
+          delete st.launching[bundle];
+          releaseKeepAlive(bundle);
+          logOnce("noScene:" + bundle, "ChatHeads: no floating scene for " + bundle + " after launch");
+          openApp(b);
+        }
+      } catch (e2) {}
+    });
+  }
+
+  function showFloat(b, scene) {
+    if (!st.on || !b || !scene) return;
+    // Đóng cửa sổ cũ (nếu khác app) và nhả assertion của app cũ.
+    if (st.float && st.float.key !== b.key) closeFloat(true);
+    var f = st.float && st.float.key === b.key ? st.float : null;
+    if (!f) {
+      f = buildFloatWindow(b, scene);
+      if (!f) { openApp(b); return; }
+    } else {
+      // Dùng lại: cập nhật scene + kích thước
+      f.scene = scene;
+      f.ref = floatSceneFrame(scene);
+      var sz = floatSizeFor(f.ref);
+      f.w = sz[0]; f.h = sz[1];
+      try { f.root.setFrame_([0, 0, f.w, f.h + TITLE_H]); } catch (e) {}
+      try { f.holder.setFrame_([0, TITLE_H, f.w, f.h]); } catch (e1) {}
+      try { f.head.setFrame_([0, 0, f.w, TITLE_H]); } catch (e2) {}
+      try { f.close.setFrame_([f.w - TITLE_H, 0, TITLE_H, TITLE_H]); } catch (e3) {}
+      try { f.title.setFrame_([14, 0, f.w - 60, TITLE_H]); } catch (e4) {}
+      if (f.container) {
+        try {
+          f.container.setFrame_([0, 0, f.ref[0], f.ref[1]]);
+          f.container.setTransform_([f.w / f.ref[0], 0, 0, f.h / f.ref[1], 0, 0]);
+          f.container.setCenter_([f.w / 2, f.h / 2]);
+        } catch (e5) {}
+      }
+    }
+    st.float = f;
+    acquireKeepAlive(b.def.bundle);
+    setSceneForeground(scene, true);
+    refreshFloatLayers(true);
+    // Layer của app có thể xuất hiện muộn hơn cảnh báo foreground: dựng lại sau ít lâu.
+    try {
+      after(0.4, function () {
+        try { if (st.on && st.float === f) { st.floatDirty = true; refreshFloatLayers(false); } } catch (eL) {}
+      });
+    } catch (eL2) {}
+    clampFloat(f);
+    try { f.win.setHidden_(!!st.locked); } catch (e6) {}
+    applyLook();
+  }
+
+  // Đóng cửa sổ nổi. keepApp=false: chỉ ẩn, giữ app chạy (dùng khi tắt tweak); mặc định
+  // nhả assertion + sleep scene.
+  function closeFloat(releaseApp) {
+    var f = st.float;
+    if (!f) return;
+    st.float = null;
+    st.floatDrag = null;
+    try { f.win.setHidden_(true); } catch (e) {}
+    try { if (f.root) f.root.removeFromSuperview(); } catch (eR) {}
+    try {
+      for (var i = 0; i < f.hosts.length; i++) { try { f.hosts[i].removeFromSuperview(); } catch (e0) {} }
+      f.hosts = [];
+      var c = f.container;
+      if (c) { try { if (responds(c, "invalidate")) c.invalidate(); } catch (e2) {} }
+    } catch (e3) {}
+    clearKbHosts();
+    try { if (st.kbWin) st.kbWin.setHidden_(true); } catch (e4) {}
+    if (f.container) { try { f.container.removeFromSuperview(); } catch (e5) {} f.container = null; }
+    if (releaseApp !== false) {
+      try { releaseKeepAlive(f.def.bundle); } catch (e6) {}
+      try { if (f.scene) setSceneForeground(f.scene, false); } catch (e7) {}
+    }
+    if (st.bubbles[f.key]) applyLook();
+  }
+
+  function closeAllFloats() {
+    for (var k in st.launching) { try { releaseKeepAlive(k); } catch (e) {} }
+    st.launching = {};
+    closeFloat(true);
+  }
+
   // ---------------- cảm ứng (gesture recognizer) ----------------
   // Toạ độ tuyệt đối (màn hình dựng đứng) = gốc cửa sổ + toạ độ trong cửa sổ. Cửa sổ di chuyển
   // theo ngón tay nên phép cộng này vẫn đúng dù toạ độ trong cửa sổ thay đổi.
@@ -649,6 +1391,7 @@
       if (!p) return;
       st.drag = { key: b.key, startX: p[0], startY: p[1], bx: b.center[0], by: b.center[1], moved: 0 };
       try { b.view.setAlpha_(Math.max(baseOpacity(), 0.9)); } catch (e2) {}
+      anim(b.view, "transform.scale", 1, 1.12, 0.12, "easeOut");
     } else if (state === 2) {               // Changed
       var d = st.drag;
       if (!d || d.key !== b.key) return;
@@ -670,6 +1413,7 @@
       st.drag = null;
       try { b.view.setAlpha_(baseOpacity()); } catch (e3) {}
       clampBubble(b, state === 3);
+      anim(b.view, "transform.scale", 1.12, 1, 0.16, "easeInEaseOut");
       if (state === 3) haptic();
     }
   }
@@ -678,9 +1422,15 @@
     var state = 0;
     try { state = Number(g.state()); } catch (e) {}
     if (state === 3) {
-      // discrete gesture: action gọi lúc Recognized/Ended. Mở app bằng after() để hook trả về
-      // ngay, không giữ SpringBoard chờ lệnh mở app.
-      after(0.02, function () { try { openApp(b); } catch (e2) {} });
+      // discrete gesture: action gọi lúc Recognized/Ended. Mở cửa sổ nổi bằng after() để hook trả
+      // về ngay, không giữ SpringBoard chờ. Tắt "float" thì mở app toàn màn hình như cũ.
+      try { pop(b.view, 1.2, true); } catch (e0) {}
+      after(0.02, function () {
+        try {
+          if (floatEnabled()) openFloat(b);
+          else openApp(b);
+        } catch (e2) {}
+      });
     }
   }
 
@@ -700,6 +1450,9 @@
         }
         avoidOverlap();
         applyLook();
+        if (st.float) {
+          try { st.float.win.setHidden_(!!st.locked); clampFloat(st.float); } catch (e2) {}
+        }
       }
       // Khoá máy và huy hiệu đổi chậm hơn: kiểm tra cách quãng để bớt lời gọi sang SpringBoard.
       if ((st.ticks % 2) === 0) {
@@ -707,7 +1460,33 @@
         if (locked !== st.locked) {
           st.locked = locked;
           applyLook();
+          if (st.float) { try { st.float.win.setHidden_(!!st.locked); } catch (e4) {} }
+          if (st.kbWin) { try { st.kbWin.setHidden_(!!st.locked); } catch (e5) {} }
         }
+      }
+      // Cửa sổ nổi: giữ scene foreground, đồng bộ layer (bàn phím có thể vừa hiện), và kiểm
+      // tra app còn chạy hay không.
+      if (st.float) {
+        try {
+          if (st.float.scene) setSceneForeground(st.float.scene, true);
+          if (st.floatDirty || (st.ticks % 3) === 0) {
+            st.floatDirty = false;
+            var sc = sceneForBundle(st.float.def.bundle);
+            if (sc) st.float.scene = sc;
+            refreshFloatLayers(false);
+            if (!sc && !appRunning(st.float.def.bundle) && (st.ticks % 6) === 0) {
+              logOnce("floatGone:" + st.float.key, "ChatHeads: app for the floating window is gone - closing it");
+              closeFloat(true);
+            }
+          }
+        } catch (e6) {}
+      }
+      // Chờ app vừa được khởi động: giữ scene foreground và hết hạn thì thôi.
+      for (var lb in st.launching) {
+        try {
+          var sc2 = sceneForBundle(lb);
+          if (sc2) setSceneForeground(sc2, true);
+        } catch (e7) {}
       }
       if ((st.ticks % 4) === 0) refreshBadges();
       st.ticks++;
@@ -732,6 +1511,8 @@
 
   function turnOff() {
     st.on = false;
+    try { closeAllFloats(); } catch (e) {}
+    releaseAllKeepAlive();
     teardown();
   }
 
@@ -740,8 +1521,10 @@
   // Nhận ra cửa sổ (qua tag) và recognizer của tweak; các lời gọi khác đi tiếp bản gốc.
   hook("UIWindow", "addGestureRecognizer:", function (self, orig, g) {
     try {
-      if (!st.attaching && g) {
-        var key = st.byTag[Number(self.tag())];
+      if (!st.attaching && !st.floatAttaching && g) {
+        var tag = Number(self.tag());
+        // 1) bong bóng
+        var key = st.byTag[tag];
         if (key) {
           var rec = st.wins[key];
           var isPan = rec && rec.gestures.pan && g.isEqual_(rec.gestures.pan);
@@ -756,9 +1539,76 @@
             return true;
           }
         }
+        // 2) cửa sổ nổi: kéo thanh tiêu đề, chạm nút đóng
+        if (tag === FTAG && st.float && st.on) {
+          if (floatGesture(st.float, g)) return true;
+        }
       }
     } catch (e) {}
     return orig(g);
+  });
+
+  // ---------------- hook giữ scene sống ----------------
+  // Giống MilkyWay/SplitFloat: hệ thống sẽ hạ scene xuống background (và tháo layer) khi app
+  // không còn là app chính. Với app đang mở trong cửa sổ nổi, ép foreground = YES và đặt
+  // deactivationReasons = 0 để scene luôn ở trạng thái vẽ.
+  //
+  // Lưu ý: orig() không đối số sẽ gọi lại bản gốc với ĐÚNG các tham số gốc, nên completion
+  // (một block, script không truyền được) vẫn tới bản gốc nguyên vẹn. Vì vậy ở đây gọi
+  // orig(settingsMới, ctx) - tham số thứ 3 (completion) giữ nguyên từ frame gốc.
+  hook("FBScene", "updateSettings:withTransitionContext:completion:", function (self, orig, settings, ctx) {
+    try {
+      if (settings && keepForSceneId(sceneId(self))) {
+        var mut = null;
+        try { mut = settings.mutableCopy(); } catch (e0) {}
+        if (mut && responds(mut, "setForeground:")) {
+          call(mut, "setForeground:", true);
+          return orig(mut, ctx);
+        }
+      }
+    } catch (e1) {}
+    return orig();
+  });
+
+  hook("UIMutableApplicationSceneSettings", "setDeactivationReasons:", function (self, orig, reasons) {
+    try {
+      if (reasons !== 0) {
+        var sid = "";
+        try { if (responds(self, "persistenceIdentifier")) sid = String(self.persistenceIdentifier() || ""); } catch (e0) {}
+        if (keepForSceneId(sid)) return orig(0);
+      }
+    } catch (e1) {}
+    return orig(reasons);
+  });
+
+  // Scene của app trong cửa sổ nổi vừa đổi layer (ví dụ bàn phím hiện): chỉ đánh dấu, việc dựng
+  // lại host view làm trong tick (so sánh chữ ký layer để không dựng lại vô ích).
+  hook("FBSceneLayerManager", "_setLayers:", function (self, orig, layers) {
+    var r = orig(layers);
+    try { if (st.on && st.float) st.floatDirty = true; } catch (e0) {}
+    return r;
+  });
+
+  // iOS 26: _UISceneHostingActivationStateHostComponent cũng quyết định scene có được vẽ.
+  // Nếu nó định tắt foreground và app đang được giữ, giữ lại.
+  hook("_UISceneHostingActivationStateHostComponent", "setForeground:", function (self, orig, fg) {
+    try {
+      if (!fg) {
+        var hostScene = null;
+        try { hostScene = self.hostScene(); } catch (e0) {}
+        var sid = "";
+        try { if (hostScene) sid = String(call(hostScene, "identifier") || ""); } catch (e1) {}
+        if (!sid) { try { if (hostScene) sid = String(call(hostScene, "persistentIdentifier") || ""); } catch (e2) {} }
+        if (!sid) {
+          try {
+            var tok = hostScene ? call(hostScene, "identityToken") : null;
+            if (tok) sid = String(call(tok, "identifier") || "");
+          } catch (e3) {}
+        }
+        if (keepForSceneId(sid)) return orig(true);
+      }
+    } catch (e2) {}
+    return orig(fg);
   });
 
   onPrefs(function () {
@@ -777,7 +1627,7 @@
 
   // ---------------- bắt đầu ----------------
   try {
-    log("ChatHeads 1.0 on " + device.model + " (iOS " + device.system + ")");
+    log("ChatHeads 1.1 on " + device.model + " (iOS " + device.system + ")");
     turnOn();
   } catch (e) {
     log("ChatHeads: start: " + errText(e));

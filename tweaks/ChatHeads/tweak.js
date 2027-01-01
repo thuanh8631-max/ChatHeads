@@ -1971,6 +1971,7 @@
       f.root.setFrame_([0, 0, W, H]);
       f.root.setTransform_(rot);
       f.root.setCenter_([winW / 2, winH / 2]);
+      if (f.panel) f.panel.setFrame_([0, 0, W, H]);
       f.holder.setFrame_([0, TITLE_H, W, f.h]);
       f.head.setFrame_([0, 0, W, TITLE_H]);
       if (f.halo) f.halo.setFrame_([0, TITLE_H - 1, W, 1]);
@@ -1978,7 +1979,7 @@
       var tx = 12 + iszT + 8;
       f.title.setFrame_([tx, 0, Math.max(0, W - tx - TITLE_H), TITLE_H]);
       f.close.setFrame_([W - TITLE_H, 0, TITLE_H, TITLE_H]);
-      if (f.resize) f.resize.setFrame_([W - 30, H - 30, 30, 30]);
+      if (f.resize) f.resize.setFrame_([W - 38, H - 38, 30, 30]);
     } catch (e0) {}
     layoutFloatContent(f);
     if (f.launcher) layoutLauncherGrid(f);
@@ -2162,11 +2163,12 @@
     var w = Math.min(sz[0], Math.max(MIN_FLOAT_W, isz2[0] - 16));
     var h = Math.min(sz[1], Math.max(MIN_FLOAT_H, isz2[1] - 16 - TITLE_H));
 
-    // Thẻ giống chat head Messenger: nền trắng, góc bo lớn, bóng đổ mềm; đầu thẻ có icon app +
+    // Thẻ giống chat head Messenger: nền trắng, bo tròn cả 4 góc, bóng đổ mềm; đầu thẻ có icon app +
     // tên app, nút ✕ tròn bên phải. Nội dung app nằm dưới, bo theo góc thẻ.
+    // root là lớp bóng (không cắt), panel là lớp nội dung bo góc và cắt subview.
     var root = call(cls("UIView").alloc(), "initWithFrame:", [0, 0, w, h + TITLE_H]);
-    root.setBackgroundColor_(rgb(1, 1, 1, 1));
-    root.setClipsToBounds_(true);
+    root.setBackgroundColor_(clearColor());
+    root.setClipsToBounds_(false);
     root.setUserInteractionEnabled_(true);
     var rl = root.layer();
     rl.setCornerRadius_(24);
@@ -2175,6 +2177,14 @@
     rl.setShadowRadius_(22);
     rl.setShadowOffset_([0, 10]);
     rl.setMasksToBounds_(false);
+    var panel = call(cls("UIView").alloc(), "initWithFrame:", [0, 0, w, h + TITLE_H]);
+    panel.setBackgroundColor_(rgb(1, 1, 1, 1));
+    panel.setClipsToBounds_(true);
+    panel.setUserInteractionEnabled_(true);
+    var pl = panel.layer();
+    pl.setCornerRadius_(24);
+    pl.setMasksToBounds_(true);
+    root.addSubview_(panel);
 
     // Thanh đầu thẻ: kéo để di chuyển cửa sổ nổi.
     var head = call(cls("UIView").alloc(), "initWithFrame:", [0, 0, w, TITLE_H]);
@@ -2216,16 +2226,16 @@
     xdot.addSubview_(xlab);
     close.addSubview_(xdot);
     head.addSubview_(close);
-    root.addSubview_(head);
+    panel.addSubview_(head);
 
     // Khung chứa nội dung app
     var holder = call(cls("UIView").alloc(), "initWithFrame:", [0, TITLE_H, w, h]);
     holder.setClipsToBounds_(true);
     holder.setBackgroundColor_(rgb(0.95, 0.96, 0.98, 1));
-    root.addSubview_(holder);
+    panel.addSubview_(holder);
 
     // Tay nắm kéo to/nhỏ ở góc dưới-phải của thẻ.
-    var resize = call(cls("UIView").alloc(), "initWithFrame:", [w - 30, h + TITLE_H - 30, 30, 30]);
+    var resize = call(cls("UIView").alloc(), "initWithFrame:", [w - 38, h + TITLE_H - 38, 30, 30]);
     resize.setBackgroundColor_(clearColor());
     resize.setUserInteractionEnabled_(true);
     var rlbl = call(cls("UILabel").alloc(), "initWithFrame:", [2, 2, 26, 26]);
@@ -2234,7 +2244,7 @@
     rlbl.setTextColor_(rgb(0.55, 0.57, 0.62, 1));
     try { rlbl.setFont_(cls("UIFont").systemFontOfSize_(15)); } catch (eR2) {}
     resize.addSubview_(rlbl);
-    root.addSubview_(resize);
+    panel.addSubview_(resize);
 
     win.addSubview_(root);
     // hiện ra bằng hiệu ứng phóng to nhẹ + mờ dần
@@ -2242,7 +2252,7 @@
     anim(root, "opacity", 0, 1, 0.18, "easeOut");
 
     var f = {
-      key: b.key, def: b.def, win: win, root: root, holder: holder, head: head, halo: halo,
+      key: b.key, def: b.def, win: win, root: root, panel: panel, holder: holder, head: head, halo: halo,
       title: title, close: close, scene: scene, ref: ref, container: null, hosts: [],
       w: w, h: h, ix: Math.round((isz2[0] - w) / 2),
       iy: Math.round(Math.max(marginTop(), (isz2[1] - h - TITLE_H) / 2)),
@@ -2811,8 +2821,8 @@
     var sz = launcherSize();
     var w = sz[0], h = sz[1];
     var root = call(cls("UIView").alloc(), "initWithFrame:", [0, 0, w, h + TITLE_H]);
-    root.setBackgroundColor_(rgb(1, 1, 1, 1));
-    root.setClipsToBounds_(true);
+    root.setBackgroundColor_(clearColor());
+    root.setClipsToBounds_(false);
     root.setUserInteractionEnabled_(true);
     var rl = root.layer();
     rl.setCornerRadius_(24);
@@ -2821,6 +2831,14 @@
     rl.setShadowRadius_(22);
     rl.setShadowOffset_([0, 10]);
     rl.setMasksToBounds_(false);
+    var panel = call(cls("UIView").alloc(), "initWithFrame:", [0, 0, w, h + TITLE_H]);
+    panel.setBackgroundColor_(rgb(1, 1, 1, 1));
+    panel.setClipsToBounds_(true);
+    panel.setUserInteractionEnabled_(true);
+    var pl = panel.layer();
+    pl.setCornerRadius_(24);
+    pl.setMasksToBounds_(true);
+    root.addSubview_(panel);
 
     var head = call(cls("UIView").alloc(), "initWithFrame:", [0, 0, w, TITLE_H]);
     head.setBackgroundColor_(rgb(1, 1, 1, 1));
@@ -2862,7 +2880,7 @@
     xdot.addSubview_(xlab);
     close.addSubview_(xdot);
     head.addSubview_(close);
-    root.addSubview_(head);
+    panel.addSubview_(head);
 
     var scroll = call(cls("UIScrollView").alloc(), "initWithFrame:", [0, TITLE_H, w, h]);
     scroll.setBackgroundColor_(rgb(0.95, 0.96, 0.98, 1));
@@ -2870,9 +2888,9 @@
     scroll.setUserInteractionEnabled_(true);
     if (responds(scroll, "setShowsVerticalScrollIndicator:")) call(scroll, "setShowsVerticalScrollIndicator:", true);
     if (responds(scroll, "setAlwaysBounceVertical:")) call(scroll, "setAlwaysBounceVertical:", true);
-    root.addSubview_(scroll);
+    panel.addSubview_(scroll);
 
-    var resize = call(cls("UIView").alloc(), "initWithFrame:", [w - 30, h + TITLE_H - 30, 30, 30]);
+    var resize = call(cls("UIView").alloc(), "initWithFrame:", [w - 38, h + TITLE_H - 38, 30, 30]);
     resize.setBackgroundColor_(clearColor());
     resize.setUserInteractionEnabled_(true);
     var rlbl = call(cls("UILabel").alloc(), "initWithFrame:", [2, 2, 26, 26]);
@@ -2881,13 +2899,13 @@
     rlbl.setTextColor_(rgb(0.55, 0.57, 0.62, 1));
     try { rlbl.setFont_(cls("UIFont").systemFontOfSize_(15)); } catch (eR) {}
     resize.addSubview_(rlbl);
-    root.addSubview_(resize);
+    panel.addSubview_(resize);
 
     win.addSubview_(root);
 
     var isz2 = interfaceSize();
     var f = {
-      launcher: true, key: "apps", def: APPS[0], win: win, root: root, head: head, halo: halo,
+      launcher: true, key: "apps", def: APPS[0], win: win, root: root, panel: panel, head: head, halo: halo,
       title: title, close: close, resize: resize, holder: scroll, container: null,
       scene: null, ref: [w, h], hosts: [], w: w, h: h,
       ix: Math.round((isz2[0] - w) / 2), iy: Math.round((isz2[1] - h - TITLE_H) / 2),
@@ -3385,7 +3403,7 @@
 
   // ---------------- bắt đầu ----------------
   try {
-    log("ChatHeads 1.8.2 on " + device.model + " (iOS " + device.system + ") floatPref=" + floatEnabled() +
+    log("ChatHeads 1.8.3 on " + device.model + " (iOS " + device.system + ") floatPref=" + floatEnabled() +
         " sceneManager=" + (sceneManager() ? "yes" : "none") +
         " hostContainer=" + (cls("_UISceneLayerHostContainerView") ? "yes" : "none") +
         " assertClass=" + (cls("RBSAssertion") ? "yes" : "none") +

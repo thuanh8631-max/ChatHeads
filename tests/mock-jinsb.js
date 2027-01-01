@@ -785,6 +785,8 @@ function gesture(w, kind, state, absX, absY) {
   if (h) h.fn(wrap(w), () => {}, wrap(g));
 }
 function launcherWindow() { return rt.windows.find(w => w._tag === 0x43484164); }
+function panelOf(w) { const root = w.subviews[0]; return root && root.subviews[0]; }
+function headOf(w) { const p = panelOf(w); return p && p.subviews[0]; }
 function openLauncher() {
   const b = bubbles()[0];
   if (b) gesture(b, "tap", 3, b._frame[0] + 28, b._frame[1] + 28);
@@ -797,7 +799,7 @@ function pickApp(bundle) {
   const apps = (rt.apps || []).slice().sort((a, b) => a.name.localeCompare(b.name));
   const idx = apps.findIndex(a => a.bundle === bundle);
   if (idx < 0) throw new Error("app not in list: " + bundle);
-  const root = lw.subviews[0];
+  const root = panelOf(lw);
   const scroll = root.subviews.find(v => v._cls === "UIScrollView");
   const cell = scroll && scroll.subviews.find(v => v._tag === 1000 + idx);
   if (!cell) throw new Error("no cell for " + bundle);
@@ -840,7 +842,7 @@ if (require.main === module) {
     const img = ring && ring.subviews.find(v => v._cls === "UIImageView");
     assert.ok(img && img._image && img._image._fromData, "bong bóng dùng logo từ base64");
     const lw = openLauncher();
-    const head = lw.subviews[0].subviews[0];
+    const head = headOf(lw);
     const logoView = head.subviews.find(v => v._cls === "UIImageView");
     assert.ok(logoView && logoView._image && logoView._image._fromData, "đầu thẻ chọn app dùng logo");
   });
@@ -860,7 +862,7 @@ if (require.main === module) {
     load();
     const lw = openLauncher();
     assert.ok(lw, "có cửa sổ chọn ứng dụng");
-    const root = lw.subviews[0];
+    const root = panelOf(lw);
     const scroll = root.subviews.find(v => v._cls === "UIScrollView");
     assert.strictEqual(scroll.subviews.length, rt.apps.length, "liệt kê đủ app");
     assert.strictEqual(rt.launched, null, "chưa mở app nào");
@@ -933,7 +935,7 @@ if (require.main === module) {
   test("cửa sổ chọn ứng dụng liệt kê tất cả app trong máy", () => {
     load();
     const lw = openLauncher();
-    const root = lw.subviews[0];
+    const root = panelOf(lw);
     const scroll = root.subviews.find(v => v._cls === "UIScrollView");
     assert.strictEqual(scroll.subviews.length, rt.apps.length);
     const names = scroll.subviews.map(cell => {
@@ -946,7 +948,7 @@ if (require.main === module) {
   test("bấm ✕ đóng cửa sổ chọn ứng dụng", () => {
     load();
     const lw = openLauncher();
-    const root = lw.subviews[0];
+    const root = panelOf(lw);
     const head = root.subviews[0];
     const closeBtn = head.subviews.find(v => v._gestures && v._gestures.some(g => g._cls === "UITapGestureRecognizer"));
     const tap = closeBtn._gestures.find(g => g._cls === "UITapGestureRecognizer");
@@ -1101,7 +1103,7 @@ if (require.main === module) {
       openApp("vn.com.vng.zingalo");
       const fw = rt.windows.find(w => w._tag === 0x43484162);
       assert.ok(fw, "có cửa sổ nổi");
-      const root = fw.subviews[0];
+      const root = panelOf(fw);
       const holder = root.subviews.find(v => v._cls === "UIView" && v._tag !== 0x43484154 && v._background);
       const cont = root.subviews.map(v => v.subviews.find(x => x._cls === "_UISceneLayerHostContainerView")).find(Boolean);
       assert.ok(cont, "có container host scene");
@@ -1122,7 +1124,7 @@ if (require.main === module) {
     openApp("vn.com.vng.zingalo");
     const fw = rt.windows.find(w => w._tag === 0x43484162);
     const before = fw._frame.slice();
-    const root = fw.subviews[0];
+    const root = panelOf(fw);
     const head = root.subviews.find(v => v._gestures.length && v._gestures.some(g => g._cls === "UIPanGestureRecognizer"));
     const pan = head && head._gestures.find(g => g._cls === "UIPanGestureRecognizer");
     assert.ok(pan, "cửa sổ nổi có pan trên thanh tiêu đề");
@@ -1145,7 +1147,7 @@ if (require.main === module) {
     newScene("vn.com.vng.zingalo");
     openApp("vn.com.vng.zingalo");
     const fw = rt.windows.find(w => w._tag === 0x43484162);
-    const root2 = fw.subviews[0];
+    const root2 = panelOf(fw);
     const closeBtn = root2.subviews.map(v => v.subviews.find(x => x._gestures && x._gestures.some(g => g._cls === "UITapGestureRecognizer"))).find(Boolean);
     assert.ok(closeBtn, "có nút đóng");
     const tap = closeBtn._gestures.find(g => g._cls === "UITapGestureRecognizer");
@@ -1314,7 +1316,7 @@ if (require.main === module) {
     newScene("vn.com.vng.zingalo");
     openApp("vn.com.vng.zingalo");
     const fw = rt.windows.find(w => w._tag === 0x43484162);
-    const head = fw.subviews[0].subviews[0];
+    const head = headOf(fw);
     const icon = head.subviews.find(v => v._cls === "UIImageView");
     const label = head.subviews.find(v => v._cls === "UILabel");
     assert.ok(icon && label, "có icon và tên app");
@@ -1326,7 +1328,7 @@ if (require.main === module) {
     newScene("vn.com.vng.zingalo");
     openApp("vn.com.vng.zingalo");
     const fw = rt.windows.find(w => w._tag === 0x43484162);
-    const head = fw.subviews[0].subviews[0];
+    const head = headOf(fw);
     const pan = head._gestures.find(g => g._cls === "UIPanGestureRecognizer");
     const h = rt.hooks.find(h => h.cls === "UIWindow" && h.sel === "addGestureRecognizer:");
     const fire = (state, dx) => { pan._state = state; pan._trans = [dx, 0]; h.fn(wrap(fw), () => {}, wrap(pan)); };
@@ -1342,7 +1344,7 @@ if (require.main === module) {
     newScene("vn.com.vng.zingalo");
     openApp("vn.com.vng.zingalo");
     const fw = rt.windows.find(w => w._tag === 0x43484162);
-    const root = fw.subviews[0];
+    const root = panelOf(fw);
     const panViews = root.subviews.filter(v => v._gestures && v._gestures.some(g => g._cls === "UIPanGestureRecognizer"));
     const resize = panViews.find(v => v._frame[1] > 50);
     assert.ok(resize, "có tay nắm đổi kích thước");
@@ -1411,6 +1413,24 @@ if (require.main === module) {
     const f = fw._frame;
     assert.ok(f[1] < before[1], "cửa sổ dời lên");
     assert.ok(f[1] + f[3] <= 516, "cửa sổ nằm trên bàn phím");
+  });
+
+  test("cửa sổ nổi và cửa sổ chọn app bo tròn 4 góc", () => {
+    load();
+    newScene("vn.com.vng.zingalo");
+    openApp("vn.com.vng.zingalo");
+    const fw = rt.windows.find(w => w._tag === 0x43484162);
+    const root = fw.subviews[0];
+    const panel = root.subviews[0];
+    assert.ok(root._layer.shadowOpacity > 0, "root có bóng đổ");
+    assert.strictEqual(panel._layer.cornerRadius, 24, "panel bo góc");
+    assert.strictEqual(panel._layer.masksToBounds, true, "panel cắt subview theo góc bo");
+    assert.ok(panel._clips, "panel clipsToBounds");
+    const lw = openLauncher();
+    const lroot = lw.subviews[0];
+    const lpanel = lroot.subviews[0];
+    assert.strictEqual(lpanel._layer.cornerRadius, 24, "cửa sổ chọn app bo góc");
+    assert.strictEqual(lpanel._layer.masksToBounds, true, "cửa sổ chọn app cắt góc");
   });
 
   test("bong bóng có animation khi dựng và khi chạm", () => {

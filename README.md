@@ -9,6 +9,8 @@ tròn trắng, **logo Δ Delta Store** ở giữa, bóng đổ mềm.
 Đây là một **tweak script của [jinsb](https://github.com/34306/jinsb)**: không cần jailbreak, chỉ
 cần cài jinsb (iOS 27.0 – 27.2.1, arm64e) rồi thêm source này vào app.
 
+**Tác giả:** Trần Hữu Long.
+
 ## Có gì trong bong bóng
 
 - **Một bong bóng Ứng dụng duy nhất** (bật/tắt trong cài đặt), dùng **logo Δ Delta Store**.
@@ -172,8 +174,8 @@ tự ẩn (`whenGone`).
 
 ## Gỡ rối
 
-- Xem **tab Log** của jinsb, tìm các dòng `[JS com.tweakhay.chatheads]` (ví dụ “ChatHeads 1.8.2 on
-  iPhone… floatPref=true…”). Nếu vẫn thấy bản cũ (1.0–1.8.1) thì máy **đang chạy bản cũ**: cài bản
+- Xem **tab Log** của jinsb, tìm các dòng `[JS com.tweakhay.chatheads]` (ví dụ “ChatHeads 1.8.3 on
+  iPhone… floatPref=true…”). Nếu vẫn thấy bản cũ (1.0–1.8.2) thì máy **đang chạy bản cũ**: cài bản
   mới xong phải **Respring** rồi Inject lại mới nạp script mới (jinsb không tự nạp lại script đang
   chạy khi cài bản cập nhật).
 - Chạm bong bóng mà **không thấy cửa sổ nổi nào**: xem Log. Nếu thiếu dòng `ChatHeads: tap …` thì
@@ -184,9 +186,10 @@ tự ẩn (`whenGone`).
     thức lại. Nếu vẫn `no scene layer was drawn`, chạm vào ô “không hiện được” để mở app.
   - `woke, going home=false`: SpringBoard không bấm được Home trên bản iOS này; cửa sổ nổi vẫn được
     dựng nhưng app vẫn ở foreground phía sau.
-- **Bản 1.8/1.8.1/1.8.2:** chỉ còn **một bong bóng Ứng dụng**, dùng logo Δ Delta Store (nhúng base64,
+- **Bản 1.8/1.8.1/1.8.2/1.8.3:** chỉ còn **một bong bóng Ứng dụng**, dùng logo Δ Delta Store (nhúng base64,
   giải mã theo từng khúc để qua giới hạn truyền chuỗi của jinsb). 1.8.2 sửa cửa sổ chọn ứng dụng bị
-  lộn ngược khi xoay ngang. Chạm bong bóng mở cửa sổ nổi liệt kê tất cả app
+  lộn ngược khi xoay ngang; 1.8.3 bo tròn cả 4 góc cửa sổ nổi/cửa sổ chọn app và đổi tác giả thành
+  Trần Hữu Long. Chạm bong bóng mở cửa sổ nổi liệt kê tất cả app
   trong máy (icon + tên, cuộn được); chọn app nào thì mở cửa sổ nổi của app đó. Cửa sổ chọn app cũng
   kéo được, kéo góc ◢ để đổi kích thước, bấm ✕ hoặc chạm bong bóng lần nữa để đóng.
 - **Bản 1.7/1.7.1 sửa:** tên app trong đầu thẻ không còn đè lên icon; đường kẻ dưới đầu thẻ không
@@ -210,11 +213,11 @@ tự ẩn (`whenGone`).
   Log để chỉnh tiếp.
 - **Cửa sổ chọn ứng dụng bị lộn ngược khi xoay ngang:** 1.8.2 dùng đúng chiều xoay của SpringBoard
   cho cửa sổ chọn app (cửa sổ app vẫn dùng chiều của scene). Nếu còn lệch, gửi Log `geometry …`.
-- **Cửa sổ nổi bị đen sau khi cập nhật 1.8.2:** 1.6 chuyển sang view scene thật của SpringBoard để có
+- **Cửa sổ nổi bị đen sau khi cập nhật 1.8.3:** 1.6 chuyển sang view scene thật của SpringBoard để có
   bàn phím; nếu view đó không vẽ, Log sẽ có `view=sceneVC` và `float layers N in scene`. Tắt mục
   **“Dùng view thật của SpringBoard để bàn phím hoạt động”** để quay lại container cũ (bàn phím có
   thể không lên), hoặc gửi Log để mình thêm đường lùi.
-- **Không kéo được góc / không xoay ngang đúng:** kiểm tra đã cài 1.8.2 và Respring+Inject; gửi Log các
+- **Không kéo được góc / không xoay ngang đúng:** kiểm tra đã cài 1.8.3 và Respring+Inject; gửi Log các
   dòng `geometry … windowFollows=…`, `placed at …` và `keyboard … frame=…` để mình biết máy đang ở
   kiểu cửa sổ quay theo giao diện hay không.
 - Bong bóng không hiện: kiểm tra (1) jinsb đã Inject, (2) tweak đã bật ở tab Tweaks, (3) app đó
@@ -245,13 +248,13 @@ node tests/mock-jinsb.js
 ```
 
 Bộ giả lập nhỏ mô phỏng API jinsb (`cls`, `hook`, `pref`, `every`, wrapper) và các lớp UIKit/
-SpringBoard tối thiểu; chạy 43 kiểm tra: tạo bong bóng, tap mở cửa sổ nổi/app, đánh thức app 0
+SpringBoard tối thiểu; chạy 44 kiểm tra: tạo bong bóng, tap mở cửa sổ nổi/app, đánh thức app 0
 layer (đưa ra trước → dựng cửa sổ → về Home), đánh thức bằng SIGCONT, `layers` là NSOrderedSet bọc
 (giống jinsb 2.4), lớp phủ chờ, scene vào container host, dùng view scene thật + gắn bàn phím, kéo
 góc đổi kích thước, xoay ngang (cả khi cửa sổ quay theo giao diện lẫn không), tắt view thật thì lùi
 về container, bàn phím hiện thì cửa sổ né, tên app không đè icon, kéo cửa sổ ra sát mép, chọn app
 trong danh sách mở cửa sổ nổi, chuyển sang app khác, bấm ✕ đóng cửa sổ chọn ứng dụng, cửa sổ chọn
-ứng dụng xoay ngang, logo nhúng sẵn, kéo + bám
+ứng dụng xoay ngang, logo nhúng sẵn, bo tròn 4 góc, kéo + bám
 mép, kéo thanh tiêu đề, nút
 đóng, khởi động app chờ scene, đổi cài đặt, app chưa cài, khoá/mở máy, huy hiệu, bật/tắt tweak,
 hook chuyển tiếp lời gọi lạ, animation. Nó **không** thay thế được việc thử trên máy thật (hành vi
@@ -323,6 +326,8 @@ ChatHeads/
   view được xoay 90°/180° và `floatWindowFrame()` đổi toạ độ giao diện sang toạ độ cửa sổ. Bong bóng,
   vùng kẹp mép, khoảng cách chống chồng và cửa sổ nổi đều tính theo toạ độ giao diện nên đúng ở cả
   hai kiểu. Log có dòng `geometry WxH orientation=… sceneOrientation=… windowFollows=…` mỗi lần đổi hướng.
+- **Bo tròn 4 góc:** mỗi cửa sổ nổi có hai lớp: lớp ngoài giữ bóng đổ (`masksToBounds = NO`) và
+  lớp trong bo góc 24 pt + `masksToBounds = YES` để cắt cả đầu thẻ, nội dung và tay nắm theo góc bo.
 - **Né bàn phím:** phát hiện layer bàn phím trong scene (`isKeyboardLayer`) hoặc
   `medusaHostedKeyboardWindowController`; lấy khung bàn phím từ
   `UIKeyboard defaultFrameForInterfaceOrientation:`/cửa sổ bàn phím; thu nhỏ chiều cao và dời cửa sổ

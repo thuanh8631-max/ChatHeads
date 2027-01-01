@@ -158,6 +158,12 @@ SpringBoard.
     UIView + 63 gesture mỗi bảng), cả bảng dùng **1 tap gesture** rồi tính swatch theo toạ độ. Bỏ
     **shadow lớn của panel** (chỉ giữ viền hairline) để giảm tải GPU khi mở menu. Màu vẫn mặc định
     đỏ/cam; 3 ô cuối là trắng/xám/đen.
+  - **4.12:** mở/đóng menu nhiều lần không còn dựng lại toàn bộ nội dung tab. `openPanel` giữ lại
+    `MENU.content` nếu đúng tab (`contentTab`); chỉ xoá/dựng lại khi đổi tab, khi switch đổi bố cục
+    (ví dụ ESP Line bật/tắt) hoặc khi panel bị build lại. Trước đây mỗi lần mở là xoá + tạo lại
+    hàng trăm UIView/CAShapeLayer/gesture nên mở/đóng nhiều lần làm tụt FPS; nay chỉ remove/add
+    panel view + animation vào/ra. Khi mở lại vẫn cập nhật lại switch `key=` và dòng trạng thái ESP
+    ở tab HỆ THỐNG (Camera...).
   - **Tắt ghi log mặc định:** `logd` không ghi gì khi `LOG_ON=false` nên không có dòng log nào,
     không lưu bộ đệm (nút "Sao chép log" chỉ còn phần tiêu đề). Bật lại bằng công tắc **"Ghi log
     chẩn đoán"** trong tab HỆ THỐNG, hoặc bật switch `log` trong cấu hình jinsb.

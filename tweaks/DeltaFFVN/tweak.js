@@ -17,7 +17,7 @@
 (function () {
   "use strict";
 
-  var VERSION = "4.11";
+  var VERSION = "4.12";
   var LOG_ON = false;                   // tắt ghi log (bật lại bằng công tắc trong tab HỆ THỐNG)
   var TAG = 0x444C5441;                 // "DLTA"
   var ACCENT = [1.0, 0.34, 0.18];       // ember cam đỏ
@@ -234,7 +234,8 @@
   // tab trượt, công tắc trượt knob, slider nút kim cương.
   var ROW = 40, SLIDER_ROW = 52, CHOICE_ROW = 28, COLOR_ROW = 194, COLOR_SW = 18, COLOR_GAP = 3, COLOR_COLS = 7, CARD_TITLE = 26, CARD_GAP = 10, COL_GAP = 12;
   var HEAD_H = 54, FOOT_H = 30, RAIL_W = 136;
-  var MENU = { tab: 0, tabs: ["ESP", "GIAO DIỆN", "MÀU", "HỆ THỐNG"], content: null, tabViews: [], rail: [], foot: null,
+  var MENU = { tab: 0, tabs: ["ESP", "GIAO DIỆN", "MÀU", "HỆ THỐNG"], content: null, contentTab: -1,
+               statusInfo: null, tabViews: [], rail: [], foot: null,
                switches: {}, w: 0, h: 0, indicator: null, prevTab: 0, railY: 0 };
   // Từng phần của ESP bật/tắt riêng trong tab ESP (khung, tên, số thứ tự, máu, khoảng cách).
   var OPTS = { box: true, name: true, num: true, hp: true, dist: true, line: false, count: true, linePos: 0, boxColor: 0, lineColor: 1, size: null, opacity: null };
@@ -608,6 +609,7 @@
     if (title) { title.setFrame_([12, 4, w - 26, 19]); row.addSubview_(title); }
     var desc = textLabel(item.desc || "", 11, C_MUT, null, 0);
     if (desc) { desc.setFrame_([12, 22, w - 26, 15]); row.addSubview_(desc); }
+    if (item.id === "espStatus" && title && desc) MENU.statusInfo = { title: title, desc: desc };
     if (item.action) addGesture(row, "tap", tapHandler(function () { item.action(); popAnim(row, 0.99, 0.16); }));
     parent.addSubview_(row);
     return ROW;
@@ -875,7 +877,7 @@
         { kind: "info", title: "Delta Client v" + VERSION, desc: "Free Fire VN · com.garena.ffvn" },
         { kind: "info", title: (device.model || "?") + " · iOS " + (device.system || "?"), desc: st.sw + "×" + st.sh + " pt" },
         { kind: "info", title: toolsOf() ? "il2cpp tools: sẵn sàng" : "il2cpp tools: thiếu", desc: "__jinsb.tools / __memory" },
-        { kind: "info", title: ESP.status || "ESP: tắt",
+        { kind: "info", id: "espStatus", title: ESP.status || "ESP: tắt",
           desc: "Camera " + (ESP.camPick ? "đã bắt" : "chưa bắt") + " · allCameras" }
       ] }
     ];
@@ -1079,6 +1081,8 @@
     h = Math.min(h, st.sh - 24);
     MENU.w = w; MENU.h = h;
     MENU.content = null;
+    MENU.contentTab = -1;
+    MENU.statusInfo = null;
     var v = cls("UIView").alloc().initWithFrame_([0, 0, w, h]);
     if (!v) return null;
     v.setTag_(TAG + 2);
@@ -1185,7 +1189,9 @@
   function buildContent(slideDir) {
     var p = st.panel;
     if (!p) return;
-    MENU.buildingContent = true;   // gesture tạo trong đây là của nội dung, sẽ dọn khi đổi tab/đóng
+    MENU.buildingContent = true;   // gesture tạo trong đây là của nội dung, sẽ dọn khi đổi tab
+    MENU.contentTab = -1;
+    MENU.statusInfo = null;
     try {
       var cw = p.w - RAIL_W - 28;
       var ch = p.h - HEAD_H - FOOT_H - 20;
@@ -1214,6 +1220,7 @@
       }
       p.view.addSubview_(c);
       MENU.content = c;
+      MENU.contentTab = MENU.tab;
       // Chuyển tab: nội dung trượt nhẹ + thẻ hiện so le.
       try {
         if (slideDir) caAnim(c, "transform.translation.x", slideDir, 0, 0.22, "easeOut", "delta.content");
@@ -2410,10 +2417,22 @@
     if (!st.panel) return;
     st.open = true;
     win.addSubview_(st.panel.view);
-    // Mở lại panel: tháo nội dung cũ (nếu có) trước khi dựng mới, tránh chồng view + rò bộ nhớ.
-    if (MENU.content) { try { MENU.content.removeFromSuperview(); } catch (eC) {} MENU.content = null; }
-    purgeContentGestures();
-    buildContent(0);
+    // Mở lại panel: giữ nguyên nội dung của tab đang đứng. Đây là chỗ chính gây tụt FPS khi
+    // đóng/mở menu nhiều lần: trước đây mỗi lần mở đều xoá rồi dựng lại hàng trăm view/layer/gesture.
+    // Chỉ dựng lại khi chưa có nội dung hoặc tab đã đổi.
+    if (!(MENU.content && MENU.contentTab === MENU.tab)) {
+      if (MENU.content) { try { MENU.content.removeFromSuperview(); } catch (eC) {} MENU.content = null; }
+      purgeContentGestures();
+      buildContent(0);
+    }
+    try { updateSwitches(); } catch (eSw) {}
+    if (MENU.statusInfo) {
+      var stt = ESP.status || (featureOn("esp") ? "ESP: đang chạy" : "ESP: tắt");
+      try { if (MENU.statusInfo.title) MENU.statusInfo.title.setText_(stt); } catch (eS1) {}
+      try {
+        if (MENU.statusInfo.desc) MENU.statusInfo.desc.setText_("Camera " + (ESP.camPick ? "đã bắt" : "chưa bắt") + " · allCameras");
+      } catch (eS2) {}
+    }
     if (MENU.foot) {
       try { MENU.foot.setText_(ESP.status || (featureOn("esp") ? "ESP: đang chạy" : "ESP: tắt")); } catch (eF) {}
       try { if (MENU.paintStatus) MENU.paintStatus(ESP.status || (featureOn("esp") ? "ESP: đang chạy" : "ESP: tắt")); } catch (eF2) {}
@@ -2595,6 +2614,9 @@
     st.btn = null;
     st.panel = null;
     st.drag = null;
+    MENU.content = null;
+    MENU.contentTab = -1;
+    MENU.statusInfo = null;
     st.gestures = {};   // view đã tháo hết: bỏ luôn registry gesture để không giữ view/closure
     if (st.timer) { try { st.timer(); } catch (e2) {} st.timer = null; }
   }

@@ -108,8 +108,9 @@ SpringBoard.
   Đọc lại danh sách + toạ độ mọi player mỗi ~30 ms, HP ~100 ms, camera ~500 ms (cách đọc trực tiếp
   như 4.4). Cần jinsb 2.4+ vì phải có `__jinsb.tools` (C/F/mem) và `__memory`/`__address`.
   - Tab ESP có công tắc riêng cho từng phần: `ESP BOX`, `ESP Tên`, `ESP Số thứ tự`, `ESP Xương`,
-    `ESP Máu`, `ESP Khoảng cách`, `ESP Line`, `ESP Đếm địch`. Tab **MÀU** có 2 thẻ chọn màu cho
-    khung và line (63 màu mỗi bên), áp dụng ngay khi chọn.
+    `ESP Máu`, `ESP Khoảng cách`, `ESP Line`, `ESP Đếm địch`. Tab **MÀU** có 4 thẻ chọn màu:
+    **BOX / LINE / XƯƠNG / KHOẢNG CÁCH** (63 màu mỗi bảng), áp dụng ngay khi chọn; 4 bảng xếp
+    2×2 nên tab MÀU dùng `UIScrollView`, vuốt dọc để xem bảng xương và khoảng cách.
   - Bảng tên là hình chữ nhật nền đen trong suốt đặt trên khung: ô số thứ tự nền xanh ở đầu
     (1, 2, 3…), tên người chơi chữ trắng căn giữa; khoảng cách (`m`) nằm dưới khung.
   - Thanh máu bên trái; khung viền đỏ; mọi phần đều ẩn/hiện độc lập theo công tắc.
@@ -167,8 +168,8 @@ SpringBoard.
   - **4.13:** thêm **ESP Xương** (mặc định tắt, tab ESP): đọc 12 bone của Player
     (`get_HipsBoneTransform`, `get_SpineBoneTransform`, `get_NeckBone`, `get_HeadBoneTransform`,
     arm/hand/leg/foot left/right), nối thành skeleton. Cả bộ xương gom vào **1 `UIBezierPath` + 1
-    `CAShapeLayer`** toàn màn hình (không tạo view/gesture cho từng xương); màu xương dùng chung
-    màu ESP Box. Mỗi lần đọc nặng (30 Hz) tốn thêm 24 lời gọi il2cpp/player nên mặc định tắt,
+    `CAShapeLayer`** toàn màn hình (không tạo view/gesture cho từng xương); màu xương ban đầu
+    dùng chung màu ESP Box (4.17 tách bảng màu riêng). Mỗi lần đọc nặng (30 Hz) tốn thêm 24 lời gọi il2cpp/player nên mặc định tắt,
     bật khi cần. Hàng `ESP Xương` dùng hàng switch thấp 36 pt để card 5 switch vẫn vừa màn 375 pt.
   - **4.14:** đổi hình ESP Xương sang kiểu người que như hình mẫu: đầu là khung bo tròn, cổ nối
     xuống thanh vai, thanh vai nối `armL-armR`, cột sống đi qua `spine/hips` tới giữa hông, thanh
@@ -181,6 +182,10 @@ SpringBoard.
     hand/foot trùng với arm/leg) thì đẩy arm/leg làm khớp giữa, lấy parent của nó làm vai/hông.
     Không lấy được parent thì fallback nối thẳng như cũ. Mảng bones của target tăng từ 12 lên 16
     điểm; log ESP có thêm `parent=yes/no`.
+  - **4.17:** thêm 2 bảng màu **MÀU ESP XƯƠNG** và **MÀU ESP KHOẢNG CÁCH** vào tab MÀU. Tab MÀU
+    có 4 bảng 63 màu, xếp 2×2 trong `UIScrollView` (vuốt dọc để xem 2 bảng dưới). Màu xương tách
+    riêng khỏi màu box (mặc định đỏ); màu khoảng cách mặc định trắng (index 60), đổi text màu ngay
+    cho các khung đang vẽ. Bảng màu xương/khoảng cách dùng cùng `ESP_COLORS`.
   - **4.16:** sửa đầu xương phình to khi địch ở xa: bỏ mức tối thiểu 7 px, kích thước đầu co
     theo bề rộng thanh vai / chiều dài thân, tối thiểu 2 px và cap theo `0.55 × thân`; thiếu số
     liệu thì dùng khoảng cách head-neck. Đồng thời ESP Xương được chiếu lại **mỗi khung** bằng

@@ -121,6 +121,8 @@ function baseCall(o, sel, args) {
     case "CGPath": return o._proxy;
     case "appendPath:": (o._pathOps = o._pathOps || []).push(["A", args[0]]); return undefined;
     case "setPath:": o._path = args[0]; return undefined;
+    case "setContentSize:": o._contentSize = args[0].slice(); return undefined;
+    case "contentSize": return (o._contentSize || [0, 0]).slice();
     case "path": return o._path;
     case "setFillColor:": o._fillColor = args[0]; return undefined;
     case "setStrokeColor:": o._strokeColor = args[0]; return undefined;
@@ -159,7 +161,7 @@ const classes = {
   UIView: true, UIWindow: true, UILabel: true, UIColor: true, UIFont: true,
   UIGestureRecognizer: true, UITapGestureRecognizer: true, UIPanGestureRecognizer: true,
   UIApplication: true, UIScreen: true, UIImpactFeedbackGenerator: true,
-  CAShapeLayer: true, UIBezierPath: true
+  CAShapeLayer: true, UIBezierPath: true, UIScrollView: true
 };
 
 function cls(name) {
@@ -542,15 +544,25 @@ assert.ok(findByText(panel, "ESP: thiếu image") || true, "chân menu có trạ
 tapView(findByText(panel, "MÀU")._superview);
 assert.ok(findByText(panel, "MÀU ESP BOX"), "tab Màu có thẻ box");
 assert.ok(findByText(panel, "MÀU ESP LINE"), "tab Màu có thẻ line");
-let rowBox = null, rowLine = null;
+assert.ok(findByText(panel, "MÀU ESP XƯƠNG"), "tab Màu có thẻ xương");
+assert.ok(findByText(panel, "MÀU ESP KHOẢNG CÁCH"), "tab Màu có thẻ khoảng cách");
+let colorScroll = null;
+walk(panel, v => { if (!colorScroll && v._cls === "UIScrollView") colorScroll = v; });
+assert.ok(colorScroll, "tab Màu có UIScrollView");
+assert.ok(colorScroll._contentSize && colorScroll._contentSize[1] > colorScroll._frame[3], "tab Màu cuộn được 4 bảng màu");
+let rowBox = null, rowLine = null, rowBone = null, rowDist = null;
 walk(panel, v => {
   if (v._tag === 0x434F4E00) rowBox = v;
   if (v._tag === 0x434F4E01) rowLine = v;
+  if (v._tag === 0x434F4E02) rowBone = v;
+  if (v._tag === 0x434F4E03) rowDist = v;
 });
-assert.ok(rowBox && rowLine, "có bảng màu box/line");
+assert.ok(rowBox && rowLine && rowBone && rowDist, "có đủ 4 bảng màu box/line/xương/khoảng cách");
 const gBoxColor = findGesture(rowBox, "UITapGestureRecognizer");
 const gLineColor = findGesture(rowLine, "UITapGestureRecognizer");
-assert.ok(gBoxColor && gLineColor, "bảng màu có tap gesture");
+const gBoneColor = findGesture(rowBone, "UITapGestureRecognizer");
+const gDistColor = findGesture(rowDist, "UITapGestureRecognizer");
+assert.ok(gBoxColor && gLineColor && gBoneColor && gDistColor, "4 bảng màu có tap gesture");
 const colorPoint = (row) => {
   const w = row._frame[2];
   const gx = Math.max(12, Math.floor((w - (7 * 18 + 6 * 3)) / 2));
@@ -559,6 +571,10 @@ const colorPoint = (row) => {
 fire(gBoxColor, 3, colorPoint(rowBox));
 runTimers(rt.now + 100);
 fire(gLineColor, 3, colorPoint(rowLine));
+runTimers(rt.now + 100);
+fire(gBoneColor, 3, colorPoint(rowBone));
+runTimers(rt.now + 100);
+fire(gDistColor, 3, colorPoint(rowDist));
 runTimers(rt.now + 100);
 assert.ok(!rt.logs.some(l => l.includes("ESP tick:")), "đổi màu không lỗi runtime");
 

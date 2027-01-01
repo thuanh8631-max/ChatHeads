@@ -17,7 +17,7 @@
 (function () {
   "use strict";
 
-  var VERSION = "4.16";
+  var VERSION = "4.17";
   var LOG_ON = false;                   // tắt ghi log (bật lại bằng công tắc trong tab HỆ THỐNG)
   var TAG = 0x444C5441;                 // "DLTA"
   var ACCENT = [1.0, 0.34, 0.18];       // ember cam đỏ
@@ -238,7 +238,7 @@
                statusInfo: null, tabViews: [], rail: [], foot: null,
                switches: {}, w: 0, h: 0, indicator: null, prevTab: 0, railY: 0 };
   // Từng phần của ESP bật/tắt riêng trong tab ESP (khung, tên, số thứ tự, máu, khoảng cách).
-  var OPTS = { box: true, name: true, num: true, hp: true, dist: true, line: false, count: true, bones: false, linePos: 0, boxColor: 0, lineColor: 1, size: null, opacity: null };
+  var OPTS = { box: true, name: true, num: true, hp: true, dist: true, line: false, count: true, bones: false, linePos: 0, boxColor: 0, lineColor: 1, boneColor: 0, distColor: 60, size: null, opacity: null };
 
   var C_INK = rgb(0.032, 0.036, 0.05, 0.965);
   var C_SURF = rgb(0.055, 0.064, 0.088, 0.92);
@@ -872,6 +872,16 @@
           { kind: "colors", palette: ESP_COLORS, rowTag: 0x434F4E01,
             get: function () { return OPTS.lineColor === undefined ? 1 : OPTS.lineColor; },
             set: function (v) { OPTS.lineColor = v; applyEspColors(); } }
+        ] },
+        { title: "MÀU ESP XƯƠNG", items: [
+          { kind: "colors", palette: ESP_COLORS, rowTag: 0x434F4E02,
+            get: function () { return OPTS.boneColor || 0; },
+            set: function (v) { OPTS.boneColor = v; applyEspColors(); } }
+        ] },
+        { title: "MÀU ESP KHOẢNG CÁCH", items: [
+          { kind: "colors", palette: ESP_COLORS, rowTag: 0x434F4E03,
+            get: function () { return OPTS.distColor === undefined ? 60 : OPTS.distColor; },
+            set: function (v) { OPTS.distColor = v; applyEspColors(); } }
         ] }
       ];
     }
@@ -1205,7 +1215,7 @@
     try {
       var cw = p.w - RAIL_W - 28;
       var ch = p.h - HEAD_H - FOOT_H - 20;
-      var c = cls("UIView").alloc().initWithFrame_([RAIL_W + 14, HEAD_H + 10, cw, ch]);
+      var c = cls("UIView").alloc().initWithFrame_([0, 0, cw, ch]);
       if (!c) return;
       c.setBackgroundColor_(clearColor());
       c.setUserInteractionEnabled_(true);
@@ -1228,12 +1238,35 @@
           y += cardHeight(cols[k][j].items) + CARD_GAP;
         }
       }
-      p.view.addSubview_(c);
-      MENU.content = c;
-      MENU.contentTab = MENU.tab;
+      // Tab MÀU có 4 bảng màu nên cao hơn vùng nội dung: đặt 2 cột vào UIScrollView
+      // để vuốt dọc xem 2 bảng phía dưới. Các tab khác vẫn là 1 view tĩnh.
+      var contentTop = c;
+      var contentH = Math.max(ch, Math.max(hs[0], hs[1]) - CARD_GAP);
+      if (MENU.tab === 2) {
+        var sv = cls("UIScrollView").alloc().initWithFrame_([RAIL_W + 14, HEAD_H + 10, cw, ch]);
+        if (sv) {
+          sv.setBackgroundColor_(clearColor());
+          sv.setUserInteractionEnabled_(true);
+          sv.setShowsVerticalScrollIndicator_(true);
+          sv.setScrollEnabled_(true);
+          c.setFrame_([0, 0, cw, contentH]);
+          sv.setContentSize_([cw, contentH]);
+          sv.addSubview_(c);
+          p.view.addSubview_(sv);
+          MENU.content = sv;
+          MENU.contentTab = MENU.tab;
+          contentTop = sv;
+        }
+      }
+      if (contentTop === c) {
+        c.setFrame_([RAIL_W + 14, HEAD_H + 10, cw, ch]);
+        p.view.addSubview_(c);
+        MENU.content = c;
+        MENU.contentTab = MENU.tab;
+      }
       // Chuyển tab: nội dung trượt nhẹ + thẻ hiện so le.
       try {
-        if (slideDir) caAnim(c, "transform.translation.x", slideDir, 0, 0.22, "easeOut", "delta.content");
+        if (slideDir) caAnim(contentTop, "transform.translation.x", slideDir, 0, 0.22, "easeOut", "delta.content");
         for (var q = 0; q < views.length; q++) {
           (function (view, idx) {
             try { view.setAlpha_(0); } catch (eA) {}
@@ -1861,7 +1894,7 @@
       if (plateV) plateV.addSubview_(name);
     }
     // Khoảng cách: nằm dưới khung, căn giữa, nhỏ và có bóng đổ.
-    var dist = makeLabel("", 10, rgb(1, 1, 1, 0.9), false, 1);
+    var dist = makeLabel("", 10, espColor(OPTS.distColor, 0.9), false, 1);
     if (dist) {
       dist.setFrame_([-45, 0, 90, 13]);
       try {
@@ -1921,7 +1954,7 @@
     try {
       L.setFrame_([0, 0, st.sw, st.sh]);
       L.setFillColor_(clearColor().CGColor());
-      L.setStrokeColor_(espColor(OPTS.boxColor, 0.9).CGColor());
+      L.setStrokeColor_(espColor(OPTS.boneColor, 0.9).CGColor());
       L.setLineWidth_(1.25);
       L.setLineCap_("round");
       L.setLineJoin_("round");
@@ -1943,13 +1976,15 @@
   function applyEspColors() {
     var boxCol = espColor(OPTS.boxColor, 0.95).CGColor();
     var lineCol = espColor(OPTS.lineColor, 0.8);
-    try { if (ESP.boneLayer) ESP.boneLayer.setStrokeColor_(espColor(OPTS.boxColor, 0.9).CGColor()); } catch (eBoneCol) {}
+    var distCol = espColor(OPTS.distColor, 0.9);
+    try { if (ESP.boneLayer) ESP.boneLayer.setStrokeColor_(espColor(OPTS.boneColor, 0.9).CGColor()); } catch (eBoneCol) {}
     var arr = ESP.boxes || [];
     for (var i = 0; i < arr.length; i++) {
       var b = arr[i];
       if (!b) continue;
       try { if (b.view) b.view.layer().setBorderColor_(boxCol); } catch (e1) {}
       try { if (b.line) b.line.setBackgroundColor_(lineCol); } catch (e2) {}
+      try { if (b.dist) b.dist.setTextColor_(distCol); } catch (e3) {}
     }
   }
 

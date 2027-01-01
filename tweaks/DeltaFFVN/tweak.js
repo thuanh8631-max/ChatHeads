@@ -17,7 +17,7 @@
 (function () {
   "use strict";
 
-  var VERSION = "4.15";
+  var VERSION = "4.16";
   var LOG_ON = false;                   // tắt ghi log (bật lại bằng công tắc trong tab HỆ THỐNG)
   var TAG = 0x444C5441;                 // "DLTA"
   var ACCENT = [1.0, 0.34, 0.18];       // ember cam đỏ
@@ -2161,9 +2161,13 @@
       var swd = (armL && armR) ? dist(armL, armR) : 0;
       var torsoLen = (sc && pc) ? dist(sc, pc) : 0;
       var hh = 0, hw = 0;
-      if (swd > 2) hh = clamp(swd * 0.58, 7, 100);
-      else if (torsoLen > 2) hh = clamp(torsoLen * 0.42, 7, 100);
-      else hh = 12;
+      // Không có ngưỡng tối thiểu lớn: ở xa đầu phải co theo thân, không phình ra.
+      if (swd > 0.5) hh = swd * 0.58;
+      else if (torsoLen > 0.5) hh = torsoLen * 0.42;
+      else if (head && neck) hh = dist(head, neck) * 1.8;
+      if (torsoLen > 0.5) hh = Math.min(hh, torsoLen * 0.55);
+      if (!(hh > 0.5)) hh = 2;
+      hh = Math.max(2, Math.min(96, hh));
       hw = hh * 0.94;
       // Đầu: dùng head bone nếu có và nằm trên vai; nếu không thì dựng theo neck/vai.
       var hc = head;
@@ -2606,7 +2610,10 @@
       var P = ESP.P || [];
       var haveMat = V.length === 16 && P.length === 16;
       var drawn = drawTargets(now, V, P, haveMat);
-      if (heavy) drawBones(now, ESP.targets, V, P, haveMat);
+      // Vẽ xương mỗi khung bằng ma trận camera hiện tại (giống ESP box), không chờ nhịp đọc
+      // target 30 Hz; nếu chỉ cập nhật lúc heavy thì xương bị rung/trễ so với khung.
+      if (OPTS.bones && ESP.boneLayer) drawBones(now, ESP.targets, V, P, haveMat);
+      else if (ESP.boneLayer && !ESP.boneHidden) hideBones();
 
       // Đo chi phí thật của vòng ESP (đưa vào log mỗi 1,5 s để theo dõi trên máy).
       var spent = Date.now() - t0;

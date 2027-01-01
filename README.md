@@ -23,21 +23,27 @@ Cần: iPhone đã cài **jinsb** bản arm64e (cài IPA trực tiếp, **không
 
 ### Cách 1 (khuyến nghị): đưa source lên web, thêm vào app
 
-1. Build lại source (cần Python 3 có trong macOS; thư mục `public/` trong repo này đã build sẵn,
+1. Build lại source (cần Python 3 có trong macOS; thư mục `docs/` trong repo này đã build sẵn,
    chỉ cần build lại nếu bạn sửa `tweak.js`):
 
    ```sh
    ./build.sh /đường-dẫn/jinsb
-   # tương đương: python3 /đường-dẫn/jinsb/tools/make_source.py . -o public
+   # tương đương: python3 /đường-dẫn/jinsb/tools/make_source.py . -o docs
    ```
 
-   Kết quả là thư mục `public/` gồm `repo.json`, `packages/…`, `icons/…`.
+   Kết quả là thư mục `docs/` gồm `repo.json`, `packages/…`, `icons/…`.
 
-2. Đưa `public/` lên một web server HTTPS (GitHub Pages, Cloudflare Pages, …) hoặc một server
+   **Nếu bạn đưa code lên GitHub:** bật **Settings → Pages → Source: Deploy from a branch →
+   Branch: `main`, folder `/docs` → Save**. Sau ít phút, địa chỉ source để nhập vào jinsb là
+   `https://<tài-khoản>.github.io/<tên-repo>/` (hoặc dùng trực tiếp
+   `https://<tài-khoản>.github.io/<tên-repo>/repo.json`). File `docs/.nojekyll` đã có sẵn để
+   Pages phục vụ đúng các file JSON.
+
+2. Đưa `docs/` lên một web server HTTPS (GitHub Pages, Cloudflare Pages, …) hoặc một server
    trong mạng LAN. Ví dụ thử nhanh trên máy Mac:
 
    ```sh
-   cd public && python3 -m http.server 8000
+   cd docs && python3 -m http.server 8000
    ```
 
 3. Trên iPhone, mở **jinsb → tab Sources → nút +**, nhập địa chỉ đã serve, ví dụ:
@@ -142,7 +148,7 @@ ChatHeads/
 │   ├── package.json             # id, tên, cài đặt
 │   ├── tweak.js                 # code tweak
 │   └── icon.png                 # icon tweak
-├── public/                      # (sinh ra khi build) repo.json + packages/ + icons/
+├── docs/                        # (sinh ra khi build) repo.json + packages/ + icons/
 │                              #   — đã build sẵn trong thư mục này, có thể đem đi serve ngay
 ├── tests/mock-jinsb.js          # giả lập API jinsb + test logic
 └── README.md

@@ -1502,6 +1502,30 @@ if (require.main === module) {
     }
   });
 
+  test("nút xoay thủ công xoay nội dung app 90 độ mỗi lần bấm", () => {
+    load();
+    newScene("vn.com.vng.zingalo");
+    openApp("vn.com.vng.zingalo");
+    const fw = rt.windows.find(w => w._tag === 0x43484162);
+    const head = headOf(fw);
+    const rotateBtn = head.subviews.find(v => v._gestures && v._gestures.length &&
+      v.subviews.some(s => s.subviews && s.subviews.some(x => x._cls === "UILabel" && x._text === "↻")));
+    assert.ok(rotateBtn, "có nút xoay ↻");
+    const g = rotateBtn._gestures.find(x => x._cls === "UITapGestureRecognizer");
+    const h = rt.hooks.find(h => h.cls === "UIWindow" && h.sel === "addGestureRecognizer:");
+    const holder = panelOf(fw).subviews[1];
+    const cont = holder.subviews.find(v => v._cls === "_UISceneLayerHostContainerView");
+    g._state = 3;
+    h.fn(wrap(fw), () => {}, wrap(g));
+    advance(60);
+    assert.ok(/rotate Zalo 90/.test(rt.logs.join("\n")), "đã xoay 90 độ");
+    assert.ok(Math.abs(cont._transform[0]) < 1e-6 && cont._transform[1] > 0, "nội dung xoay 90°");
+    g._state = 3;
+    h.fn(wrap(fw), () => {}, wrap(g));
+    advance(60);
+    assert.ok(Math.abs(cont._transform[0]) > 0 && cont._transform[1] < 1e-6, "xoay tiếp 180°");
+  });
+
   test("bong bóng có animation khi dựng và khi chạm", () => {
     load();
     assert.ok(rt.animated.length > 0, "bong bóng có hiệu ứng vào");

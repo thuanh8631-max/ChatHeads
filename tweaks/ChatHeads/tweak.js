@@ -1904,7 +1904,13 @@
     var nW, nH;
     if (contentLandscape === refLandscape) { nW = ref[0]; nH = ref[1]; }
     else { nW = ref[1]; nH = ref[0]; }
-    var scale = Math.min(f.w / nW, f.h / nH);
+    var baseW = f.usingSceneView ? nW : ref[0];
+    var baseH = f.usingSceneView ? nH : ref[1];
+    var angle = ((f.manualRotation || 0) % 360) * Math.PI / 180;
+    var c = Math.cos(angle), s = Math.sin(angle);
+    var boxW = Math.abs(c) > 0.5 ? baseW : baseH;
+    var boxH = Math.abs(c) > 0.5 ? baseH : baseW;
+    var scale = Math.min(f.w / boxW, f.h / boxH);
     try {
       var cl = f.container.layer();
       cl.setCornerRadius_(24 / (scale || 1));
@@ -1913,17 +1919,17 @@
     } catch (eC) {}
     try {
       f.container.setTransform_([1, 0, 0, 1, 0, 0]);
-      if (f.usingSceneView) {
-        f.container.setFrame_([0, 0, nW, nH]);
-        f.container.setTransform_([scale, 0, 0, scale, 0, 0]);
-        f.container.setCenter_([f.w / 2, f.h / 2]);
-        if (f.inner) { try { f.inner.setFrame_([0, 0, nW, nH]); } catch (e1) {} }
-      } else {
-        f.container.setFrame_([0, 0, ref[0], ref[1]]);
-        f.container.setTransform_([scale, 0, 0, scale, 0, 0]);
-        f.container.setCenter_([f.w / 2, f.h / 2]);
-      }
+      f.container.setFrame_([0, 0, baseW, baseH]);
+      f.container.setTransform_([c * scale, s * scale, -s * scale, c * scale, 0, 0]);
+      f.container.setCenter_([f.w / 2, f.h / 2]);
+      if (f.usingSceneView && f.inner) { try { f.inner.setFrame_([0, 0, nW, nH]); } catch (e1) {} }
     } catch (e2) {}
+  }
+  function rotateFloatContent(f) {
+    if (!f || f.launcher) return;
+    f.manualRotation = ((f.manualRotation || 0) + 90) % 360;
+    layoutFloatContent(f);
+    log("ChatHeads: rotate " + (f.def && f.def.name ? f.def.name : "") + " " + f.manualRotation);
   }
   function contentAngleFor(o) {
     // Giống MWWindowView: nội dung app xoay -90 cho landscapeLeft (3), +90 cho landscapeRight (4).
@@ -1975,8 +1981,10 @@
       if (f.halo) f.halo.setFrame_([0, TITLE_H - 1, W, 1]);
       var iszT = Math.round(TITLE_H * 0.52);
       var tx = 12 + iszT + 8;
-      f.title.setFrame_([tx, 0, Math.max(0, W - tx - TITLE_H), TITLE_H]);
+      var rightButtons = f.rotate ? 2 * TITLE_H : TITLE_H;
+      f.title.setFrame_([tx, 0, Math.max(0, W - tx - rightButtons), TITLE_H]);
       f.close.setFrame_([W - TITLE_H, 0, TITLE_H, TITLE_H]);
+      if (f.rotate) f.rotate.setFrame_([W - 2 * TITLE_H, 0, TITLE_H, TITLE_H]);
       if (f.resize) f.resize.setFrame_([W - 38, H - 38, 30, 30]);
     } catch (e0) {}
     layoutFloatContent(f);
@@ -2202,7 +2210,7 @@
     if (ic) { iconV.setImage_(ic); iconV.setContentMode_(2); }
     head.addSubview_(iconV);
 
-    var title = call(cls("UILabel").alloc(), "initWithFrame:", [12 + isz + 8, 0, w - 12 - isz - 8 - TITLE_H, TITLE_H]);
+    var title = call(cls("UILabel").alloc(), "initWithFrame:", [12 + isz + 8, 0, w - 12 - isz - 8 - 2 * TITLE_H, TITLE_H]);
     title.setText_(b.def.name);
     title.setTextColor_(rgb(0.08, 0.09, 0.12, 1));
     try { title.setFont_(cls("UIFont").boldSystemFontOfSize_(15)); } catch (e4) {}
@@ -2224,6 +2232,23 @@
     xdot.addSubview_(xlab);
     close.addSubview_(xdot);
     head.addSubview_(close);
+
+    // Nút xoay nội dung 90° (kế bên nút ✕)
+    var rotate = call(cls("UIView").alloc(), "initWithFrame:", [w - 2 * TITLE_H, 0, TITLE_H, TITLE_H]);
+    rotate.setBackgroundColor_(clearColor());
+    rotate.setUserInteractionEnabled_(true);
+    var rdot = call(cls("UIView").alloc(), "initWithFrame:", [Math.round((TITLE_H - 26) / 2), Math.round((TITLE_H - 26) / 2), 26, 26]);
+    rdot.setBackgroundColor_(rgb(0.93, 0.94, 0.96, 1));
+    rdot.layer().setCornerRadius_(13);
+    rdot.setUserInteractionEnabled_(false);
+    var rlab = call(cls("UILabel").alloc(), "initWithFrame:", [0, 0, 26, 26]);
+    rlab.setText_("↻");
+    rlab.setTextAlignment_(1);
+    rlab.setTextColor_(rgb(0.35, 0.37, 0.42, 1));
+    try { rlab.setFont_(cls("UIFont").boldSystemFontOfSize_(15)); } catch (eR5) {}
+    rdot.addSubview_(rlab);
+    rotate.addSubview_(rdot);
+    head.addSubview_(rotate);
     panel.addSubview_(head);
 
     // Khung chứa nội dung app
@@ -2257,7 +2282,7 @@
 
     var f = {
       key: b.key, def: b.def, win: win, root: root, panel: panel, holder: holder, head: head, halo: halo,
-      title: title, close: close, scene: scene, ref: ref, container: null, hosts: [],
+      title: title, close: close, rotate: rotate, manualRotation: 0, scene: scene, ref: ref, container: null, hosts: [],
       w: w, h: h, ix: Math.round((isz2[0] - w) / 2),
       iy: Math.round(Math.max(marginTop(), (isz2[1] - h - TITLE_H) / 2)),
       placeholder: null, gestures: {}, resize: resize, usingSceneView: false,
@@ -2319,6 +2344,10 @@
       if (pan) { f.gestures.pan = pan; f.head.addGestureRecognizer_(pan); }
       var tap = cls("UITapGestureRecognizer").alloc().initWithTarget_action_(win, GESTURE_ACTION);
       if (tap) { f.gestures.close = tap; f.close.addGestureRecognizer_(tap); }
+      if (f.rotate) {
+        var rtap = cls("UITapGestureRecognizer").alloc().initWithTarget_action_(win, GESTURE_ACTION);
+        if (rtap) { f.gestures.rotate = rtap; f.rotate.addGestureRecognizer_(rtap); }
+      }
       if (f.resize) {
         var rpan = cls("UIPanGestureRecognizer").alloc().initWithTarget_action_(win, GESTURE_ACTION);
         if (rpan) { f.gestures.resize = rpan; f.resize.addGestureRecognizer_(rpan); }
@@ -2403,6 +2432,15 @@
             return true;
           }
         }
+      }
+      if (f.gestures.rotate && g.isEqual_(f.gestures.rotate)) {
+        var sRot = 0; try { sRot = Number(g.state()); } catch (eR) {}
+        if (sRot === 3) {
+          after(0.02, function () {
+            try { if (st.float === f) rotateFloatContent(f); } catch (eR2) {}
+          });
+        }
+        return true;
       }
       if (f.gestures.close && g.isEqual_(f.gestures.close)) {
         var s = 0; try { s = Number(g.state()); } catch (e) {}
@@ -2884,6 +2922,23 @@
     xdot.addSubview_(xlab);
     close.addSubview_(xdot);
     head.addSubview_(close);
+
+    // Nút xoay nội dung 90° (kế bên nút ✕)
+    var rotate = call(cls("UIView").alloc(), "initWithFrame:", [w - 2 * TITLE_H, 0, TITLE_H, TITLE_H]);
+    rotate.setBackgroundColor_(clearColor());
+    rotate.setUserInteractionEnabled_(true);
+    var rdot = call(cls("UIView").alloc(), "initWithFrame:", [Math.round((TITLE_H - 26) / 2), Math.round((TITLE_H - 26) / 2), 26, 26]);
+    rdot.setBackgroundColor_(rgb(0.93, 0.94, 0.96, 1));
+    rdot.layer().setCornerRadius_(13);
+    rdot.setUserInteractionEnabled_(false);
+    var rlab = call(cls("UILabel").alloc(), "initWithFrame:", [0, 0, 26, 26]);
+    rlab.setText_("↻");
+    rlab.setTextAlignment_(1);
+    rlab.setTextColor_(rgb(0.35, 0.37, 0.42, 1));
+    try { rlab.setFont_(cls("UIFont").boldSystemFontOfSize_(15)); } catch (eR5) {}
+    rdot.addSubview_(rlab);
+    rotate.addSubview_(rdot);
+    head.addSubview_(rotate);
     panel.addSubview_(head);
 
     var scroll = call(cls("UIScrollView").alloc(), "initWithFrame:", [0, TITLE_H, w, h]);
@@ -3413,7 +3468,7 @@
 
   // ---------------- bắt đầu ----------------
   try {
-    log("ChatHeads 1.8.6 on " + device.model + " (iOS " + device.system + ") floatPref=" + floatEnabled() +
+    log("ChatHeads 1.8.7 on " + device.model + " (iOS " + device.system + ") floatPref=" + floatEnabled() +
         " sceneManager=" + (sceneManager() ? "yes" : "none") +
         " hostContainer=" + (cls("_UISceneLayerHostContainerView") ? "yes" : "none") +
         " assertClass=" + (cls("RBSAssertion") ? "yes" : "none") +

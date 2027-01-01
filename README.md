@@ -240,6 +240,12 @@ SpringBoard.
     `SetAimRotation`. Nguyên nhân crash cũ: `IsFiring()` bị gọi 60 Hz trên local/weapon của trận
     cũ vì `readTargets` không xoá `ESP.local` khi rời trận và `aimTick` không kiểm tra match; vào
     trận mới local/weapon chưa khởi tạo xong cũng bị gọi. Log vẫn có `fire=yes/no`.
+  - **4.28:** sửa lỗi `ESP: không có __jinsb.tools`: script 4.27 dài 197.523 byte, vượt giới hạn
+    `LARGEST = 0x30000` (196.608 byte) của resident engine jinsb 2.4 (`Resident.m`). Khi vượt,
+    jinsb không dùng resident engine mà chạy bằng engine Script.m cũ, engine này không có
+    `__jinsb.tools/__memory` nên ESP báo thiếu tools dù jinsb vẫn là 2.4+. Đã bỏ các dòng comment
+    để script còn 178.485 byte, chừa ~18 KB dưới giới hạn; package docs build ra cũng phải dưới
+    196.608 byte. Cần cập nhật package 4.28 và inject lại.
   - **4.24:** bỏ chế độ `BẮN+SCOPE` trong card BẬT FOV; còn 3 chế độ `KHI BẮN / KHI SCOPE /
     LUÔN LUÔN`. Chế độ `KHI BẮN` chỉ đọc `IsFiring`, `KHI SCOPE` chỉ đọc `get_IsSighting`.
   - **Tắt ghi log mặc định:** `logd` không ghi gì khi `LOG_ON=false` nên không có dòng log nào,

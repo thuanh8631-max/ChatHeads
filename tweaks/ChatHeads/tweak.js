@@ -1738,6 +1738,21 @@
       }
     } catch (e2) {}
   }
+  function contentAngleFor(o) {
+    // Giống MWWindowView: nội dung app xoay -90 cho landscapeLeft (3), +90 cho landscapeRight (4).
+    return o === 2 ? Math.PI : o === 3 ? -Math.PI / 2 : o === 4 ? Math.PI / 2 : 0;
+  }
+  function contentTransformFor(o) {
+    if (!(o >= 2 && o <= 4)) return [1, 0, 0, 1, 0, 0];
+    var a = contentAngleFor(o), c = Math.cos(a), s = Math.sin(a);
+    return [c, s, -s, c, 0, 0];
+  }
+  function contentToWindowPoint(x, y, o) {
+    if (o === 2) return [st.sw - x, st.sh - y];
+    if (o === 3) return [y, st.sh - x];
+    if (o === 4) return [st.sw - y, x];
+    return [x, y];
+  }
   function panelIsRotated(f) {
     var co = (f && f.contentOrientation) || st.orientation;
     return (co >= 3) && !st.winLandscape;      // nội dung ngang trong cửa sổ dọc
@@ -1749,8 +1764,8 @@
     var W = f.w, H = f.h + TITLE_H;
     if (!panelIsRotated(f)) return [f.ix, f.iy, W, H];
     var co = f.contentOrientation || st.orientation;
-    var p1 = toWindowPoint(f.ix, f.iy, false, st.sw, st.sh, co);
-    var p2 = toWindowPoint(f.ix + W, f.iy + H, false, st.sw, st.sh, co);
+    var p1 = contentToWindowPoint(f.ix, f.iy, co);
+    var p2 = contentToWindowPoint(f.ix + W, f.iy + H, co);
     return [Math.min(p1[0], p2[0]), Math.min(p1[1], p2[1]),
             Math.abs(p2[0] - p1[0]), Math.abs(p2[1] - p1[1])];
   }
@@ -1760,7 +1775,7 @@
     var winW = W, winH = H, rot = [1, 0, 0, 1, 0, 0];
     if (panelIsRotated(f)) {
       winW = H; winH = W;
-      rot = transformFor(f.contentOrientation || st.orientation);
+      rot = contentTransformFor(f.contentOrientation || st.orientation);
     }
     f.winW = winW; f.winH = winH;
     try {
@@ -1770,6 +1785,7 @@
       f.root.setCenter_([winW / 2, winH / 2]);
       f.holder.setFrame_([0, TITLE_H, W, f.h]);
       f.head.setFrame_([0, 0, W, TITLE_H]);
+      if (f.halo) f.halo.setFrame_([0, TITLE_H - 1, W, 1]);
       var iszT = Math.round(TITLE_H * 0.52);
       var tx = 12 + iszT + 8;
       f.title.setFrame_([tx, 0, Math.max(0, W - tx - TITLE_H), TITLE_H]);
@@ -2037,7 +2053,7 @@
     anim(root, "opacity", 0, 1, 0.18, "easeOut");
 
     var f = {
-      key: b.key, def: b.def, win: win, root: root, holder: holder, head: head,
+      key: b.key, def: b.def, win: win, root: root, holder: holder, head: head, halo: halo,
       title: title, close: close, scene: scene, ref: ref, container: null, hosts: [],
       w: w, h: h, ix: Math.round((isz2[0] - w) / 2),
       iy: Math.round(Math.max(marginTop(), (isz2[1] - h - TITLE_H) / 2)),
@@ -2870,7 +2886,7 @@
 
   // ---------------- bắt đầu ----------------
   try {
-    log("ChatHeads 1.7 on " + device.model + " (iOS " + device.system + ") floatPref=" + floatEnabled() +
+    log("ChatHeads 1.7.1 on " + device.model + " (iOS " + device.system + ") floatPref=" + floatEnabled() +
         " sceneManager=" + (sceneManager() ? "yes" : "none") +
         " hostContainer=" + (cls("_UISceneLayerHostContainerView") ? "yes" : "none") +
         " assertClass=" + (cls("RBSAssertion") ? "yes" : "none") +

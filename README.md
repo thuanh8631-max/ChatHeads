@@ -166,8 +166,8 @@ tự ẩn (`whenGone`).
 
 ## Gỡ rối
 
-- Xem **tab Log** của jinsb, tìm các dòng `[JS com.tweakhay.chatheads]` (ví dụ “ChatHeads 1.7 on
-  iPhone… floatPref=true…”). Nếu vẫn thấy bản cũ (1.0–1.6) thì máy **đang chạy bản cũ**: cài bản
+- Xem **tab Log** của jinsb, tìm các dòng `[JS com.tweakhay.chatheads]` (ví dụ “ChatHeads 1.7.1 on
+  iPhone… floatPref=true…”). Nếu vẫn thấy bản cũ (1.0–1.7) thì máy **đang chạy bản cũ**: cài bản
   mới xong phải **Respring** rồi Inject lại mới nạp script mới (jinsb không tự nạp lại script đang
   chạy khi cài bản cập nhật).
 - Chạm bong bóng mà **không thấy cửa sổ nổi nào**: xem Log. Nếu thiếu dòng `ChatHeads: tap …` thì
@@ -178,10 +178,11 @@ tự ẩn (`whenGone`).
     thức lại. Nếu vẫn `no scene layer was drawn`, chạm vào ô “không hiện được” để mở app.
   - `woke, going home=false`: SpringBoard không bấm được Home trên bản iOS này; cửa sổ nổi vẫn được
     dựng nhưng app vẫn ở foreground phía sau.
-- **Bản 1.7 sửa:** tên app trong đầu thẻ không còn đè lên icon; khi xoay ngang, cửa sổ nổi tính
-  kích thước theo hướng nội dung thật của app (nếu app xoay theo máy thì nội dung lấp đầy cửa sổ;
-  nếu app chỉ dọc thì cửa sổ co lại theo nội dung thay vì to mà nội dung bé); kéo cửa sổ ra sát mép
-  được, chỉ giữ một phần đầu thẻ trên màn hình.
+- **Bản 1.7/1.7.1 sửa:** tên app trong đầu thẻ không còn đè lên icon; đường kẻ dưới đầu thẻ không
+  còn dài quá khung; khi xoay ngang, cửa sổ nổi tính kích thước theo hướng nội dung thật của app
+  (nếu app xoay theo máy thì nội dung lấp đầy cửa sổ; nếu app chỉ dọc thì cửa sổ co lại theo nội
+  dung thay vì to mà nội dung bé); nội dung app xoay đúng chiều (1.7.1 sửa chiều xoay bị ngược);
+  kéo cửa sổ ra sát mép được, chỉ giữ một phần đầu thẻ trên màn hình.
 - **Bản 1.4 bị "chạm bong bóng là mở app":** đó là lỗi xử lý mảng của jinsb 2.4 — script nhận
   `layers` dưới dạng đối tượng bọc (`.length` là hàm) nên tưởng app luôn 0 layer. Từ 1.5 tweak đọc
   đúng mọi collection (NSArray, NSSet, NSOrderedSet) và chỉ đưa app ra trước khi thật sự cần. Log có
@@ -192,11 +193,11 @@ tự ẩn (`whenGone`).
   nếu là `view=container` thì bàn phím sẽ không lên (đang lùi về cách cũ). Khi bàn phím hiện, Log có
   `keyboard up frame=…`; nếu cửa sổ không né, gửi mình dòng `frame=` đó để chỉnh. Thử mở app đó một
   lần toàn màn hình rồi quay lại, hoặc tắt/bật tweak.
-- **Cửa sổ nổi bị đen sau khi cập nhật 1.7:** 1.6 chuyển sang view scene thật của SpringBoard để có
+- **Cửa sổ nổi bị đen sau khi cập nhật 1.7.1:** 1.6 chuyển sang view scene thật của SpringBoard để có
   bàn phím; nếu view đó không vẽ, Log sẽ có `view=sceneVC` và `float layers N in scene`. Tắt mục
   **“Dùng view thật của SpringBoard để bàn phím hoạt động”** để quay lại container cũ (bàn phím có
   thể không lên), hoặc gửi Log để mình thêm đường lùi.
-- **Không kéo được góc / không xoay ngang đúng:** kiểm tra đã cài 1.7 và Respring+Inject; gửi Log các
+- **Không kéo được góc / không xoay ngang đúng:** kiểm tra đã cài 1.7.1 và Respring+Inject; gửi Log các
   dòng `geometry … windowFollows=…`, `placed at …` và `keyboard … frame=…` để mình biết máy đang ở
   kiểu cửa sổ quay theo giao diện hay không.
 - Bong bóng không hiện: kiểm tra (1) jinsb đã Inject, (2) tweak đã bật ở tab Tweaks, (3) app đó

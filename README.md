@@ -212,6 +212,11 @@ SpringBoard.
     camera mới fallback AimStart.
   - **4.21:** aimbot vị trí **NGỰC** lấy bone `neck` thay cho `spine` (spine cũ hơi thấp);
     nếu `neck` null mới fallback `spine`. `ĐẦU` vẫn head, `BỤNG` vẫn hips.
+  - **4.22:** thêm card **BỎ QUA ĐỊCH KHI BỊ HẠ GỤC** trong tab AIMBOT (mặc định tắt). Khi bật,
+    đọc `get_IsKnockDownFromPRI()` cho từng target; trả true thì bỏ target khỏi danh sách aim
+    (`aimW = null`) nên camera không xoay ghim vào địch đang knock; ESP vẫn vẽ bình thường. Nếu
+    method không có/không đọc được thì fallback đọc field `IsKnockedDownBleed` (offset 0x13C8).
+    Log ESP có thêm `knock=yes/no`.
   - **Tắt ghi log mặc định:** `logd` không ghi gì khi `LOG_ON=false` nên không có dòng log nào,
     không lưu bộ đệm (nút "Sao chép log" chỉ còn phần tiêu đề). Bật lại bằng công tắc **"Ghi log
     chẩn đoán"** trong tab HỆ THỐNG, hoặc bật switch `log` trong cấu hình jinsb.

@@ -17,7 +17,7 @@
 (function () {
   "use strict";
 
-  var VERSION = "4.21";
+  var VERSION = "4.22";
   var LOG_ON = false;                   // tắt ghi log (bật lại bằng công tắc trong tab HỆ THỐNG)
   var TAG = 0x444C5441;                 // "DLTA"
   var ACCENT = [1.0, 0.34, 0.18];       // ember cam đỏ
@@ -246,7 +246,7 @@
                statusInfo: null, tabViews: [], rail: [], foot: null,
                switches: {}, w: 0, h: 0, indicator: null, prevTab: 0, railY: 0 };
   // Từng phần của ESP bật/tắt riêng trong tab ESP (khung, tên, số thứ tự, máu, khoảng cách).
-  var OPTS = { box: true, name: true, num: true, hp: true, dist: true, line: false, count: true, bones: false, aimbot: false, aimPart: 0, aimFov: 100, fov: true, aimMode: 2, linePos: 0, boxColor: 0, lineColor: 1, boneColor: 0, distColor: 60, size: null, opacity: null };
+  var OPTS = { box: true, name: true, num: true, hp: true, dist: true, line: false, count: true, bones: false, aimbot: false, aimPart: 0, aimFov: 100, fov: true, aimMode: 2, skipKnock: false, linePos: 0, boxColor: 0, lineColor: 1, boneColor: 0, distColor: 60, size: null, opacity: null };
 
   var C_INK = rgb(0.032, 0.036, 0.05, 0.965);
   var C_SURF = rgb(0.055, 0.064, 0.088, 0.92);
@@ -926,6 +926,11 @@
             options: ["KHI BẮN", "KHI SCOPE", "LUÔN LUÔN", "BẮN+SCOPE"],
             get: function () { return OPTS.aimMode === undefined ? 2 : OPTS.aimMode; },
             set: function (v) { OPTS.aimMode = v; } }
+        ] },
+        { title: "BỎ QUA ĐỊCH KHI BỊ HẠ GỤC", items: [
+          { kind: "switch", title: "Bỏ qua địch knock", desc: "Không xoay camera vào mục tiêu đã bị hạ gục",
+            get: function () { return !!OPTS.skipKnock; },
+            set: function (v) { OPTS.skipKnock = v; } }
         ] }
       ];
     }
@@ -1677,7 +1682,7 @@
     mBones: null, mHeadTF: 0n, mParent: 0n, boneReady: false, boneLayer: null, boneHidden: true,
     local: 0n, aimOrigin: null, aimTeam: -1,
     mSetAim: 0n, mLookRot: 0n, mTeam: 0n, mAimStart: 0n,
-    mIsFire: 0n, mIsSight: 0n, mForceRot: 0n,
+    mIsFire: 0n, mIsSight: 0n, mForceRot: 0n, mIsKnock: 0n,
     fovView: null, fovLayer: null, fovHidden: true, fovRadius: -1
   };
 
@@ -1833,6 +1838,7 @@
       ESP.mIsFire = C("il2cpp_class_get_method_from_name", pc, mem("IsFiring"), 0n);
       ESP.mIsSight = C("il2cpp_class_get_method_from_name", pc, mem("get_IsSighting"), 0n);
       ESP.mForceRot = C("il2cpp_class_get_method_from_name", pc, mem("ForceUpdateRotation"), 0n);
+      ESP.mIsKnock = C("il2cpp_class_get_method_from_name", pc, mem("get_IsKnockDownFromPRI"), 0n);
       var qc = findClass(core, ["", "UnityEngine"], "Quaternion");
       if (!qc) qc = findClass(cs, ["", "UnityEngine"], "Quaternion");
       ESP.mLookRot = qc ? C("il2cpp_class_get_method_from_name", qc, mem("LookRotation"), 2n) : 0n;
@@ -1884,6 +1890,7 @@
           " setAim=" + (ESP.mSetAim ? "yes" : "no") + " look=" + (ESP.mLookRot ? "yes" : "no") +
           " aimStart=" + (ESP.mAimStart ? "yes" : "no") + " fire=" + (ESP.mIsFire ? "yes" : "no") +
           " scope=" + (ESP.mIsSight ? "yes" : "no") + " forceRot=" + (ESP.mForceRot ? "yes" : "no") +
+          " knock=" + (ESP.mIsKnock ? "yes" : "no") +
           (bmiss.length ? " boneMiss=" + bmiss.join(",") : "") +
           " frameHook=" + (framed ? "yes" : "no"));
       return true;
@@ -2516,6 +2523,17 @@
     return (p && rd64(p + 0x10n)) ? p : 0n;
   }
 
+  function targetIsKnocked(pl) {
+    if (ESP.mIsKnock) {
+      var kb = rinv(ESP.mIsKnock, pl, 0n);
+      if (kb) return boxBool(kb);
+    }
+    try {
+      IL.C("memcpy", IL.A(IL.scr), pl + 0x13C8n, 1n);
+      return IL.u8[IL.scr] !== 0;
+    } catch (eKn) { return false; }
+  }
+
   // Đọc 12 bone gốc + 4 khớp giữa (elbowL/R, kneeL/R) cho 1 Player.
   // Khớp giữa lấy từ Transform.parent của hand/foot. Nếu arm/leg là đoạn dưới (parent
   // của hand chính là arm/leg), đẩy arm/leg lên làm khớp giữa và dùng parent của nó làm vai/hông.
@@ -2708,16 +2726,19 @@
       var bones = (OPTS.bones && ESP.boneReady) ? readBones(pl) : null;
       var aimW = null;
       if (OPTS.aimbot) {
-        var part = OPTS.aimPart || 0;
-        // Ngực lấy bone neck (spine cũ hơi thấp); nếu neck null thì fallback spine.
-        var bkey = part === 0 ? "head" : (part === 1 ? "neck" : "hips");
-        var br = readBoneData(ESP.mBones && ESP.mBones[bkey], pl);
-        if (!br && part === 1 && ESP.mBones && ESP.mBones.spine) br = readBoneData(ESP.mBones.spine, pl);
-        if (!br && bkey === "head" && ESP.mHeadTF) br = readBoneData(ESP.mHeadTF, pl);
-        if (br) aimW = br.v;
-        else {
-          var yoff = part === 0 ? 1.55 : (part === 1 ? 1.35 : 0.95);
-          aimW = [wx, wy + yoff, wz];
+        var skipKnock = !!(OPTS.skipKnock && targetIsKnocked(pl));
+        if (!skipKnock) {
+          var part = OPTS.aimPart || 0;
+          // Ngực lấy bone neck (spine cũ hơi thấp); nếu neck null thì fallback spine.
+          var bkey = part === 0 ? "head" : (part === 1 ? "neck" : "hips");
+          var br = readBoneData(ESP.mBones && ESP.mBones[bkey], pl);
+          if (!br && part === 1 && ESP.mBones && ESP.mBones.spine) br = readBoneData(ESP.mBones.spine, pl);
+          if (!br && bkey === "head" && ESP.mHeadTF) br = readBoneData(ESP.mHeadTF, pl);
+          if (br) aimW = br.v;
+          else {
+            var yoff = part === 0 ? 1.55 : (part === 1 ? 1.35 : 0.95);
+            aimW = [wx, wy + yoff, wz];
+          }
         }
       }
       next.push({ pl: pk, wx: wx, wy: wy, wz: wz, vx: vx, vy: vy, vz: vz, t: now,

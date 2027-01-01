@@ -24,7 +24,8 @@ const rt = {
   listCalls: 0,
   aimCalls: 0,
   firing: false,
-  sighting: false
+  sighting: false,
+  knocked: false
 };
 
 function makeObj(clsName) {
@@ -343,6 +344,7 @@ const fakeTools2 = { C: function (name, ...args) {
       if (nm === fakeMem("IsFiring")) return 0x1000701An;
       if (nm === fakeMem("get_IsSighting")) return 0x1000701Bn;
       if (nm === fakeMem("ForceUpdateRotation")) return 0x1000701Cn;
+      if (nm === fakeMem("get_IsKnockDownFromPRI")) return 0x1000701Dn;
       const bIdx = BONE_METHOD_ADDRS.indexOf(nm);
       if (bIdx >= 0) return 0x10007200n + BigInt(bIdx);
       return 0n;
@@ -388,6 +390,11 @@ const fakeTools2 = { C: function (name, ...args) {
         return a;
       }
       if (fn === 0x1000701Cn) return 0n;                            // ForceUpdateRotation
+      if (fn === 0x1000701Dn) {                                     // get_IsKnockDownFromPRI
+        const a = 0x1001C020n;
+        FVIEW.setUint8(foff(a + 0x10n), rt.knocked ? 1 : 0);
+        return a;
+      }
       if (fn === 0x10007001n) return 0x1000A000n;                   // camera
       if (fn === 0x10007002n) {
         if (rt.posThrows) { if (args[3]) FVIEW.setBigUint64(foff(args[3]), 0xDEADBEEFn, true); return 0n; }
@@ -657,6 +664,18 @@ const aimBeforeChest = rt.aimCalls;
 tapView(findByText(panel, "NGỰC")._superview);
 runTimers(rt.now + 500);
 assert.ok(rt.aimCalls > aimBeforeChest, "aim vị trí NGỰC (neck) hoạt động");
+// Card bỏ qua địch đang bị hạ gục (knock).
+assert.ok(findByText(panel, "BỎ QUA ĐỊCH KHI BỊ HẠ GỤC"), "tab Aimbot có card bỏ qua địch knock");
+assert.ok(findByText(panel, "Bỏ qua địch knock"), "card có switch bỏ qua địch knock");
+tapView(findByText(panel, "Bỏ qua địch knock")._superview);
+rt.knocked = true;
+runTimers(rt.now + 200);
+const aimBeforeKnock = rt.aimCalls;
+runTimers(rt.now + 500);
+assert.strictEqual(rt.aimCalls, aimBeforeKnock, "địch bị knock thì aimbot bỏ qua");
+rt.knocked = false;
+runTimers(rt.now + 500);
+assert.ok(rt.aimCalls > aimBeforeKnock, "hết knock thì aimbot aim lại");
 tapView(findByText(panel, "Bật AIMBOT")._superview);
 runTimers(rt.now + 100);
 

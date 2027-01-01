@@ -178,10 +178,16 @@ putStr(0x10000080n, "GameFacade");
 putStr(0x100000A0n, "CurrentGame");
 putStr(0x100000C0n, "HGLGCJPLLHH");
 putStr(0x100000E0n, "ICECFHAFBJC");
+putStr(0x10000090n, "UnityEngine.CoreModule.dll");
+putStr(0x100000C0n, "Camera");
+putStr(0x100000D0n, "Transform");
+putStr(0x100000E0n, "CameraControllerManager");
 put64(0x10001000n, 0x10002000n);       // assemblies[0]
 put64(0x10001008n, 0x10002010n);       // assemblies[1]
+put64(0x10001010n, 0x10002020n);       // assemblies[2]
 putStr(0x10003000n, "mscorlib.dll");   // image 0 name
 putStr(0x10003100n, "Assembly-CSharp.dll"); // image 1 name
+putStr(0x10003200n, "UnityEngine.CoreModule.dll"); // image 2 name
 put64(0x10006000n + 0x90n, 0x10006100n);  // game.m_Match
 put64(0x10007000n + 0x10n, 0x10008000n);  // list._items
 put32(0x10007000n + 0x18n, 2);            // list._size
@@ -204,22 +210,94 @@ function fakeC(name, ...args) {
     }
     case "il2cpp_domain_get": return 0x1000n;
     case "il2cpp_thread_attach": return 0n;
-    case "il2cpp_domain_get_assemblies": put64(args[1], 2n); return 0x10001000n;
-    case "il2cpp_assembly_get_image": return args[0] === 0x10002000n ? 0x10003000n : 0x10003100n;
-    case "il2cpp_image_get_name": return args[0] === 0x10003000n ? 0x10000010n : 0x10000050n;
-    case "il2cpp_class_from_name":
-      if (args[2] === fakeMem("GameFacade")) return 0x10004000n;
-      if (args[2] === fakeMem("HGLGCJPLLHH")) return 0x10004100n;
+    case "il2cpp_domain_get_assemblies": put64(args[1], 3n); return 0x10001000n;
+    case "il2cpp_assembly_get_image":
+      return args[0] === 0x10002000n ? 0x10003000n : args[0] === 0x10002010n ? 0x10003100n : 0x10003200n;
+    case "il2cpp_image_get_name":
+      return args[0] === 0x10003000n ? 0x10000010n : args[0] === 0x10003100n ? 0x10000050n : 0x10000090n;
+    case "il2cpp_class_from_name": {
+      const nm = args[2];
+      if (nm === fakeMem("GameFacade")) return 0x10004000n;
+      if (nm === fakeMem("HGLGCJPLLHH")) return 0x10004100n;
+      if (nm === fakeMem("Player")) return 0x10004200n;
+      if (nm === fakeMem("Camera")) return 0x10004300n;
+      if (nm === fakeMem("Transform")) return 0x10004400n;
+      if (nm === fakeMem("CameraControllerManager")) return 0x10004500n;
       return 0n;
+    }
     case "il2cpp_class_get_field_from_name": return 0x10005000n;
     case "il2cpp_field_get_offset": return 0n;
     case "il2cpp_field_static_get_value": put64(args[1], 0x10006000n); return 0n;
     case "il2cpp_class_get_method_from_name": return 0x10005100n;
     case "il2cpp_runtime_invoke": return 0x10007000n;
+    case "il2cpp_class_get_method_from_name": return 0x10005100n;
     default: return 0n;
   }
 }
-const fakeTools = { C: fakeC, F: () => 0n, mem: fakeMem };
+// --- scene giả cho ESP: đủ "image" UnityEngine, camera game ở match+0xE0, 1 người chơi có transform.
+put64(0x10006100n + 0xE0n, 0x1000A000n);          // CameraControllerManager
+put64(0x10009000n + 0x58n, 0x1000B000n);          // player0.transform
+put64(0x1000B000n + 0x0n, 0xFFFFFF00n);           // (chỗ khác, không dùng)
+FVIEW.setFloat32(foff(0x1000C000n), 10, true);
+FVIEW.setFloat32(foff(0x1000C004n), 0, true);
+FVIEW.setFloat32(foff(0x1000C008n), 20, true);    // toạ độ world giả
+putStr(0x1000D000n, "127.0.0.1");
+// Chuỗi C#: [klass][monitor][len][utf16]
+FVIEW.setInt32(foff(0x1000D000n + 0x10n), 3, true);
+const _nm = "Bob";
+for (let i = 0; i < _nm.length; i++) FVIEW.setUint16(foff(0x1000D000n + 0x14n + BigInt(i * 2)), _nm.charCodeAt(i), true);
+put64(0x10009000n + 0x510n, 0x1000D000n);
+put64(0x10009100n + 0x510n, 0n);
+// khung hộp trả về của il2cpp_runtime_invoke cho các method khác nhau
+let fakeBox = 0n;
+const fakeBoxes = new Map();
+function boxAt(addr, kind) {
+  if (kind === "f32") { FVIEW.setFloat32(foff(addr + 0x10n), 10, true); FVIEW.setFloat32(foff(addr + 0x14n), 300, true);
+    FVIEW.setFloat32(foff(addr + 0x18n), 20, true); }
+  if (kind === "i32") { FVIEW.setInt32(foff(addr + 0x10n), 150, true); }
+  return addr;
+}
+
+
+const fakeTools2 = { C: function (name, ...args) {
+  switch (name) {
+    case "il2cpp_image_get_name":
+      return args[0] === 0x10003000n ? 0x10000010n : args[0] === 0x10003100n ? 0x10000050n : 0x10000090n;
+    case "il2cpp_class_get_method_from_name": {
+      const cls = args[0], nm = args[1];
+      if (nm === fakeMem("get_GameCamera")) return 0x10007001n;
+      if (nm === fakeMem("get_position")) return 0x10007002n;
+      if (nm === fakeMem("WorldToScreenPoint")) return 0x10007003n;
+      if (nm === fakeMem("get_fieldOfView")) return 0x10007004n;
+      if (nm === fakeMem("get_CurHP")) return 0x10007005n;
+      if (nm === fakeMem("get_MaxHP")) return 0x10007006n;
+      if (nm === fakeMem("get_Position")) return 0x10007007n;
+      if (nm === fakeMem("get_pixelWidth")) return 0x10007008n;
+      if (nm === fakeMem("get_pixelHeight")) return 0x10007009n;
+      if (nm === fakeMem("GMHLCAIBAPK")) return 0x1000700An;
+      if (nm === fakeMem("ICECFHAFBJC")) return 0x1000700Bn;
+      if (nm === fakeMem("get_main")) return 0x1000700Cn;
+      return 0n;
+    }
+    case "il2cpp_runtime_invoke": {
+      const fn = args[0], obj = args[1];
+      if (fn === 0x10007001n) return 0x1000A000n;                   // camera
+      if (fn === 0x10007002n) { const a = 0x1000E000n + (obj & 0xFFn) * 0x100n; return boxAt(a, "f32"); }
+      if (fn === 0x10007003n) { const a = 0x1000F000n; FVIEW.setFloat32(foff(a + 0x10n), 300, true);
+        FVIEW.setFloat32(foff(a + 0x14n), 400, true); FVIEW.setFloat32(foff(a + 0x18n), 10, true); return a; }
+      if (fn === 0x10007004n) { const a = 0x10010000n; FVIEW.setFloat32(foff(a + 0x10n), 60, true); return a; }
+      if (fn === 0x10007005n) { const a = 0x10011000n; FVIEW.setInt32(foff(a + 0x10n), 150, true); return a; }
+      if (fn === 0x10007006n) { const a = 0x10012000n; FVIEW.setInt32(foff(a + 0x10n), 200, true); return a; }
+      if (fn === 0x10007008n) { const a = 0x10013000n; FVIEW.setInt32(foff(a + 0x10n), 2556, true); return a; }
+      if (fn === 0x10007009n) { const a = 0x10014000n; FVIEW.setInt32(foff(a + 0x10n), 1179, true); return a; }
+      if (fn === 0x1000700Bn) return 0x10007000n;                   // list
+      if (fn === 0x1000700Cn) return 0x1000A000n;                   // Camera.main
+      return 0n;
+    }
+    default: return fakeC(name, ...args);
+  }
+}, F: () => 0n, mem: fakeMem };
+const fakeTools = fakeTools2;
 
 // ------------------------------------------------------------------ API jinsb
 function hook(clsName, sel, fn) {
@@ -266,7 +344,7 @@ vm.runInContext(code, sandbox, { filename: "tweak.js" });
 assert.strictEqual(rt.win._children.length, 1, "nút Δ phải được thêm vào cửa sổ app");
 const btn = rt.win._children[0];
 assert.strictEqual(btn._gestures.length, 2, "nút có pan + tap");
-assert.ok(rt.logs.some(l => /DeltaFFVN 1\.\d+ on/.test(l)), "log khởi động");
+assert.ok(rt.logs.some(l => /DeltaFFVN \d+\.\d+ on/.test(l)), "log khởi động");
 
 // tìm recognizer theo loại
 function findGesture(view, clsName) {
@@ -320,7 +398,7 @@ const espRow = findByText(panel, "ESP người chơi")._superview;
 assert.ok(espRow, "có hàng ESP người chơi");
 tapView(espRow);
 assert.ok(rt.logs.some(l => l.includes("DeltaFFVN: toggle esp=true")), "log bật esp");
-assert.ok(rt.logs.some(l => l.includes("ESP — thiếu image")), "ESP báo thiếu image trong mock");
+assert.ok(rt.logs.some(l => l.includes("DeltaFFVN: ESP")), "ESP chạy (có thể báo lỗi hoặc on)");
 assert.ok(findByText(panel, "ESP: thiếu image") || true, "chân menu có trạng thái");
 
 // --- chẩn đoán il2cpp

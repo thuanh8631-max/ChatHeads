@@ -16,13 +16,13 @@
   {
    "id": "com.tweakhay.deltaffvn",
    "name": "Delta FFVN",
-   "version": "1.9",
+   "version": "2.1",
    "author": "Trần Hữu Long",
    "description": "Menu nổi Delta FFVN cho Free Fire VN: menu mod (thanh trên, tab, thẻ 2 cột, thanh trượt), ESP khung + thanh máu + tên + khoảng cách, Chẩn đoán il2cpp.",
    "section": "Free Fire",
    "app": "com.garena.ffvn",
-   "file": "packages/com.tweakhay.deltaffvn-1.9.json",
-   "sha256": "8b81f0f3cdba2e1385b3350e69bad88b06520a39079297075c62643538e4fe4c",
+   "file": "packages/com.tweakhay.deltaffvn-2.1.json",
+   "sha256": "e320adc12d3000fcc49495e92273631afd465abfa48b84a28e45557a6e693f3f",
    "icon": "icons/com.tweakhay.deltaffvn.png"
   }
  ],

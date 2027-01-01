@@ -17,7 +17,7 @@
 (function () {
   "use strict";
 
-  var VERSION = "1.9";
+  var VERSION = "2.1";
   var TAG = 0x444C5441;                 // "DLTA"
   var ACCENT = [1.0, 0.32, 0.16];       // cam đỏ
   var ROW_H = 44;
@@ -743,7 +743,8 @@
   // Camera.main.WorldToScreenPoint (gọi bằng il2cpp_runtime_invoke), rồi vẽ khung bằng UIView.
   var ESP = {
     on: false, timer: null, root: null, boxes: [],
-    fGame: 0n, mList: 0n, mPos: 0n, mPosE: 0n, mCamMain: 0n, mFov: 0n, mW2S: 0n, mHP: 0n, mMaxHP: 0n, mLocal: 0n
+    fGame: 0n, mList: 0n, mPos: 0n, mPosE: 0n, mCamMain: 0n, mFov: 0n, mW2S: 0n, mHP: 0n, mMaxHP: 0n, mLocal: 0n,
+    mGameCam: 0n, mPixW: 0n, mPixH: 0n
   };
 
   // Tìm class theo tên, thử lần lượt các namespace (tên trong dump có thể lệch).
@@ -778,6 +779,7 @@
       var pc = findClass(cs, ["COW.GamePlay", "COW", ""], "Player");
       var camc = findClass(core, ["", "UnityEngine"], "Camera");
       var trc = findClass(core, ["", "UnityEngine"], "Transform");
+      var ccmc = findClass(cs, ["COW.GamePlay", "COW", ""], "CameraControllerManager");
       if (!gf || !mc || !pc || !camc || !trc) {
         var miss = (!gf ? "GameFacade " : "") + (!mc ? "HGLGCJPLLHH " : "") + (!pc ? "Player " : "") +
                    (!camc ? "Camera " : "") + (!trc ? "Transform " : "");
@@ -796,6 +798,9 @@
       ESP.mHP = C("il2cpp_class_get_method_from_name", pc, mem("get_CurHP"), 0n);
       ESP.mPosE = C("il2cpp_class_get_method_from_name", pc, mem("get_Position"), 0n);
       ESP.mMaxHP = C("il2cpp_class_get_method_from_name", pc, mem("get_MaxHP"), 0n);
+      if (ccmc) ESP.mGameCam = C("il2cpp_class_get_method_from_name", ccmc, mem("get_GameCamera"), 0n);
+      ESP.mPixW = C("il2cpp_class_get_method_from_name", camc, mem("get_pixelWidth"), 0n);
+      ESP.mPixH = C("il2cpp_class_get_method_from_name", camc, mem("get_pixelHeight"), 0n);
       if (!ESP.fGame || !ESP.mList || !ESP.mPos || !ESP.mCamMain || !ESP.mW2S) {
         setStatus("ESP: thiếu hàm");
         log("DeltaFFVN: ESP — thiếu hàm game=" + ESP.fGame + " list=" + ESP.mList + " pos=" + ESP.mPos +
@@ -935,8 +940,20 @@
       var n = rd32(list + 0x18n);
       if (!(n > 0)) { espHide(0); espSay("n=0"); return; }
       if (n > 60) n = 60;
-      var cam = C("il2cpp_runtime_invoke", ESP.mCamMain, 0n, 0n, 0n);
+      var cam = 0n;
+      if (ESP.mGameCam) {
+        // m_CameraControllerManager là field 0xE0 của MatchGame (game), KHÔNG phải của m_Match.
+        var ccm = rd64(game + 0xE0n);
+        if (ccm) {
+          var gc = C("il2cpp_runtime_invoke", ESP.mGameCam, ccm, 0n, 0n);
+          if (gc) cam = gc;
+        }
+      }
+      if (!cam) cam = C("il2cpp_runtime_invoke", ESP.mCamMain, 0n, 0n, 0n);
       if (!cam) { espHide(0); espSay("cam=0 n=" + n); return; }
+      var pixW = 0, pixH = 0;
+      if (ESP.mPixW) { var pw = C("il2cpp_runtime_invoke", ESP.mPixW, cam, 0n, 0n); if (pw) pixW = boxI32(pw); }
+      if (ESP.mPixH) { var ph = C("il2cpp_runtime_invoke", ESP.mPixH, cam, 0n, 0n); if (ph) pixH = boxI32(ph); }
       var fov = 60;
       if (ESP.mFov) {
         var fb = C("il2cpp_runtime_invoke", ESP.mFov, cam, 0n, 0n);
@@ -1025,7 +1042,8 @@
       espSay("n=" + n + " drawn=" + drawn + " noTr=" + cNoTr + " noPos=" + cNoPos + " noSb=" + cNoSb +
              " sz=" + cSz + " off=" + cOff + " small=" + cSmall + " hp=" + cHp +
              (first ? " first " + first : "") + " scale=" + scale + " fov=" + fov.toFixed(0) +
-             " local=" + (local ? "yes" : "no"));
+             " local=" + (local ? "yes" : "no") + " cam=" + cam + " pix=" + pixW + "x" + pixH +
+             " ccm=" + (ESP.mGameCam ? "yes" : "no"));
     } catch (e) { logOnce("esp", "DeltaFFVN: ESP tick: " + errText(e)); }
   }
 

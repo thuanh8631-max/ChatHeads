@@ -313,6 +313,7 @@ class FBScene extends NSObject {
     this._layers = (opts && opts.layers) || [new FBSceneLayer(1)];
     this._layerManager = new FBSceneLayerManager(this._layers);
     this._settings = new FBSceneSettings(this);
+    this._clientSettings = new FBSceneClientSettings();
   }
   identifier() { return this._id; }
   _setMockLayers(list) { this._layers = list; this._layerManager._layers = list; }
@@ -330,12 +331,13 @@ class FBSceneClientSettings extends NSObject {
   interfaceOrientation() { return this._o; }
 }
 class FBSceneSettings extends NSObject {
-  constructor(scene) { super("FBSceneSettings"); this._scene = scene; this._foreground = false; this._frame = scene._frame; }
+  constructor(scene) { super("FBSceneSettings"); this._scene = scene; this._foreground = false; this._frame = scene._frame; this._o = 1; }
   mutableCopy() { const c = new FBSceneSettings(this._scene); c._foreground = this._foreground; c._frame = this._frame; return c; }
   ["setForeground:"]() { this._foreground = !!arguments[0]; }
   ["isForeground"]() { return this._foreground; }
   frame() { return this._frame; }
-  interfaceOrientation() { return 1; }
+  interfaceOrientation() { return this._o || 1; }
+  ["setInterfaceOrientation:"]() { this._o = arguments[0]; }
 }
 
 class _UISceneLayerHostContainerView extends UIView {
@@ -1232,6 +1234,36 @@ if (require.main === module) {
     assert.ok(mgr._externalApplicationSceneHandles.items.length > 0, "handle vào _externalApplicationSceneHandles");
   });
 
+  test("tên app trong đầu thẻ không đè lên icon", () => {
+    load();
+    newScene("vn.com.vng.zingalo");
+    for (const bb of bubbles()) gesture(bb, "tap", 3, 100, 100);
+    advance(60);
+    const fw = rt.windows.find(w => w._tag === 0x43484162);
+    const head = fw.subviews[0].subviews[0];
+    const icon = head.subviews.find(v => v._cls === "UIImageView");
+    const label = head.subviews.find(v => v._cls === "UILabel");
+    assert.ok(icon && label, "có icon và tên app");
+    assert.ok(label._frame[0] >= icon._frame[0] + icon._frame[2], "tên bắt đầu sau icon");
+  });
+
+  test("kéo cửa sổ ra sát mép vẫn được, chỉ giữ một phần trên màn hình", () => {
+    load();
+    newScene("vn.com.vng.zingalo");
+    for (const bb of bubbles()) gesture(bb, "tap", 3, 100, 100);
+    advance(60);
+    const fw = rt.windows.find(w => w._tag === 0x43484162);
+    const head = fw.subviews[0].subviews[0];
+    const pan = head._gestures.find(g => g._cls === "UIPanGestureRecognizer");
+    const h = rt.hooks.find(h => h.cls === "UIWindow" && h.sel === "addGestureRecognizer:");
+    const fire = (state, dx) => { pan._state = state; pan._trans = [dx, 0]; h.fn(wrap(fw), () => {}, wrap(pan)); };
+    fire(1, 0);
+    fire(2, -400);
+    fire(3, -400);
+    assert.ok(fw._frame[0] < 8, "kéo được ra ngoài lề thường");
+    assert.ok(fw._frame[0] + fw._frame[2] > 0, "vẫn còn phần trên màn hình");
+  });
+
   test("kéo góc dưới-phải để đổi kích thước cửa sổ nổi", () => {
     load();
     newScene("vn.com.vng.zingalo");
@@ -1260,7 +1292,7 @@ if (require.main === module) {
     const fw = rt.windows.find(w => w._tag === 0x43484162);
     const before = fw._frame.slice();
     rt.orientation = 3;
-    sc._clientSettings._o = 3;
+    sc._settings._o = 3;
     advance(700);
     const f = fw._frame;
     assert.ok(f[0] >= 0 && f[1] >= 0 && f[0] + f[2] <= 393 && f[1] + f[3] <= 852, "cửa sổ nổi trong màn hình");
@@ -1288,7 +1320,7 @@ if (require.main === module) {
     for (const bb of bubbles()) gesture(bb, "tap", 3, 100, 100);
     advance(60);
     const fw = rt.windows.find(w => w._tag === 0x43484162);
-    rt.orientation = 3; rt.windowLandscape = true; rt.sceneOrientation = 3; sc._clientSettings._o = 3;
+    rt.orientation = 3; rt.windowLandscape = true; rt.sceneOrientation = 3; sc._settings._o = 3;
     advance(700);
     const f = fw._frame;
     assert.ok(f[2] > f[3], "cửa sổ nổi nằm ngang trong toạ độ cửa sổ ngang");

@@ -1436,14 +1436,16 @@
   }
   function contentOrientationFor(scene) {
     var o = 0;
+    // Ưu tiên settings.interfaceOrientation (hướng scene thật sự đang dùng); clientSettings có
+    // thể còn là hướng cũ ngay sau khi xoay.
     try {
-      var cs = call(scene, "clientSettings");
-      if (cs && responds(cs, "interfaceOrientation")) o = Number(call(cs, "interfaceOrientation"));
+      var s = call(scene, "settings");
+      if (s && responds(s, "interfaceOrientation")) o = Number(call(s, "interfaceOrientation"));
     } catch (e0) {}
     if (!(o >= 1 && o <= 4)) {
       try {
-        var s = call(scene, "settings");
-        if (s && responds(s, "interfaceOrientation")) o = Number(call(s, "interfaceOrientation"));
+        var cs = call(scene, "clientSettings");
+        if (cs && responds(cs, "interfaceOrientation")) o = Number(call(cs, "interfaceOrientation"));
       } catch (e1) {}
     }
     if (!(o >= 1 && o <= 4)) o = st.orientation;
@@ -1736,24 +1738,29 @@
       }
     } catch (e2) {}
   }
+  function panelIsRotated(f) {
+    var co = (f && f.contentOrientation) || st.orientation;
+    return (co >= 3) && !st.winLandscape;      // nội dung ngang trong cửa sổ dọc
+  }
+  function panelSpaceSize(f) {
+    return panelIsRotated(f) ? interfaceSize() : [st.sw, st.sh];
+  }
   function floatWindowFrame(f) {
     var W = f.w, H = f.h + TITLE_H;
-    if (st.windowFollows) return [f.ix, f.iy, W, H];
-    var p1 = interfaceToWindowPoint(f.ix, f.iy);
-    var p2 = interfaceToWindowPoint(f.ix + W, f.iy + H);
+    if (!panelIsRotated(f)) return [f.ix, f.iy, W, H];
+    var co = f.contentOrientation || st.orientation;
+    var p1 = toWindowPoint(f.ix, f.iy, false, st.sw, st.sh, co);
+    var p2 = toWindowPoint(f.ix + W, f.iy + H, false, st.sw, st.sh, co);
     return [Math.min(p1[0], p2[0]), Math.min(p1[1], p2[1]),
             Math.abs(p2[0] - p1[0]), Math.abs(p2[1] - p1[1])];
   }
   function layoutFloat(f) {
     if (!f) return;
     var W = f.w, H = f.h + TITLE_H;
-    var winW, winH, rot;
-    if (st.windowFollows) {
-      winW = W; winH = H; rot = [1, 0, 0, 1, 0, 0];
-    } else {
+    var winW = W, winH = H, rot = [1, 0, 0, 1, 0, 0];
+    if (panelIsRotated(f)) {
       winW = H; winH = W;
-      rot = st.orientation >= 3 ? transformFor(st.orientation)
-          : transformFor(st.orientation === 1 ? 4 : 3);
+      rot = transformFor(f.contentOrientation || st.orientation);
     }
     f.winW = winW; f.winH = winH;
     try {
@@ -1763,7 +1770,9 @@
       f.root.setCenter_([winW / 2, winH / 2]);
       f.holder.setFrame_([0, TITLE_H, W, f.h]);
       f.head.setFrame_([0, 0, W, TITLE_H]);
-      f.title.setFrame_([14, 0, Math.max(0, W - 60), TITLE_H]);
+      var iszT = Math.round(TITLE_H * 0.52);
+      var tx = 12 + iszT + 8;
+      f.title.setFrame_([tx, 0, Math.max(0, W - tx - TITLE_H), TITLE_H]);
       f.close.setFrame_([W - TITLE_H, 0, TITLE_H, TITLE_H]);
       if (f.resize) f.resize.setFrame_([W - 30, H - 30, 30, 30]);
     } catch (e0) {}
@@ -1942,7 +1951,7 @@
     try { win.setTag_(FTAG); win.setWindowLevel_(FLOAT_LEVEL); } catch (eR) {}
     var ref = floatSceneFrame(scene);
     try { applySceneOrientation(scene, st.orientation); } catch (eO) {}
-    var co = st.orientation;
+    var co = contentOrientationFor(scene);
     var sz = st.floatSizes[b.key] ? st.floatSizes[b.key].slice() : floatSizeFor(ref, co);
     var isz2 = interfaceSize();
     var w = Math.min(sz[0], Math.max(MIN_FLOAT_W, isz2[0] - 16));
@@ -2058,6 +2067,7 @@
     st.float = f;
     applySceneOrientation(scene, st.orientation);
     f.lastOrientation = st.orientation;
+    f.lastApplyTick = st.ticks;
     layoutFloat(f);
     clampFloat(f);
     return f;
@@ -2067,11 +2077,18 @@
     try { f.win.setFrame_(floatWindowFrame(f)); } catch (e) {}
   }
 
-  function clampFloat(f) {
-    var isz = interfaceSize();
+  function clampFloat(f, loose) {
+    var isz = panelSpaceSize(f);
     var W = f.w, H = f.h + TITLE_H;
-    f.ix = clamp(f.ix, 8, Math.max(8, isz[0] - W - 8));
-    f.iy = clamp(f.iy, 8, Math.max(8, isz[1] - H - 8));
+    if (loose) {
+      // Cho phép kéo cửa sổ ra sát mép, chỉ giữ lại một phần đầu thẻ để không mất hút.
+      var keep = 64;
+      f.ix = clamp(f.ix, keep - W, isz[0] - keep);
+      f.iy = clamp(f.iy, keep - H, isz[1] - keep);
+    } else {
+      f.ix = clamp(f.ix, 8, Math.max(8, isz[0] - W - 8));
+      f.iy = clamp(f.iy, 8, Math.max(8, isz[1] - H - 8));
+    }
     layoutFloat(f);
   }
 
@@ -2104,13 +2121,13 @@
         if (!d || d.key !== f.key) return;
         f.ix = d.ix + tr[0];
         f.iy = d.iy + tr[1];
-        clampFloat(f);
+        clampFloat(f, true);
         if (f.kbSaved) { f.kbSaved.ix = f.ix; f.kbSaved.iy = f.iy; }
       } else if (state === 3 || state === 4) {
         var d2 = st.floatDrag;
         if (!d2 || d2.key !== f.key) return;
         st.floatDrag = null;
-        clampFloat(f);
+        clampFloat(f, true);
         if (state === 3) haptic();
       }
     } catch (e2) {}
@@ -2433,7 +2450,7 @@
       if (!f) { log("ChatHeads: could not build the floating window - opening " + b.def.name + " full screen"); openApp(b); return; }
       log("ChatHeads: floating window built for " + b.def.name + " host=" + (f.container ? "yes" : "no") +
           " view=" + (f.usingSceneView ? "sceneVC" : "container") +
-          " size=" + f.w + "x" + f.h + " layers=" + layersOf(f.scene));
+          " size=" + f.w + "x" + f.h + " content=" + f.contentOrientation + " layers=" + layersOf(f.scene));
     } else {
       // Dùng lại: cập nhật scene + kích thước (giữ kích thước người dùng đã kéo).
       f.scene = scene;
@@ -2615,9 +2632,10 @@
           }
           if (fo.scene) {
             fo.ref = floatSceneFrame(fo.scene);
+            fo.contentOrientation = contentOrientationFor(fo.scene);
             fo.kbSaved = null;
             if (!fo.userSized) {
-              var fsz = floatSizeFor(fo.ref, st.orientation);
+              var fsz = floatSizeFor(fo.ref, contentOrientationFor(fo.scene));
               fo.w = fsz[0]; fo.h = fsz[1];
             } else {
               var fizz = interfaceSize();
@@ -2652,9 +2670,21 @@
           if (st.float.scene) {
             var coNow = contentOrientationFor(st.float.scene);
             var rfNow = floatSceneFrame(st.float.scene);
+            if (coNow !== st.orientation && (st.ticks - (st.float.lastApplyTick || 0)) > 8) {
+              st.float.lastApplyTick = st.ticks;
+              applySceneOrientation(st.float.scene, st.orientation);
+            }
             if (coNow !== st.float.contentOrientation || rfNow[0] !== st.float.ref[0] || rfNow[1] !== st.float.ref[1]) {
+              if (coNow !== st.float.contentOrientation) {
+                logOnce("co:" + st.float.key + ":" + coNow,
+                        "ChatHeads: content orientation " + coNow + " for " + st.float.def.name);
+              }
               st.float.contentOrientation = coNow;
               st.float.ref = rfNow;
+              if (!st.float.userSized) {
+                var nsz = floatSizeFor(rfNow, coNow);
+                st.float.w = nsz[0]; st.float.h = nsz[1];
+              }
               layoutFloat(st.float);
             }
           }
@@ -2840,7 +2870,7 @@
 
   // ---------------- bắt đầu ----------------
   try {
-    log("ChatHeads 1.6 on " + device.model + " (iOS " + device.system + ") floatPref=" + floatEnabled() +
+    log("ChatHeads 1.7 on " + device.model + " (iOS " + device.system + ") floatPref=" + floatEnabled() +
         " sceneManager=" + (sceneManager() ? "yes" : "none") +
         " hostContainer=" + (cls("_UISceneLayerHostContainerView") ? "yes" : "none") +
         " assertClass=" + (cls("RBSAssertion") ? "yes" : "none") +

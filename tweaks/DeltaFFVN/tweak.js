@@ -17,7 +17,7 @@
 (function () {
   "use strict";
 
-  var VERSION = "3.0";
+  var VERSION = "3.1";
   var TAG = 0x444C5441;                 // "DLTA"
   var ACCENT = [1.0, 0.32, 0.16];       // cam đỏ
   var ROW_H = 44;
@@ -1026,7 +1026,7 @@
     }
   }
 
-  // Vòng vẽ: timer 8 ms (125 Hz) — đủ mượt mà không cần display link/hook màn hình.
+  // Vòng vẽ: timer 8 ms (125 Hz). Tick chỉ chiếu lại (rất nhẹ); phần nặng đọc game làm mỗi 33 ms.
   function startFrameLoop() {
     return every(0.008, espTick);
   }
@@ -1173,7 +1173,7 @@
       var t = tg[i];
       if (!t) continue;
       // Dự đoán vị trí thế giới hiện tại (bù trễ 1-2 khung).
-      var lead = clamp((now - t.t) / 1000 + 0.016, 0, 0.1);
+      var lead = clamp((now - t.t) / 1000 + 0.02, 0, 0.12);
       var wx = t.wx + t.vx * lead, wy = t.wy + t.vy * lead, wz = t.wz + t.vz * lead;
       if (!haveMat) continue;
       if (!projectPoint(V, P, wx, wy, wz, outA)) continue;
@@ -1240,7 +1240,7 @@
       }
       ESP.tickN = (ESP.tickN || 0) + 1;
       // Đọc lại danh sách/HP/toạ độ thế giới mỗi ~33 ms (30 Hz); chiếu vẫn chạy mỗi khung.
-      var heavy = !(now - (ESP.lastRead || 0) < 30);
+      var heavy = !(now - (ESP.lastRead || 0) < 20);
       if (heavy) { ESP.lastRead = now; }
       var msg = null;
       if (heavy) msg = readTargets(now);

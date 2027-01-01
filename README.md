@@ -210,6 +210,8 @@ SpringBoard.
     `get_AimStartPostion` — camera lệch vai so với người nên hướng từ AimStart gây lệch ngang
     sang phải. Vẫn cộng velocity lead của target và gọi `ForceUpdateRotation`; nếu không lấy được
     camera mới fallback AimStart.
+  - **4.21:** aimbot vị trí **NGỰC** lấy bone `neck` thay cho `spine` (spine cũ hơi thấp);
+    nếu `neck` null mới fallback `spine`. `ĐẦU` vẫn head, `BỤNG` vẫn hips.
   - **Tắt ghi log mặc định:** `logd` không ghi gì khi `LOG_ON=false` nên không có dòng log nào,
     không lưu bộ đệm (nút "Sao chép log" chỉ còn phần tiêu đề). Bật lại bằng công tắc **"Ghi log
     chẩn đoán"** trong tab HỆ THỐNG, hoặc bật switch `log` trong cấu hình jinsb.

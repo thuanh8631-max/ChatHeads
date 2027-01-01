@@ -651,6 +651,12 @@ assert.strictEqual(rt.aimCalls, aimBefore, "chế độ Khi Bắn: chưa bắn t
 rt.firing = true;
 runTimers(rt.now + 500);
 assert.ok(rt.aimCalls > aimBefore, "chế độ Khi Bắn: đang bắn thì aim");
+// Vị trí NGỰC dùng bone neck.
+tapView(findByText(panel, "LUÔN LUÔN")._superview);
+const aimBeforeChest = rt.aimCalls;
+tapView(findByText(panel, "NGỰC")._superview);
+runTimers(rt.now + 500);
+assert.ok(rt.aimCalls > aimBeforeChest, "aim vị trí NGỰC (neck) hoạt động");
 tapView(findByText(panel, "Bật AIMBOT")._superview);
 runTimers(rt.now + 100);
 

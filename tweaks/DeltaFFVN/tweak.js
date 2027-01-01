@@ -17,7 +17,7 @@
 (function () {
   "use strict";
 
-  var VERSION = "4.20";
+  var VERSION = "4.21";
   var LOG_ON = false;                   // tắt ghi log (bật lại bằng công tắc trong tab HỆ THỐNG)
   var TAG = 0x444C5441;                 // "DLTA"
   var ACCENT = [1.0, 0.34, 0.18];       // ember cam đỏ
@@ -2709,12 +2709,14 @@
       var aimW = null;
       if (OPTS.aimbot) {
         var part = OPTS.aimPart || 0;
-        var bkey = part === 0 ? "head" : (part === 1 ? "spine" : "hips");
+        // Ngực lấy bone neck (spine cũ hơi thấp); nếu neck null thì fallback spine.
+        var bkey = part === 0 ? "head" : (part === 1 ? "neck" : "hips");
         var br = readBoneData(ESP.mBones && ESP.mBones[bkey], pl);
+        if (!br && part === 1 && ESP.mBones && ESP.mBones.spine) br = readBoneData(ESP.mBones.spine, pl);
         if (!br && bkey === "head" && ESP.mHeadTF) br = readBoneData(ESP.mHeadTF, pl);
         if (br) aimW = br.v;
         else {
-          var yoff = part === 0 ? 1.55 : (part === 1 ? 1.25 : 0.95);
+          var yoff = part === 0 ? 1.55 : (part === 1 ? 1.35 : 0.95);
           aimW = [wx, wy + yoff, wz];
         }
       }

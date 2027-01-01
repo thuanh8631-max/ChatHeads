@@ -16,13 +16,13 @@
   {
    "id": "com.tweakhay.deltaffvn",
    "name": "Delta FFVN",
-   "version": "4.20",
+   "version": "4.21",
    "author": "Trần Hữu Long",
    "description": "Delta Client FFVN — menu nổi cho Free Fire VN: giao diện Delta Client, font Tektur nhúng, ESP bật/tắt từng phần (BOX, Tên, Số thứ tự, Máu, Khoảng cách, Line, Đếm địch). 4.19: aimbot lead/ForceUpdateRotation, card BẬT FOV + 4 chế độ bắn/scope/always, vòng FOV; 4.18 tab AIMBOT; 4.17 thêm bảng màu Xương/Khoảng cách; 4.16 ESP Xương vẽ mỗi khung 60Hz + đầu co đúng khi xa; 4.15 ESP Xương tay/chân 2 đoạn; 4.14 ESP Xương kiểu người que; 4.13 thêm ESP Xương (12 bone Player, 1 CAShapeLayer/path, mặc định tắt); 4.12 giữ lại nội dung tab khi đóng/mở menu — hết tụt FPS do mở/đóng nhiều lần; 4.11: tab MÀU 63 màu (7×9), lưới CALayer + 1 gesture/bảng, bỏ shadow panel; 4.10 thêm tab MÀU; 4.9 ESP Line có select vị trí TRÊN/GIỮA/DƯỚI (mặc định TRÊN); 4.8 sửa ESP mất trong training do so khớp exact class m_Match quá chặt; 4.7 thêm ESP Line (mặc định tắt) + bảng ĐỊCH top-center (mặc định bật); vẫn tắt log mặc định, cache UIColor/CGColor và chống crash il2cpp.",
    "section": "Free Fire",
    "app": "com.garena.ffvn",
-   "file": "packages/com.tweakhay.deltaffvn-4.20.json",
-   "sha256": "2419e0392877450f7826ff7aaaa1dd058acd4a095a4e6e4c0abcea20a8acce33",
+   "file": "packages/com.tweakhay.deltaffvn-4.21.json",
+   "sha256": "f36d8c8eb3b3c06bd92c1908953ec240524ed1ed044cffda3493b616f0d88443",
    "icon": "icons/com.tweakhay.deltaffvn.png"
   }
  ],

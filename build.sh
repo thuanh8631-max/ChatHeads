@@ -46,7 +46,7 @@ code{background:#f2f2f4;padding:2px 6px;border-radius:6px}a{color:#0a66ff}li{mar
 %s
 </ul>
 <p><b>Cách dùng:</b> mở jinsb → tab <b>Sources</b> → nút <b>+</b> → nhập địa chỉ này rồi Install,
-sau đó bật tweak ở tab <b>Tweaks</b> (ChatHeads) hoặc tab <b>Apps</b> → chọn Free Fire VN → <b>Inject</b> (Delta FFVN).</p>
+sau đó bật tweak ở tab <b>Tweaks</b> (ChatHeads).</p>
 <p>Nội dung source: <a href="repo.json">repo.json</a></p>
 <p>Hướng dẫn đầy đủ: <a href="https://github.com/thuanh8631-max/ChatHeads">github.com/thuanh8631-max/ChatHeads</a></p>
 </body></html>

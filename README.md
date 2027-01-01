@@ -11,10 +11,6 @@ cần cài jinsb (iOS 27.0 – 27.2.1, arm64e) rồi thêm source này vào app.
 
 **Tác giả:** Trần Hữu Long.
 
-> Repo này có **hai tweak jinsb** trong cùng một source: **ChatHeads** (bong bóng chat nổi cho mọi
-> app) và **Delta FFVN** (menu nổi cho Free Fire VN — xem mục
-> [Delta FFVN](#delta-ffvn--menu-nổi-cho-free-fire-vn) bên dưới).
-
 ## Có gì trong bong bóng
 
 - **Một bong bóng Ứng dụng duy nhất** (bật/tắt trong cài đặt), dùng **logo Δ Delta Store**.
@@ -76,192 +72,6 @@ cần cài jinsb (iOS 27.0 – 27.2.1, arm64e) rồi thêm source này vào app.
 - Khi app đang mở trong cửa sổ nổi, bong bóng của app đó tạm ẩn; đóng cửa sổ thì bong bóng hiện lại.
 - Muốn dùng app khác trong lúc đang mở một cửa sổ: chạm một bong bóng khác (cửa sổ cũ đóng, cửa
   sổ mới mở).
-
-## Delta FFVN — menu nổi cho Free Fire VN
-
-Tweak thứ hai trong cùng repo, chạy **trong app Free Fire VN** (`com.garena.ffvn`), không phải
-SpringBoard.
-
-- **Nút Δ nổi** trên game: kéo để dời, thả thì bám mép trái/phải, chạm để mở/đóng panel. Nút có
-  tấm vát góc, halo vát thở theo nhịp, chữ Δ + `FFVN`.
-- **Giao diện Delta Client**: nền than chì gần đen, ngôn ngữ **cắt vát** lấy từ hình tam giác Δ
-  (góc trên-phải và dưới-trái của panel, thẻ, nút, công tắc đều vát), viền hairline, chữ mono cho
-  nhãn/trạng thái, nhấn ember cam đỏ.
-  - Header: logo Δ vát phát sáng + wordmark `DELTA` / `CLIENT · FFVN`, chip phiên bản, nút icon
-    nét `copy` (sao chép log) và `close` (đóng), kéo header để dời panel.
-  - **Rail dọc bên trái** (01 ESP · 02 AIMBOT · 03 GIAO DIỆN · 04 MÀU · 05 HỆ THỐNG) làm tab, vạch ember trượt theo tab.
-  - Nội dung **2 cột thẻ** (card vát góc, tiêu đề có gạch ember), hàng switch vát với knob vuông bo,
-    hàng thanh trượt với nút kim cương, hàng hành động (Sao chép log) và hàng thông tin.
-  - Animation: panel mở bằng fade + trượt + scale nhẹ, đóng nhanh hơn; thẻ hiện so le khi đổi tab;
-    rail trượt vạch; công tắc đổi màu + knob trượt; chạm có pop nhẹ.
-  - Chân panel: chấm trạng thái (ember/đỏ/xám) + dòng trạng thái ESP, tag `DELTA CLIENT · FFVN`.
-- **Font Tektur nhúng** (SIL OFL): Medium/Regular, subset ASCII + Latin + đầy đủ dấu tiếng Việt + Δ
-  (~19 KB mỗi bản, base64 trong script). Nạp qua `CTFontManagerCreateFontDescriptorFromData`
-  (`malloc` → `CFDataCreate` → descriptor → `UIFont fontWithDescriptor:size:`), không cần cài font
-  vào máy. Không nạp được thì tự lùi về font hệ thống.
-- **ESP người chơi**: đọc `GameFacade.CurrentGame` (static) → `MatchGame.m_Match` (0x90) →
-  `HGLGCJPLLHH.ICECFHAFBJC()` ra `List<Player>`; mỗi `Player` lấy transform (0x58), tên
-  (`OriginalNickName` 0x510), HP (`get_CurHP`), chiếu bằng `Camera.allCameras` +
-  `worldToCameraMatrix`/`projectionMatrix` (gọi qua `il2cpp_runtime_invoke`) rồi vẽ khung + thanh
-  máu + bảng tên + khoảng cách bằng `UIView` (chạm xuyên qua, không chặn game). Vẽ theo nhịp khung
-  Unity qua hook `UnityAppController.repaintDisplayLink` (timer 8 ms chỉ là dự phòng khi hook lỗi).
-  Đọc lại danh sách + toạ độ mọi player mỗi ~30 ms, HP ~100 ms, camera ~500 ms (cách đọc trực tiếp
-  như 4.4). Cần jinsb 2.4+ vì phải có `__jinsb.tools` (C/F/mem) và `__memory`/`__address`.
-  - Tab ESP có công tắc riêng cho từng phần: `ESP BOX`, `ESP Tên`, `ESP Số thứ tự`, `ESP Xương`,
-    `ESP Máu`, `ESP Khoảng cách`, `ESP Line`, `ESP Đếm địch`. Tab **AIMBOT** có card bật/tắt,
-    chọn ĐẦU/NGỰC/BỤNG và card **BẬT FOV** (bán kính + 3 chế độ kích hoạt). Tab **MÀU** có 4 thẻ chọn màu:
-    **BOX / LINE / XƯƠNG / KHOẢNG CÁCH** (63 màu mỗi bảng), áp dụng ngay khi chọn; 4 bảng xếp
-    2×2 nên tab MÀU dùng `UIScrollView`, vuốt dọc để xem bảng xương và khoảng cách.
-  - Bảng tên là hình chữ nhật nền đen trong suốt đặt trên khung: ô số thứ tự nền xanh ở đầu
-    (1, 2, 3…), tên người chơi chữ trắng căn giữa; khoảng cách (`m`) nằm dưới khung.
-  - Thanh máu bên trái; khung viền đỏ; mọi phần đều ẩn/hiện độc lập theo công tắc.
-  - **Tối ưu nóng máy (4.4):** tắt hết các phần ESP thì vòng vẽ thoát ngay, không gọi il2cpp; UIKit
-    chỉ bị gọi khi hidden/frame/text thực sự đổi (cache `putView`, `setText_` không còn chạy mỗi
-    khung); bỏ bóng đổ CALayer của khung (shadow offscreen GPU); HP đọc chậm hơn để giảm object hộp
-    mà `il2cpp_runtime_invoke` cấp phát trên heap game (giảm GC/lag). Khi bật ghi log, log ESP mỗi
-    1,5 s có thêm `tick=…hz cost=…ms max=…ms exc=…` để đo chi phí thật trên máy. Menu: dọn gesture + nội dung cũ khi
-    mở/đổi tab (trước đây mỗi lần mở/thao tác giữ lại view và closure trong bộ nhớ).
-  - **4.6 (theo yêu cầu):** ESP quay lại cách đọc trực tiếp như 4.4 — mỗi lần đọc (~30 ms) lấy lại
-    danh sách và gọi `get_position` cho tất cả player, vẽ mỗi khung; bỏ scheduler chia ngân sách,
-    bỏ state cache theo player, bỏ `autoresizingMask`/prebuild và bỏ tự hạ 30/20 Hz của 4.5.
-  - **Chống crash theo crash log .ips (iOS 27.2.1):** hai vụ crash đều là `EXC_BREAKPOINT` tại
-    `CFEqual` ← `CA::Layer::setter` ← `-[CALayer setShadowColor:]` / `-[CAShapeLayer setStrokeColor:]`,
-    gọi từ JS (timer của TouchML/jinsb). Nguyên nhân: `UIColor.CGColor()` trả CGColorRef do UIColor
-    sở hữu; UIColor tạo tạm bằng `rgb(...)` bị JS GC thì CGColor treo, QuartzCore so sánh CFEqual
-    với con trỏ hỏng → trap. 4.6 cache lại **tất cả UIColor** trong `COLOR_CACHE` (và cache
-    `clearColor`) để CGColor sống suốt phiên; chỉnh màu không còn tạo UIColor tạm.
-  - **Giữ phần chống crash của 4.5:** mọi `il2cpp_runtime_invoke` truyền con trỏ
-    `Il2CppException**` riêng (ô `IL.exc`) → game ném NullReferenceException không còn abort app,
-    chỉ trả 0 và đếm `exc=`; kiểm tra `m_CachedPtr` (0x10) của Transform/Camera trước khi gọi;
-    game/match/list/camera mất thì xoá `ESP.targets` để không vẽ khung cũ; đổi trận thì bỏ cache
-    tên/HP theo con trỏ player.
-  - **4.7:** thêm `ESP Line` (**mặc định tắt** để giữ hiệu năng như 4.6, bật trong tab ESP) và
-    `ESP Đếm địch` (bảng `ĐỊCH N` ở giữa mép trên, N = số target còn sống ESP nhận diện, chưa lọc
-    đồng đội; mặc định bật).
-    Sửa crash `EXC_BAD_ACCESS` trong UnityFramework: `GameFacade.CurrentGame` có thể là
-    `FrontEndGame`/`HotupdaterGame`, lúc đó offset 0x90 là field khác (`FrontEndGame.postEffect`),
-    không phải `MatchGame.m_Match`; ESP đọc field đó làm con trỏ match rồi gọi `ICECFHAFBJC` trên
-    object sai. 4.7 kiểm tra class runtime của CurrentGame bằng `il2cpp_class_is_assignable_from`
-    (so với `MatchGame`). Ở lobby ESP không đọc m_Match, chỉ ẩn.
-  - **4.8:** bỏ phần so khớp **exact class** của object ở `m_Match` với `HGLGCJPLLHH` — training dùng
-    object/subclass khác nên bị false negative, log `match-cls` và ESP mất hẳn. Giờ chỉ kiểm tra
-    `CurrentGame` có phải `MatchGame` (điều kiện đủ để offset 0x90 là `m_Match`); `m_Match` null
-    hoặc game không phải MatchGame thì ẩn, còn lại gọi `ICECFHAFBJC` bình thường.
-  - **4.9:** `ESP Line` có thêm hàng chọn **Vị trí** hiện ra khi bật Line: `TRÊN` (gốc top giữa
-    màn hình → top ESP box), `GIỮA` (center → giữa box), `DƯỚI` (bottom → đáy box); mặc định
-    `TRÊN`. Bỏ gốc theo local player cũ; mỗi target vẫn chỉ 1 `setTransform`. Card nội dung tự
-    dựng lại khi bật/tắt Line để hàng chọn ẩn/hiện; chiều cao panel tăng nhẹ (0,90×màn hình) để
-    card 4 switch + hàng chọn vẫn vừa trên màn nhỏ.
-  - **4.10:** thêm tab **MÀU** (rail 03) gồm 2 thẻ **MÀU ESP BOX** và **MÀU ESP LINE**; bấm là đổi
-    ngay màu viền box/đường line cho mọi khung đang vẽ (không cần bật lại ESP), chấm giữa swatch
-    đánh dấu màu đang chọn. Mặc định box Đỏ, line Cam; palette nằm trong `ESP_COLORS`. Icon rail
-    của tab Màu là icon palette vẽ bằng `CAShapeLayer`.
-  - **4.11:** tab MÀU mở rộng lên **63 màu (7×9)** mỗi bên; lưới vẽ bằng `CALayer` (không tạo 63
-    UIView + 63 gesture mỗi bảng), cả bảng dùng **1 tap gesture** rồi tính swatch theo toạ độ. Bỏ
-    **shadow lớn của panel** (chỉ giữ viền hairline) để giảm tải GPU khi mở menu. Màu vẫn mặc định
-    đỏ/cam; 3 ô cuối là trắng/xám/đen.
-  - **4.12:** mở/đóng menu nhiều lần không còn dựng lại toàn bộ nội dung tab. `openPanel` giữ lại
-    `MENU.content` nếu đúng tab (`contentTab`); chỉ xoá/dựng lại khi đổi tab, khi switch đổi bố cục
-    (ví dụ ESP Line bật/tắt) hoặc khi panel bị build lại. Trước đây mỗi lần mở là xoá + tạo lại
-    hàng trăm UIView/CAShapeLayer/gesture nên mở/đóng nhiều lần làm tụt FPS; nay chỉ remove/add
-    panel view + animation vào/ra. Khi mở lại vẫn cập nhật lại switch `key=` và dòng trạng thái ESP
-    ở tab HỆ THỐNG (Camera...).
-  - **4.13:** thêm **ESP Xương** (mặc định tắt, tab ESP): đọc 12 bone của Player
-    (`get_HipsBoneTransform`, `get_SpineBoneTransform`, `get_NeckBone`, `get_HeadBoneTransform`,
-    arm/hand/leg/foot left/right), nối thành skeleton. Cả bộ xương gom vào **1 `UIBezierPath` + 1
-    `CAShapeLayer`** toàn màn hình (không tạo view/gesture cho từng xương); màu xương ban đầu
-    dùng chung màu ESP Box (4.17 tách bảng màu riêng). Mỗi lần đọc nặng (30 Hz) tốn thêm 24 lời gọi il2cpp/player nên mặc định tắt,
-    bật khi cần. Hàng `ESP Xương` dùng hàng switch thấp 36 pt để card 5 switch vẫn vừa màn 375 pt.
-  - **4.14:** đổi hình ESP Xương sang kiểu người que như hình mẫu: đầu là khung bo tròn, cổ nối
-    xuống thanh vai, thanh vai nối `armL-armR`, cột sống đi qua `spine/hips` tới giữa hông, thanh
-    hông nối `legL-legR`, tay/chân xuất phát từ hai đầu thanh. Bỏ các đường chéo
-    `spine→arm` / `hips→leg` cũ. Đầu ưu tiên `get_HeadBoneTransform`, fallback `GetHeadTF`, nếu
-    thiếu cả hai thì dựng theo `neck`/thanh vai; đường cổ dừng ở đáy khung đầu nên không xuyên qua
-    đầu. Kích thước đầu co theo bề rộng thanh vai.
-  - **4.15:** tay/chân mỗi bên thành 2 đoạn: `vai→elbow→hand` và `hông→knee→foot`. Elbow/knee lấy
-    từ `Transform.parent` của hand/foot. Nếu `ArmBone/LegBone` chính là đoạn dưới (parent của
-    hand/foot trùng với arm/leg) thì đẩy arm/leg làm khớp giữa, lấy parent của nó làm vai/hông.
-    Không lấy được parent thì fallback nối thẳng như cũ. Mảng bones của target tăng từ 12 lên 16
-    điểm; log ESP có thêm `parent=yes/no`.
-  - **4.16:** sửa đầu xương phình to khi địch ở xa: bỏ mức tối thiểu 7 px, kích thước đầu co
-    theo bề rộng thanh vai / chiều dài thân, tối thiểu 2 px và cap theo `0.55 × thân`; thiếu số
-    liệu thì dùng khoảng cách head-neck. Đồng thời ESP Xương được chiếu lại **mỗi khung** bằng
-    ma trận camera hiện tại + velocity lead (giống ESP BOX), thay vì chỉ cập nhật ở nhịp đọc target
-    30 Hz, để hết rung/trễ khi xoay camera.
-  - **4.17:** thêm 2 bảng màu **MÀU ESP XƯƠNG** và **MÀU ESP KHOẢNG CÁCH** vào tab MÀU. Tab MÀU
-    có 4 bảng 63 màu, xếp 2×2 trong `UIScrollView` (vuốt dọc để xem 2 bảng dưới). Màu xương tách
-    riêng khỏi màu box (mặc định đỏ); màu khoảng cách mặc định trắng (index 60), đổi text màu ngay
-    cho các khung đang vẽ. Bảng màu xương/khoảng cách dùng cùng `ESP_COLORS`.
-  - **4.18:** thêm tab **AIMBOT** (rail 04). Bật/tắt aimbot, chọn vị trí `ĐẦU / NGỰC / BỤNG`,
-    bán kính FOV tính theo pixel. Bật AIMBOT sẽ tự bật engine ESP nếu đang tắt; tắt ESP master sẽ
-    tự tắt AIMBOT. Mỗi khung chọn target gần tâm ngắm nhất trong FOV, tính hướng từ
-    `get_AimStartPostion` của local tới bone đã chọn, rồi gọi `Player.SetAimRotation` với quaternion
-    từ `Quaternion.LookRotation` (có fallback quaternion thủ công). Chưa lọc đồng đội, chưa có
-    trigger bắn hay làm mượt; FOV là bán kính pixel quanh tâm màn hình. Log ESP có thêm
-    `setAim=`, `look=`, `aimStart=`, `fire=`, `scope=`, `forceRot=` để chẩn đoán API.
-  - **4.19:** sửa aimbot lệch vị trí bone: cộng **velocity lead** của target giống ESP box/skeleton,
-    đọc lại `get_AimStartPostion` mỗi khung, gọi thêm `ForceUpdateRotation` sau `SetAimRotation`.
-    Card **AIMBOT** giờ chỉ còn bật/tắt + vị trí; thêm card **BẬT FOV** riêng gồm công tắc Bật FOV,
-    bán kính pixel và 4 chế độ `KHI BẮN / KHI SCOPE / LUÔN LUÔN / BẮN+SCOPE`. Chế độ đọc
-    `IsFiring()` và `get_IsSighting()` của local player mỗi khung. Khi AIMBOT + Bật FOV đang bật,
-    vẽ vòng FOV màu trắng quanh tâm màn hình; tắt FOV thì aimbot bỏ giới hạn bán kính và vòng FOV
-    ẩn. Mặc định FOV bật, chế độ `LUÔN LUÔN`.
-  - **4.20:** aimbot đổi gốc ngắm sang **vị trí Camera.transform** thay vì
-    `get_AimStartPostion` — camera lệch vai so với người nên hướng từ AimStart gây lệch ngang
-    sang phải. Vẫn cộng velocity lead của target và gọi `ForceUpdateRotation`; nếu không lấy được
-    camera mới fallback AimStart.
-  - **4.21:** aimbot vị trí **NGỰC** lấy bone `neck` thay cho `spine` (spine cũ hơi thấp);
-    nếu `neck` null mới fallback `spine`. `ĐẦU` vẫn head, `BỤNG` vẫn hips.
-  - **4.22:** thêm card **BỎ QUA ĐỊCH KHI BỊ HẠ GỤC** trong tab AIMBOT (mặc định tắt). Khi bật,
-    đọc `get_IsKnockDownFromPRI()` cho từng target; trả true thì bỏ target khỏi danh sách aim
-    (`aimW = null`) nên camera không xoay ghim vào địch đang knock; ESP vẫn vẽ bình thường. Nếu
-    method không có/không đọc được thì fallback đọc field `IsKnockedDownBleed` (offset 0x13C8).
-    Log ESP có thêm `knock=yes/no`.
-  - **4.23:** sửa nhận diện địch knock cho card Bỏ Qua Địch Khi Bị Hạ Gục: `get_IsKnockDownFromPRI`
-    có thể trả false với player khác. Giờ kiểm tra thêm trực tiếp các field trên Player:
-    `IsKnockedDownBleed` (`0x13C8`), `IsKnockDownBleedingFromGS` (`0x13C9`), `IsFrozenKnockDown`
-    (`0xE8`), và `CalKnockDownRemainingTime() > 0`; có một trong các điều kiện đó là bỏ aim.
-    Log ESP thêm `knockTime=yes/no`.
-  - **4.25:** nhận diện knock bằng `GetPhysXPose() == 8` (`EPHYSXPOSE_KNOCKDOWN`) — pose hiện tại
-    của Player; đây là tín hiệu chính. Vẫn giữ các field `IsKnockedDownBleed`/`IsFrozenKnockDown`,
-    `get_IsKnockDownFromPRI` và `CalKnockDownRemainingTime` làm dự phòng. Nếu `GetPhysXPose` không
-    đọc được thì mới fallback heuristic `HP > 0 && HP < 200`; không dùng HP khi pose đọc được để
-    tránh bỏ qua địch thường đang bị bắn dưới 200 máu. Log ESP thêm `pose=yes/no`.
-  - **4.26:** sửa crash khi chế độ `KHI BẮN` của FOV gọi `Player.IsFiring()`. Method này gọi tiếp
-    `GetWeaponOnHand()` rồi vào `AACOHFNEAJJ.MGOBLEFPFMI()`; khi weapon/state chưa hợp lệ (vào trận,
-    đổi vũ khí, chết/knock...) sẽ dereference con trỏ xấu `0xffffffff001acb04` → SIGSEGV ở main
-    thread. Đổi sang đọc `get_IsFiringFromPRI()` (state từ PRI, không đụng weapon). `KHI SCOPE` vẫn
-    dùng `get_IsSighting()`. Không còn gọi `IsFiring()` ở bất kỳ đâu.
-  - **4.27:** `get_IsFiringFromPRI` trả false nên `KHI BẮN` không chạy; quay lại `IsFiring()` nhưng
-    chỉ gọi ở nhịp đọc target 33 Hz sau khi đã xác nhận đang trong trận và `local` mới, kèm grace
-    1 giây sau khi đổi match / 500 ms sau khi local đổi, kiểm tra `m_CachedPtr` và HP local. Khi
-    rời trận (`not-match`/game=0/match=0) xoá `ESP.local`, `localFire/localSight`, `match`; mỗi
-    khung `aimTick` kiểm tra lại `GameFacade.CurrentGame` + match + local còn sống trước khi
-    `SetAimRotation`. Nguyên nhân crash cũ: `IsFiring()` bị gọi 60 Hz trên local/weapon của trận
-    cũ vì `readTargets` không xoá `ESP.local` khi rời trận và `aimTick` không kiểm tra match; vào
-    trận mới local/weapon chưa khởi tạo xong cũng bị gọi. Log vẫn có `fire=yes/no`.
-  - **4.28:** sửa lỗi `ESP: không có __jinsb.tools`: script 4.27 dài 197.523 byte, vượt giới hạn
-    `LARGEST = 0x30000` (196.608 byte) của resident engine jinsb 2.4 (`Resident.m`). Khi vượt,
-    jinsb không dùng resident engine mà chạy bằng engine Script.m cũ, engine này không có
-    `__jinsb.tools/__memory` nên ESP báo thiếu tools dù jinsb vẫn là 2.4+. Đã bỏ các dòng comment
-    để script còn 178.485 byte, chừa ~18 KB dưới giới hạn; package docs build ra cũng phải dưới
-    196.608 byte. Cần cập nhật package 4.28 và inject lại.
-  - **4.29:** đổi thứ tự tab, đưa **AIMBOT** lên kế bên **ESP**: `01 ESP · 02 AIMBOT · 03 GIAO DIỆN ·
-    04 MÀU · 05 HỆ THỐNG`. Cập nhật icon rail (02 crosshair, 03 sliders, 04 palette), index
-    UIScrollView của tab MÀU (sang tab 04) và giữ nguyên nội dung các tab.
-  - **4.24:** bỏ chế độ `BẮN+SCOPE` trong card BẬT FOV; còn 3 chế độ `KHI BẮN / KHI SCOPE /
-    LUÔN LUÔN`. Chế độ `KHI BẮN` chỉ đọc `IsFiring`, `KHI SCOPE` chỉ đọc `get_IsSighting`.
-  - **Tắt ghi log mặc định:** `logd` không ghi gì khi `LOG_ON=false` nên không có dòng log nào,
-    không lưu bộ đệm (nút "Sao chép log" chỉ còn phần tiêu đề). Bật lại bằng công tắc **"Ghi log
-    chẩn đoán"** trong tab HỆ THỐNG, hoặc bật switch `log` trong cấu hình jinsb.
-- **Chẩn đoán il2cpp**: bật để ghi log API, `CurrentGame`, `m_Match`, danh sách người chơi; nút copy
-  trong header lấy 200 dòng gần nhất từ bộ đệm log.
-
-**Cài đặt:** mở jinsb → tab **Apps** → chọn **Free Fire VN** → **Inject**. Tweak chạy đến khi app
-đóng; mở lại game thì Inject lại.
-
-**Giới hạn:** tweak không tạo cửa sổ riêng nên chỉ hoạt động khi app có cửa sổ đang hiện; nếu game
-dựng lại cửa sổ, tweak tự gắn lại trong vòng 0,5 giây.
 
 ## Cài đặt
 
@@ -466,7 +276,6 @@ tự ẩn (`whenGone`).
 
 ```sh
 node tests/mock-jinsb.js       # ChatHeads
-node tests/mock-deltaffvn.js   # Delta FFVN
 ```
 
 Bộ giả lập nhỏ mô phỏng API jinsb (`cls`, `hook`, `pref`, `every`, wrapper) và các lớp UIKit/
@@ -497,14 +306,9 @@ ChatHeads/
 │   ├── package.json             # id, tên, cài đặt
 │   ├── tweak.js                 # code tweak
 │   └── icon.png                 # icon tweak
-├── tweaks/DeltaFFVN/            # tweak 2: menu nổi cho Free Fire VN (app com.garena.ffvn)
-│   ├── package.json
-│   ├── tweak.js
-│   └── icon.png
 ├── docs/                        # (sinh ra khi build) repo.json + packages/ + icons/
 │                              #   — đã build sẵn trong thư mục này, có thể đem đi serve ngay
 ├── tests/mock-jinsb.js          # giả lập API jinsb + test logic ChatHeads
-├── tests/mock-deltaffvn.js      # test logic Delta FFVN
 └── README.md
 ```
 

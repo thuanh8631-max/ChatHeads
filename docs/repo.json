@@ -1,6 +1,6 @@
 {
  "name": "Trần Hữu Long",
- "description": "ChatHeads (bong bóng chat nổi cho mọi app) và Delta FFVN (menu nổi cho Free Fire VN).",
+ "description": "ChatHeads (bong bóng chat nổi cho mọi app).",
  "packages": [
   {
    "id": "com.tweakhay.chatheads",
@@ -12,18 +12,6 @@
    "file": "packages/com.tweakhay.chatheads-1.8.19.json",
    "sha256": "75ecf8d998a280685dc454c7c1e9e73f31038dd7255e98af2cb4e884e05788da",
    "icon": "icons/com.tweakhay.chatheads.png"
-  },
-  {
-   "id": "com.tweakhay.deltaffvn",
-   "name": "Delta FFVN",
-   "version": "4.31",
-   "author": "Trần Hữu Long",
-   "description": "Mô Hình Sáng Tạo Thiết Kế Phần Mềm Hỗ Trợ Kéo Tâm Cho Free Fire VN :3",
-   "section": "Free Fire",
-   "app": "com.garena.ffvn",
-   "file": "packages/com.tweakhay.deltaffvn-4.31.json",
-   "sha256": "62ec12fb7662eebca9f1a20e54dbf3434b3adad8061f84ad6242151d9bebf087",
-   "icon": "icons/com.tweakhay.deltaffvn.png"
   }
  ],
  "icon": "icon.png?h=5184d22c"

@@ -1906,6 +1906,12 @@
     else { nW = ref[1]; nH = ref[0]; }
     var scale = Math.min(f.w / nW, f.h / nH);
     try {
+      var cl = f.container.layer();
+      cl.setCornerRadius_(24 / (scale || 1));
+      if (responds(cl, "setMaskedCorners:")) cl.setMaskedCorners_(15);
+      cl.setMasksToBounds_(true);
+    } catch (eC) {}
+    try {
       f.container.setTransform_([1, 0, 0, 1, 0, 0]);
       if (f.usingSceneView) {
         f.container.setFrame_([0, 0, nW, nH]);
@@ -2232,6 +2238,12 @@
     var holder = call(cls("UIView").alloc(), "initWithFrame:", [0, TITLE_H, w, h]);
     holder.setClipsToBounds_(true);
     holder.setBackgroundColor_(rgb(0.95, 0.96, 0.98, 1));
+    try {
+      var hl = holder.layer();
+      hl.setCornerRadius_(24);
+      if (responds(hl, "setMaskedCorners:")) hl.setMaskedCorners_(15);
+      hl.setMasksToBounds_(true);
+    } catch (eH) {}
     panel.addSubview_(holder);
 
     // Tay nắm kéo to/nhỏ ở góc dưới-phải của thẻ.
@@ -2886,6 +2898,12 @@
     scroll.setBackgroundColor_(rgb(0.95, 0.96, 0.98, 1));
     scroll.setClipsToBounds_(true);
     scroll.setUserInteractionEnabled_(true);
+    try {
+      var sl = scroll.layer();
+      sl.setCornerRadius_(24);
+      if (responds(sl, "setMaskedCorners:")) sl.setMaskedCorners_(15);
+      sl.setMasksToBounds_(true);
+    } catch (eS2) {}
     if (responds(scroll, "setShowsVerticalScrollIndicator:")) call(scroll, "setShowsVerticalScrollIndicator:", true);
     if (responds(scroll, "setAlwaysBounceVertical:")) call(scroll, "setAlwaysBounceVertical:", true);
     panel.addSubview_(scroll);
@@ -3403,7 +3421,7 @@
 
   // ---------------- bắt đầu ----------------
   try {
-    log("ChatHeads 1.8.4 on " + device.model + " (iOS " + device.system + ") floatPref=" + floatEnabled() +
+    log("ChatHeads 1.8.5 on " + device.model + " (iOS " + device.system + ") floatPref=" + floatEnabled() +
         " sceneManager=" + (sceneManager() ? "yes" : "none") +
         " hostContainer=" + (cls("_UISceneLayerHostContainerView") ? "yes" : "none") +
         " assertClass=" + (cls("RBSAssertion") ? "yes" : "none") +

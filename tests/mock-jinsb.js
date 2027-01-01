@@ -1426,11 +1426,17 @@ if (require.main === module) {
     assert.strictEqual(panel._layer.cornerRadius, 24, "panel bo góc");
     assert.strictEqual(panel._layer.masksToBounds, true, "panel cắt subview theo góc bo");
     assert.ok(panel._clips, "panel clipsToBounds");
+    const holder = panel.subviews[1];
+    assert.strictEqual(holder._layer.cornerRadius, 24, "vùng nội dung app bo góc");
+    assert.strictEqual(holder._layer.masksToBounds, true, "vùng nội dung app cắt góc");
     const lw = openLauncher();
     const lroot = lw.subviews[0];
     const lpanel = lroot.subviews[0];
     assert.strictEqual(lpanel._layer.cornerRadius, 24, "cửa sổ chọn app bo góc");
     assert.strictEqual(lpanel._layer.masksToBounds, true, "cửa sổ chọn app cắt góc");
+    const scroll = lpanel.subviews.find(v => v._cls === "UIScrollView");
+    assert.strictEqual(scroll._layer.cornerRadius, 24, "vùng danh sách app bo góc");
+    assert.strictEqual(scroll._layer.masksToBounds, true, "vùng danh sách app cắt góc");
   });
 
   test("đóng cửa sổ chọn app rồi khoá/mở máy không làm cửa sổ trống hiện lại", () => {

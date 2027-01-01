@@ -108,8 +108,8 @@ SpringBoard.
   Đọc lại danh sách + toạ độ mọi player mỗi ~30 ms, HP ~100 ms, camera ~500 ms (cách đọc trực tiếp
   như 4.4). Cần jinsb 2.4+ vì phải có `__jinsb.tools` (C/F/mem) và `__memory`/`__address`.
   - Tab ESP có công tắc riêng cho từng phần: `ESP BOX`, `ESP Tên`, `ESP Số thứ tự`, `ESP Xương`,
-    `ESP Máu`, `ESP Khoảng cách`, `ESP Line`, `ESP Đếm địch`. Tab **AIMBOT** có bật/tắt, chọn
-    ĐẦU/NGỰC/BỤNG và bán kính FOV. Tab **MÀU** có 4 thẻ chọn màu:
+    `ESP Máu`, `ESP Khoảng cách`, `ESP Line`, `ESP Đếm địch`. Tab **AIMBOT** có card bật/tắt,
+    chọn ĐẦU/NGỰC/BỤNG và card **BẬT FOV** (bán kính + 4 chế độ kích hoạt). Tab **MÀU** có 4 thẻ chọn màu:
     **BOX / LINE / XƯƠNG / KHOẢNG CÁCH** (63 màu mỗi bảng), áp dụng ngay khi chọn; 4 bảng xếp
     2×2 nên tab MÀU dùng `UIScrollView`, vuốt dọc để xem bảng xương và khoảng cách.
   - Bảng tên là hình chữ nhật nền đen trong suốt đặt trên khung: ô số thứ tự nền xanh ở đầu
@@ -183,6 +183,11 @@ SpringBoard.
     hand/foot trùng với arm/leg) thì đẩy arm/leg làm khớp giữa, lấy parent của nó làm vai/hông.
     Không lấy được parent thì fallback nối thẳng như cũ. Mảng bones của target tăng từ 12 lên 16
     điểm; log ESP có thêm `parent=yes/no`.
+  - **4.16:** sửa đầu xương phình to khi địch ở xa: bỏ mức tối thiểu 7 px, kích thước đầu co
+    theo bề rộng thanh vai / chiều dài thân, tối thiểu 2 px và cap theo `0.55 × thân`; thiếu số
+    liệu thì dùng khoảng cách head-neck. Đồng thời ESP Xương được chiếu lại **mỗi khung** bằng
+    ma trận camera hiện tại + velocity lead (giống ESP BOX), thay vì chỉ cập nhật ở nhịp đọc target
+    30 Hz, để hết rung/trễ khi xoay camera.
   - **4.17:** thêm 2 bảng màu **MÀU ESP XƯƠNG** và **MÀU ESP KHOẢNG CÁCH** vào tab MÀU. Tab MÀU
     có 4 bảng 63 màu, xếp 2×2 trong `UIScrollView` (vuốt dọc để xem 2 bảng dưới). Màu xương tách
     riêng khỏi màu box (mặc định đỏ); màu khoảng cách mặc định trắng (index 60), đổi text màu ngay
@@ -193,12 +198,14 @@ SpringBoard.
     `get_AimStartPostion` của local tới bone đã chọn, rồi gọi `Player.SetAimRotation` với quaternion
     từ `Quaternion.LookRotation` (có fallback quaternion thủ công). Chưa lọc đồng đội, chưa có
     trigger bắn hay làm mượt; FOV là bán kính pixel quanh tâm màn hình. Log ESP có thêm
-    `setAim=`, `look=`, `aimStart=` để chẩn đoán API.
-  - **4.16:** sửa đầu xương phình to khi địch ở xa: bỏ mức tối thiểu 7 px, kích thước đầu co
-    theo bề rộng thanh vai / chiều dài thân, tối thiểu 2 px và cap theo `0.55 × thân`; thiếu số
-    liệu thì dùng khoảng cách head-neck. Đồng thời ESP Xương được chiếu lại **mỗi khung** bằng
-    ma trận camera hiện tại + velocity lead (giống ESP BOX), thay vì chỉ cập nhật ở nhịp đọc target
-    30 Hz, để hết rung/trễ khi xoay camera.
+    `setAim=`, `look=`, `aimStart=`, `fire=`, `scope=`, `forceRot=` để chẩn đoán API.
+  - **4.19:** sửa aimbot lệch vị trí bone: cộng **velocity lead** của target giống ESP box/skeleton,
+    đọc lại `get_AimStartPostion` mỗi khung, gọi thêm `ForceUpdateRotation` sau `SetAimRotation`.
+    Card **AIMBOT** giờ chỉ còn bật/tắt + vị trí; thêm card **BẬT FOV** riêng gồm công tắc Bật FOV,
+    bán kính pixel và 4 chế độ `KHI BẮN / KHI SCOPE / LUÔN LUÔN / BẮN+SCOPE`. Chế độ đọc
+    `IsFiring()` và `get_IsSighting()` của local player mỗi khung. Khi AIMBOT + Bật FOV đang bật,
+    vẽ vòng FOV màu trắng quanh tâm màn hình; tắt FOV thì aimbot bỏ giới hạn bán kính và vòng FOV
+    ẩn. Mặc định FOV bật, chế độ `LUÔN LUÔN`.
   - **Tắt ghi log mặc định:** `logd` không ghi gì khi `LOG_ON=false` nên không có dòng log nào,
     không lưu bộ đệm (nút "Sao chép log" chỉ còn phần tiêu đề). Bật lại bằng công tắc **"Ghi log
     chẩn đoán"** trong tab HỆ THỐNG, hoặc bật switch `log` trong cấu hình jinsb.

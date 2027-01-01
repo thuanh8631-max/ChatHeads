@@ -17,7 +17,7 @@
 (function () {
   "use strict";
 
-  var VERSION = "4.18";
+  var VERSION = "4.19";
   var LOG_ON = false;                   // tắt ghi log (bật lại bằng công tắc trong tab HỆ THỐNG)
   var TAG = 0x444C5441;                 // "DLTA"
   var ACCENT = [1.0, 0.34, 0.18];       // ember cam đỏ
@@ -246,7 +246,7 @@
                statusInfo: null, tabViews: [], rail: [], foot: null,
                switches: {}, w: 0, h: 0, indicator: null, prevTab: 0, railY: 0 };
   // Từng phần của ESP bật/tắt riêng trong tab ESP (khung, tên, số thứ tự, máu, khoảng cách).
-  var OPTS = { box: true, name: true, num: true, hp: true, dist: true, line: false, count: true, bones: false, aimbot: false, aimPart: 0, aimFov: 100, linePos: 0, boxColor: 0, lineColor: 1, boneColor: 0, distColor: 60, size: null, opacity: null };
+  var OPTS = { box: true, name: true, num: true, hp: true, dist: true, line: false, count: true, bones: false, aimbot: false, aimPart: 0, aimFov: 100, fov: true, aimMode: 2, linePos: 0, boxColor: 0, lineColor: 1, boneColor: 0, distColor: 60, size: null, opacity: null };
 
   var C_INK = rgb(0.032, 0.036, 0.05, 0.965);
   var C_SURF = rgb(0.055, 0.064, 0.088, 0.92);
@@ -645,25 +645,37 @@
     return ROW;
   }
 
-  // Hàng chọn 3 nút (dùng cho vị trí ESP Line). Chỉ hiện khi tính năng tương ứng bật.
+  // Hàng chọn: 3 nút 1 hàng, hoặc 4 nút 2×2 (item.rowH). Dùng cho vị trí Line,
+  // vị trí aimbot và chế độ kích hoạt FOV.
   function drawChoiceRow(parent, y, w, item) {
-    var row = cls("UIView").alloc().initWithFrame_([0, y, w, CHOICE_ROW]);
-    if (!row) return CHOICE_ROW;
+    var opts = item.options || [];
+    var four = opts.length > 3;
+    var rh = item.rowH || (four ? 50 : CHOICE_ROW);
+    var row = cls("UIView").alloc().initWithFrame_([0, y, w, rh]);
+    if (!row) return rh;
     row.setUserInteractionEnabled_(true);
     var title = textLabel(item.title || "Vị trí", 10, C_MUT, "Tektur-Medium", 0);
-    if (title) { title.setFrame_([12, 6, 36, 16]); row.addSubview_(title); }
-    var x0 = 52, gap = 4;
-    var cw = Math.floor((w - x0 - 12 - gap * 2) / 3);
-    if (cw < 24) { cw = 24; gap = 1; x0 = Math.max(12, w - (cw * 3 + gap * 2) - 8); }
+    if (title) {
+      if (four) title.setFrame_([12, Math.round((rh - 16) / 2), 40, 16]);
+      else title.setFrame_([12, 6, 36, 16]);
+      row.addSubview_(title);
+    }
+    var x0 = four ? 56 : 52, gap = 4;
+    var cols = four ? 2 : 3;
+    var cw = Math.floor((w - x0 - 12 - gap * (cols - 1)) / cols);
+    if (cw < 24) { cw = 24; gap = 1; x0 = Math.max(12, w - (cw * cols + gap * (cols - 1)) - 8); }
+    var chipH = four ? 20 : 22;
     var chips = [];
     var mk = function (idx) {
-      var chip = cls("UIView").alloc().initWithFrame_([x0 + idx * (cw + gap), 3, cw, 22]);
+      var cx = four ? (idx % 2) : idx;
+      var cy = four ? Math.floor(idx / 2) : 0;
+      var chip = cls("UIView").alloc().initWithFrame_([x0 + cx * (cw + gap), 3 + cy * (chipH + gap), cw, chipH]);
       if (!chip) return;
       chip.setUserInteractionEnabled_(true);
       chip.layer().setCornerRadius_(4);
       chip.layer().setBorderWidth_(1);
-      var lbl = textLabel(item.options[idx], 9, C_MUT, "Tektur-Medium", 1);
-      if (lbl) { lbl.setFrame_([0, 0, cw, 22]); chip.addSubview_(lbl); }
+      var lbl = textLabel(opts[idx], four ? 8 : 9, C_MUT, "Tektur-Medium", 1);
+      if (lbl) { lbl.setFrame_([0, 0, cw, chipH]); chip.addSubview_(lbl); }
       var paint = function () {
         var sel = Number(item.get()) === idx;
         try {
@@ -680,11 +692,10 @@
       }));
       row.addSubview_(chip);
     };
-    var opts = item.options || [];
-    for (var i = 0; i < opts.length && i < 3; i++) mk(i);
+    for (var i = 0; i < opts.length && i < (four ? 4 : 3); i++) mk(i);
     for (var c = 0; c < chips.length; c++) chips[c]();
     parent.addSubview_(row);
-    return CHOICE_ROW;
+    return rh;
   }
 
   // Hàng chọn màu: lưới 7×9 = 63 swatch vẽ bằng CALayer; cả bảng dùng 1 tap gesture.
@@ -901,11 +912,20 @@
             set: function (v) { setFeature("aimbot", v); } },
           { kind: "choice", title: "Vị trí", options: ["ĐẦU", "NGỰC", "BỤNG"],
             get: function () { return OPTS.aimPart || 0; },
-            set: function (v) { OPTS.aimPart = v; } },
+            set: function (v) { OPTS.aimPart = v; } }
+        ] },
+        { title: "BẬT FOV", items: [
+          { kind: "switch", title: "Bật FOV", desc: "Vẽ vòng FOV + giới hạn mục tiêu",
+            get: function () { return OPTS.fov !== false; },
+            set: function (v) { OPTS.fov = v; } },
           { kind: "slider", title: "Bán kính FOV", min: 20, max: 220, step: 10,
             text: function (v) { return v + " px"; },
             get: function () { return numberValue(OPTS.aimFov, 100); },
-            set: function (v) { OPTS.aimFov = v; } }
+            set: function (v) { OPTS.aimFov = v; } },
+          { kind: "choice", title: "Mục tiêu", rowH: 50,
+            options: ["KHI BẮN", "KHI SCOPE", "LUÔN LUÔN", "BẮN+SCOPE"],
+            get: function () { return OPTS.aimMode === undefined ? 2 : OPTS.aimMode; },
+            set: function (v) { OPTS.aimMode = v; } }
         ] }
       ];
     }
@@ -1656,7 +1676,9 @@
     countView: null, countLbl: null, countText: "", countHidden: true,
     mBones: null, mHeadTF: 0n, mParent: 0n, boneReady: false, boneLayer: null, boneHidden: true,
     local: 0n, aimOrigin: null, aimTeam: -1,
-    mSetAim: 0n, mLookRot: 0n, mTeam: 0n, mAimStart: 0n
+    mSetAim: 0n, mLookRot: 0n, mTeam: 0n, mAimStart: 0n,
+    mIsFire: 0n, mIsSight: 0n, mForceRot: 0n,
+    fovView: null, fovLayer: null, fovHidden: true, fovRadius: -1
   };
 
   // 12 bone chuẩn lấy từ Player; thứ tự này được dùng cho mảng toạ độ của target.
@@ -1808,6 +1830,9 @@
       ESP.mSetAim = C("il2cpp_class_get_method_from_name", pc, mem("SetAimRotation"), 2n);
       ESP.mTeam = C("il2cpp_class_get_method_from_name", pc, mem("get_TeamIndex"), 0n);
       ESP.mAimStart = C("il2cpp_class_get_method_from_name", pc, mem("get_AimStartPostion"), 0n);
+      ESP.mIsFire = C("il2cpp_class_get_method_from_name", pc, mem("IsFiring"), 0n);
+      ESP.mIsSight = C("il2cpp_class_get_method_from_name", pc, mem("get_IsSighting"), 0n);
+      ESP.mForceRot = C("il2cpp_class_get_method_from_name", pc, mem("ForceUpdateRotation"), 0n);
       var qc = findClass(core, ["", "UnityEngine"], "Quaternion");
       if (!qc) qc = findClass(cs, ["", "UnityEngine"], "Quaternion");
       ESP.mLookRot = qc ? C("il2cpp_class_get_method_from_name", qc, mem("LookRotation"), 2n) : 0n;
@@ -1827,6 +1852,9 @@
       ESP.root.setTag_(TAG + 3);
       ESP.boneLayer = buildBoneLayer();
       ESP.boneHidden = true;
+      var fv = buildFovView();
+      if (fv) { ESP.fovView = fv.view; ESP.fovLayer = fv.layer; }
+      ESP.fovHidden = true; ESP.fovRadius = -1;
       ESP.countView = null; ESP.countLbl = null; ESP.countText = ""; ESP.countHidden = true;
       var cb = buildCountBox();
       if (cb) {
@@ -1854,7 +1882,8 @@
           " mW2S=" + ESP.mW2S + " mHP=" + ESP.mHP + " bones=" + bcount + "/" + BONE_API.length +
           (ESP.mHeadTF ? " headTF=yes" : " headTF=no") + (ESP.mParent ? " parent=yes" : " parent=no") +
           " setAim=" + (ESP.mSetAim ? "yes" : "no") + " look=" + (ESP.mLookRot ? "yes" : "no") +
-          " aimStart=" + (ESP.mAimStart ? "yes" : "no") +
+          " aimStart=" + (ESP.mAimStart ? "yes" : "no") + " fire=" + (ESP.mIsFire ? "yes" : "no") +
+          " scope=" + (ESP.mIsSight ? "yes" : "no") + " forceRot=" + (ESP.mForceRot ? "yes" : "no") +
           (bmiss.length ? " boneMiss=" + bmiss.join(",") : "") +
           " frameHook=" + (framed ? "yes" : "no"));
       return true;
@@ -1870,6 +1899,7 @@
     ESP.countView = null; ESP.countLbl = null; ESP.countText = ""; ESP.countHidden = true;
     ESP.boneLayer = null; ESP.boneHidden = true; ESP.mBones = null; ESP.boneReady = false;
     ESP.local = 0n; ESP.aimOrigin = null; ESP.aimTeam = -1;
+    ESP.fovView = null; ESP.fovLayer = null; ESP.fovHidden = true; ESP.fovRadius = -1;
     ESP.boxes = [];
     ESP.targets = [];
   }
@@ -1989,6 +2019,56 @@
       if (!(w > 0)) w = size * 2;
     }
     return w;
+  }
+
+  // Vòng FOV: host view + 1 CAShapeLayer, chỉ vẽ lại path khi bán kính đổi.
+  function buildFovView() {
+    if (!ESP.root) return null;
+    var v = cls("UIView").alloc().initWithFrame_([0, 0, st.sw, st.sh]);
+    if (!v) return null;
+    v.setBackgroundColor_(clearColor());
+    v.setUserInteractionEnabled_(false);
+    v.setHidden_(true);
+    v.setTag_(TAG + 4);
+    var LC = cls("CAShapeLayer");
+    var lay = LC ? LC.layer() : null;
+    if (lay) {
+      try {
+        lay.setFrame_([0, 0, st.sw, st.sh]);
+        lay.setFillColor_(clearColor().CGColor());
+        lay.setStrokeColor_(rgb(1, 1, 1, 0.55).CGColor());
+        lay.setLineWidth_(1.4);
+        v.layer().addSublayer_(lay);
+      } catch (eFL) {}
+    }
+    ESP.root.addSubview_(v);
+    return { view: v, layer: lay };
+  }
+  function hideFov() {
+    if (ESP.fovView && !ESP.fovHidden) {
+      ESP.fovHidden = true;
+      try { ESP.fovView.setHidden_(true); } catch (eFH) {}
+    }
+  }
+  function drawFov() {
+    if (!ESP.fovView || !ESP.fovLayer) return;
+    if (!OPTS.aimbot || OPTS.fov === false) { hideFov(); return; }
+    var r = clamp(Math.round(numberValue(OPTS.aimFov, 100)), 10, 400);
+    if (ESP.fovRadius !== r) {
+      var PC = cls("UIBezierPath");
+      var p = PC ? PC.bezierPathWithOvalInRect_([st.sw / 2 - r, st.sh / 2 - r, r * 2, r * 2]) : null;
+      if (p) {
+        try {
+          ESP.fovLayer.setPath_(p.CGPath());
+          ESP.fovRadius = r;
+        } catch (eFP) {}
+      }
+    }
+    if (ESP.fovHidden) {
+      ESP.fovHidden = false;
+      try { ESP.fovView.setHidden_(false); } catch (eFS) {}
+    }
+    if (ESP.root) { try { ESP.root.bringSubviewToFront_(ESP.fovView); } catch (eFZ) {} }
   }
 
   // Lớp xương toàn màn hình: 1 CAShapeLayer, mỗi lần đọc lại vẽ 1 path cho tất cả target.
@@ -2311,27 +2391,63 @@
     return [(m02 + m20) / s, (m12 + m21) / s, 0.25 * s, (m10 - m01) / s];
   }
 
-  // Mỗi khung: chọn target gần tâm ngắm nhất trong FOV, quay aim của local player về phía đó.
-  function aimTick(V, P, haveMat) {
-    if (!OPTS.aimbot || !ESP.local || !ESP.aimOrigin || !ESP.mSetAim || !haveMat) return;
+  function boxBool(p) {
+    if (!p) return false;
+    IL.C("memcpy", IL.A(IL.scr), p + 0x10n, 1n);
+    return IL.u8[IL.scr] !== 0;
+  }
+
+  // Mỗi khung: kiểm tra điều kiện kích hoạt, chọn target gần tâm ngắm nhất trong FOV,
+  // cộng velocity lead giống ESP box/skeleton, rồi quay aim local về phía bone đã chọn.
+  function aimTick(now, V, P, haveMat) {
+    if (!OPTS.aimbot || !ESP.local || !ESP.mSetAim || !haveMat) return;
+    var mode = OPTS.aimMode === undefined ? 2 : (OPTS.aimMode | 0);
+    if (mode < 0 || mode > 3) mode = 2;
+    if (mode !== 2) {
+      var needFire = (mode === 0 || mode === 3), needScope = (mode === 1 || mode === 3);
+      var firing = false, sighting = false;
+      if (needFire) {
+        if (!ESP.mIsFire) return;
+        var fb = rinv(ESP.mIsFire, ESP.local, 0n);
+        firing = boxBool(fb);
+      }
+      if (needScope) {
+        if (!ESP.mIsSight) return;
+        var sb = rinv(ESP.mIsSight, ESP.local, 0n);
+        sighting = boxBool(sb);
+      }
+      if (mode === 0 && !firing) return;
+      if (mode === 1 && !sighting) return;
+      if (mode === 3 && !(firing && sighting)) return;
+    }
     var tg = ESP.targets || [];
     if (!tg.length) return;
+    // Đọc lại aim start hiện tại mỗi khung để bù local di chuyển; fallback dùng bản đọc 30 Hz.
+    var o = ESP.aimOrigin;
+    if (ESP.mAimStart) {
+      var asb = rinv(ESP.mAimStart, ESP.local, 0n);
+      if (asb) o = boxVec3(asb);
+    }
+    if (!o) return;
+    var fovOn = OPTS.fov !== false;
     var fov = clamp(Math.round(numberValue(OPTS.aimFov, 100)), 10, 400);
     var cx = st.sw * 0.5, cy = st.sh * 0.5;
     var out = [0, 0, 0, 0];
-    var best = null, bestD = fov * fov + 1;
+    var best = null, bestD = fovOn ? (fov * fov + 1) : 1e12;
     for (var i = 0; i < tg.length; i++) {
       var t = tg[i];
       if (!t || !t.aimW) continue;
-      if (!projectPoint(V, P, t.aimW[0], t.aimW[1], t.aimW[2], out)) continue;
+      var lead = clamp((now - t.t) / 1000 + 0.02, 0, 0.12);
+      var ax = t.aimW[0] + t.vx * lead, ay = t.aimW[1] + t.vy * lead, az = t.aimW[2] + t.vz * lead;
+      if (!projectPoint(V, P, ax, ay, az, out)) continue;
       var sx = (out[0] / out[2] * 0.5 + 0.5) * st.sw;
       var sy = st.sh - (out[1] / out[2] * 0.5 + 0.5) * st.sh;
+      if (!fovOn && (sx < 0 || sx > st.sw || sy < 0 || sy > st.sh)) continue;
       var ddx = sx - cx, ddy = sy - cy, d2 = ddx * ddx + ddy * ddy;
-      if (d2 <= bestD) { bestD = d2; best = t; }
+      if (d2 <= bestD) { bestD = d2; best = { x: ax, y: ay, z: az }; }
     }
     if (!best) return;
-    var o = ESP.aimOrigin, a = best.aimW;
-    var dx = a[0] - o[0], dy = a[1] - o[1], dz = a[2] - o[2];
+    var dx = best.x - o[0], dy = best.y - o[1], dz = best.z - o[2];
     var len = Math.sqrt(dx * dx + dy * dy + dz * dz);
     if (len < 0.01) return;
     dx /= len; dy /= len; dz /= len;
@@ -2366,6 +2482,7 @@
     dv.setBigUint64(scr + 0x4060, il.A(qAddr), true);
     dv.setBigUint64(scr + 0x4068, il.A(scr + 0x4050), true);
     rinv(ESP.mSetAim, ESP.local, il.A(scr + 0x4060));
+    if (ESP.mForceRot) rinv(ESP.mForceRot, ESP.local, 0n);
   }
 
   function bonePosOfTransform(t) {
@@ -2762,6 +2879,7 @@
           ESP.targets = [];
           espHide(0);
           hideBones();
+          hideFov();
           if (ESP.countView && !ESP.countHidden) {
             ESP.countHidden = true;
             try { ESP.countView.setHidden_(true); } catch (eC0) {}
@@ -2780,6 +2898,9 @@
           ESP.rootW = st.sw; ESP.rootH = st.sh;
           try { ESP.root.setFrame_([0, 0, st.sw, st.sh]); } catch (e0) {}
           try { if (ESP.boneLayer) ESP.boneLayer.setFrame_([0, 0, st.sw, st.sh]); } catch (eBoneSize) {}
+          try { if (ESP.fovView) ESP.fovView.setFrame_([0, 0, st.sw, st.sh]); } catch (eFovSize) {}
+          try { if (ESP.fovLayer) ESP.fovLayer.setFrame_([0, 0, st.sw, st.sh]); } catch (eFovLayerSize) {}
+          ESP.fovRadius = -1;
           placeCountBox();
         }
         if (raised) {   // chỉ nâng z-order khi mới gắn lại, tránh 2 lời gọi ObjC mỗi khung
@@ -2811,7 +2932,8 @@
       // target 30 Hz; nếu chỉ cập nhật lúc heavy thì xương bị rung/trễ so với khung.
       if (OPTS.bones && ESP.boneLayer) drawBones(now, ESP.targets, V, P, haveMat);
       else if (ESP.boneLayer && !ESP.boneHidden) hideBones();
-      if (OPTS.aimbot) aimTick(V, P, haveMat);
+      if (OPTS.aimbot) aimTick(now, V, P, haveMat);
+      if (OPTS.aimbot) drawFov(); else hideFov();
 
       // Đo chi phí thật của vòng ESP (đưa vào log mỗi 1,5 s để theo dõi trên máy).
       var spent = Date.now() - t0;

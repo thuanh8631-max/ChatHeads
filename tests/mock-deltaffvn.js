@@ -22,7 +22,9 @@ const rt = {
   hooksInstalled: 0,
   posThrows: false,
   listCalls: 0,
-  aimCalls: 0
+  aimCalls: 0,
+  firing: false,
+  sighting: false
 };
 
 function makeObj(clsName) {
@@ -337,6 +339,9 @@ const fakeTools2 = { C: function (name, ...args) {
       if (nm === fakeMem("SetAimRotation")) return 0x10007016n;
       if (nm === fakeMem("get_AimStartPostion")) return 0x10007018n;
       if (nm === fakeMem("LookRotation")) return 0x10007019n;
+      if (nm === fakeMem("IsFiring")) return 0x1000701An;
+      if (nm === fakeMem("get_IsSighting")) return 0x1000701Bn;
+      if (nm === fakeMem("ForceUpdateRotation")) return 0x1000701Cn;
       const bIdx = BONE_METHOD_ADDRS.indexOf(nm);
       if (bIdx >= 0) return 0x10007200n + BigInt(bIdx);
       return 0n;
@@ -371,6 +376,17 @@ const fakeTools2 = { C: function (name, ...args) {
         FVIEW.setFloat32(foff(a + 0x1Cn), 1, true);
         return a;
       }
+      if (fn === 0x1000701An) {                                     // IsFiring
+        const a = 0x1001C000n;
+        FVIEW.setUint8(foff(a + 0x10n), rt.firing ? 1 : 0);
+        return a;
+      }
+      if (fn === 0x1000701Bn) {                                     // get_IsSighting
+        const a = 0x1001C010n;
+        FVIEW.setUint8(foff(a + 0x10n), rt.sighting ? 1 : 0);
+        return a;
+      }
+      if (fn === 0x1000701Cn) return 0n;                            // ForceUpdateRotation
       if (fn === 0x10007001n) return 0x1000A000n;                   // camera
       if (fn === 0x10007002n) {
         if (rt.posThrows) { if (args[3]) FVIEW.setBigUint64(foff(args[3]), 0xDEADBEEFn, true); return 0n; }
@@ -601,14 +617,31 @@ fire(gDistColor, 3, colorPoint(rowDist));
 runTimers(rt.now + 100);
 assert.ok(!rt.logs.some(l => l.includes("ESP tick:")), "đổi màu không lỗi runtime");
 
-// --- tab AIMBOT: bật aimbot, SetAimRotation phải được gọi
+// --- tab AIMBOT: bật aimbot, SetAimRotation phải được gọi; FOV card + vòng FOV + chế độ bắn
 tapView(findByText(panel, "AIMBOT")._superview);
 assert.ok(findByText(panel, "Bật AIMBOT"), "tab Aimbot có switch");
+assert.ok(findByText(panel, "Bật FOV"), "tab Aimbot có switch FOV");
 assert.ok(findByText(panel, "Bán kính FOV"), "tab Aimbot có FOV");
+assert.ok(findByText(panel, "Mục tiêu"), "FOV card có Mục tiêu");
+assert.ok(findByText(panel, "KHI BẮN") && findByText(panel, "KHI SCOPE") &&
+          findByText(panel, "LUÔN LUÔN") && findByText(panel, "BẮN+SCOPE"), "có đủ 4 chế độ FOV");
 assert.ok(findByText(panel, "ĐẦU"), "tab Aimbot có chọn vị trí");
 tapView(findByText(panel, "Bật AIMBOT")._superview);
 runTimers(rt.now + 2000);
 assert.ok(rt.aimCalls > 0, "Aimbot gọi SetAimRotation");
+let fovView = null;
+walk(espRoot, v => { if (v._tag === 0x444C5441 + 4) fovView = v; });
+assert.ok(fovView && !fovView._hidden, "vòng FOV hiện khi bật FOV + aimbot");
+// Chọn chế độ Khi Bắn: chưa bắn thì không aim, đang bắn thì aim.
+tapView(findByText(panel, "KHI BẮN")._superview);
+rt.firing = false;
+runTimers(rt.now + 200);
+const aimBefore = rt.aimCalls;
+runTimers(rt.now + 500);
+assert.strictEqual(rt.aimCalls, aimBefore, "chế độ Khi Bắn: chưa bắn thì không aim");
+rt.firing = true;
+runTimers(rt.now + 500);
+assert.ok(rt.aimCalls > aimBefore, "chế độ Khi Bắn: đang bắn thì aim");
 tapView(findByText(panel, "Bật AIMBOT")._superview);
 runTimers(rt.now + 100);
 

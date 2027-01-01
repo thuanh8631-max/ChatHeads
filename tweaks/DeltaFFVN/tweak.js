@@ -17,7 +17,7 @@
 (function () {
   "use strict";
 
-  var VERSION = "2.1";
+  var VERSION = "2.2";
   var TAG = 0x444C5441;                 // "DLTA"
   var ACCENT = [1.0, 0.32, 0.16];       // cam đỏ
   var ROW_H = 44;
@@ -60,12 +60,19 @@
 
   // ---------------- tiện ích ----------------
   function errText(e) { try { return String(e); } catch (x) { return "error"; } }
-  function logOnce(key, msg) { if (logged[key]) return; logged[key] = true; log(msg); }
+
+  // Bộ đệm log riêng: giữ 200 dòng gần nhất để nút "Sao chép log" trong menu.
+  var LOGBUF = [];
+  function note(text) {
+    try { LOGBUF.push(String(text)); if (LOGBUF.length > 200) LOGBUF.splice(0, LOGBUF.length - 200); } catch (e) {}
+  }
+  function logd(msg) { note(msg); try { log(msg); } catch (e) {} }
+  function logOnce(key, msg) { if (logged[key]) return; logged[key] = true; logd(msg); }
   // Lỗi trong callback after/every bị jinsb nuốt, nên tự bắt và ghi lại dưới dạng log của tweak.
   function guard(what, fn) {
     return function () {
       try { return fn.apply(null, arguments); }
-      catch (e) { log("DeltaFFVN: " + what + ": " + errText(e)); }
+      catch (e) { logd("DeltaFFVN: " + what + ": " + errText(e)); }
     };
   }
   function clamp(v, lo, hi) { return v < lo ? lo : (v > hi ? hi : v); }
@@ -191,6 +198,22 @@
   function optOpacity() {
     if (OPTS.opacity === null) OPTS.opacity = clamp(numberValue(pref("opacity"), 92), 40, 100);
     return OPTS.opacity;
+  }
+
+  // Sao chép log chẩn đoán: đưa vào bảng nhớ tạm rồi gọi UIPasteboard.
+  function copyLog() {
+    var text = "DeltaFFVN " + VERSION + "\n" + LOGBUF.join("\n");
+    try {
+      var pb = cls("UIPasteboard").generalPasteboard();
+      if (pb && responds(pb, "setString:")) { pb.setString_(text); setStatus("Đã sao chép log (" + LOGBUF.length + " dòng)"); return; }
+    } catch (e) {}
+    try {
+      var pb2 = cls("UIPasteboard").generalPasteboard();
+      if (pb2 && responds(pb2, "setString:") && pb2.setString_(text)) {
+        setStatus("Đã sao chép log (" + LOGBUF.length + " dòng)"); return;
+      }
+    } catch (e2) {}
+    setStatus("Không sao chép được log");
   }
 
   function buildSwitch(on) {
@@ -456,6 +479,17 @@
     var ver = makeLabel("v" + VERSION, 10, rgb(0.55, 0.58, 0.65, 1), false, 0);
     if (ver) { ver.setFrame_([48, 26, 140, 12]); header.addSubview_(ver); }
 
+    var copy = cls("UIView").alloc().initWithFrame_([w - 78, 8, 30, 30]);
+    if (copy) {
+      copy.setBackgroundColor_(rgb(1, 1, 1, 0.08));
+      copy.setUserInteractionEnabled_(true);
+      copy.layer().setCornerRadius_(15);
+      var cl = makeLabel("⧉", 14, rgb(0.9, 0.9, 0.95, 1), true, 1);
+      if (cl) { cl.setFrame_([0, 0, 30, 30]); copy.addSubview_(cl); }
+      header.addSubview_(copy);
+      addGesture(copy, "tap", tapHandler(function () { copyLog(); }));
+    }
+
     var close = cls("UIView").alloc().initWithFrame_([w - 42, 8, 30, 30]);
     if (close) {
       close.setBackgroundColor_(rgb(1, 1, 1, 0.08));
@@ -574,8 +608,8 @@
     on = !!on;
     if (featureOn(key) === on) return;
     st.feat[key] = on;
-    log("DeltaFFVN: toggle " + key + "=" + on);
-    try { if (typeof d.apply === "function") d.apply(on); } catch (e) { log("DeltaFFVN: " + key + ": " + errText(e)); }
+    logd("DeltaFFVN: toggle " + key + "=" + on);
+    try { if (typeof d.apply === "function") d.apply(on); } catch (e) { logd("DeltaFFVN: " + key + ": " + errText(e)); }
     if (on) haptic();
     updateSwitches();
   }
@@ -590,8 +624,8 @@
     if (!d) return;
     var on = !featureOn(key);
     st.feat[key] = on;
-    log("DeltaFFVN: toggle " + key + "=" + on);
-    try { if (typeof d.apply === "function") d.apply(on); } catch (e) { log("DeltaFFVN: " + key + ": " + errText(e)); }
+    logd("DeltaFFVN: toggle " + key + "=" + on);
+    try { if (typeof d.apply === "function") d.apply(on); } catch (e) { logd("DeltaFFVN: " + key + ": " + errText(e)); }
     updateSwitches();
     haptic();
   }
@@ -675,64 +709,64 @@
   function probe() {
     try {
       var il = initIl();
-      if (!il) { log("DeltaFFVN: probe — không có __jinsb.tools/__memory (cần jinsb 2.4+ resident engine)"); return; }
+      if (!il) { logd("DeltaFFVN: probe — không có __jinsb.tools/__memory (cần jinsb 2.4+ resident engine)"); return; }
       var C = il.C, mem = il.t.mem;
       var dom = C("il2cpp_domain_get");
       C("il2cpp_thread_attach", dom);
-      log("DeltaFFVN: probe domain=" + dom);
+      logd("DeltaFFVN: probe domain=" + dom);
       var arr = C("il2cpp_domain_get_assemblies", dom, il.A(il.scr));
       var count = Number(il.dv.getBigUint64(il.scr, true));
-      log("DeltaFFVN: probe assemblies=" + count);
+      logd("DeltaFFVN: probe assemblies=" + count);
       var image = 0n;
       for (var i = 0; i < count; i++) {
         var asm = rd64(arr + BigInt(i) * 8n);
         var img = C("il2cpp_assembly_get_image", asm);
         var nm = rdCStr(C("il2cpp_image_get_name", img), 80);
-        if (i < 4) log("  img " + i + " " + nm);
+        if (i < 4) logd("  img " + i + " " + nm);
         if (nm === "Assembly-CSharp.dll") image = img;
       }
-      log("DeltaFFVN: probe image=" + image);
+      logd("DeltaFFVN: probe image=" + image);
       if (!image) return;
       var gf = C("il2cpp_class_from_name", image, mem("COW"), mem("GameFacade"));
-      log("DeltaFFVN: probe GameFacade=" + gf);
+      logd("DeltaFFVN: probe GameFacade=" + gf);
       if (!gf) return;
       var f = C("il2cpp_class_get_field_from_name", gf, mem("CurrentGame"));
-      log("DeltaFFVN: probe field=" + f + " off=" + (f ? C("il2cpp_field_get_offset", f) : "-"));
+      logd("DeltaFFVN: probe field=" + f + " off=" + (f ? C("il2cpp_field_get_offset", f) : "-"));
       if (!f) return;
       C("il2cpp_field_static_get_value", f, il.A(il.scr));
       var game = il.dv.getBigUint64(il.scr, true);
-      log("DeltaFFVN: probe CurrentGame=" + game);
+      logd("DeltaFFVN: probe CurrentGame=" + game);
       if (!game) return;
       var match = rd64(game + 0x90n);
-      log("DeltaFFVN: probe m_Match=" + match);
+      logd("DeltaFFVN: probe m_Match=" + match);
       if (!match) return;
       var mc = C("il2cpp_class_from_name", image, mem("COW.GamePlay"), mem("HGLGCJPLLHH"));
-      log("DeltaFFVN: probe HGLGCJPLLHH=" + mc);
+      logd("DeltaFFVN: probe HGLGCJPLLHH=" + mc);
       if (!mc) return;
       var m = C("il2cpp_class_get_method_from_name", mc, mem("ICECFHAFBJC"), 0n);
-      log("DeltaFFVN: probe method=" + m);
+      logd("DeltaFFVN: probe method=" + m);
       if (!m) return;
       var list = C("il2cpp_runtime_invoke", m, match, 0n, 0n);
-      log("DeltaFFVN: probe list=" + list);
+      logd("DeltaFFVN: probe list=" + list);
       if (!list) return;
       var items = rd64(list + 0x10n);
       var size = rd32(list + 0x18n);
-      log("DeltaFFVN: probe players=" + size + " items=" + items);
+      logd("DeltaFFVN: probe players=" + size + " items=" + items);
       for (var j = 0; j < Math.min(size, 8); j++) {
-        log("  player " + j + " = " + rd64(items + 0x20n + BigInt(j) * 8n));
+        logd("  player " + j + " = " + rd64(items + 0x20n + BigInt(j) * 8n));
       }
       if (size > 0) {
         var p0 = rd64(items + 0x20n);
-        log("  player0 name=" + rdIlStr(rd64(p0 + 0x510n)));
+        logd("  player0 name=" + rdIlStr(rd64(p0 + 0x510n)));
         var pc = C("il2cpp_class_from_name", image, mem("COW.GamePlay"), mem("Player"));
         var mhp = pc ? C("il2cpp_class_get_method_from_name", pc, mem("get_CurHP"), 0n) : 0n;
         var hb = mhp ? C("il2cpp_runtime_invoke", mhp, p0, 0n, 0n) : 0n;
-        log("  player0 hp=" + (hb ? boxI32(hb) : "-"));
+        logd("  player0 hp=" + (hb ? boxI32(hb) : "-"));
         var lp = C("il2cpp_class_get_method_from_name", mc, mem("GMHLCAIBAPK"), 0n);
         var lpb = lp ? C("il2cpp_runtime_invoke", lp, match, 0n, 0n) : 0n;
-        log("  local=" + (lpb || 0n));
+        logd("  local=" + (lpb || 0n));
       }
-    } catch (e) { log("DeltaFFVN: probe error " + errText(e)); }
+    } catch (e) { logd("DeltaFFVN: probe error " + errText(e)); }
   }
 
 
@@ -759,7 +793,7 @@
   function espStart() {
     try {
       var il = initIl();
-      if (!il) { setStatus("ESP: không có __jinsb.tools (cần jinsb 2.4+)"); log("DeltaFFVN: ESP — không có __jinsb.tools/__memory (cần jinsb 2.4+)"); return false; }
+      if (!il) { setStatus("ESP: không có __jinsb.tools (cần jinsb 2.4+)"); logd("DeltaFFVN: ESP — không có __jinsb.tools/__memory (cần jinsb 2.4+)"); return false; }
       var C = il.C, mem = il.t.mem;
       var dom = C("il2cpp_domain_get");
       C("il2cpp_thread_attach", dom);
@@ -773,7 +807,7 @@
         if (nm === "Assembly-CSharp.dll") cs = img;
         else if (nm === "UnityEngine.CoreModule.dll") core = img;
       }
-      if (!cs || !core) { setStatus("ESP: thiếu image " + (cs ? "core" : "cs")); log("DeltaFFVN: ESP — thiếu image cs=" + cs + " core=" + core); return false; }
+      if (!cs || !core) { setStatus("ESP: thiếu image " + (cs ? "core" : "cs")); logd("DeltaFFVN: ESP — thiếu image cs=" + cs + " core=" + core); return false; }
       var gf = findClass(cs, ["COW", ""], "GameFacade");
       var mc = findClass(cs, ["COW.GamePlay", "COW", ""], "HGLGCJPLLHH");
       var pc = findClass(cs, ["COW.GamePlay", "COW", ""], "Player");
@@ -784,7 +818,7 @@
         var miss = (!gf ? "GameFacade " : "") + (!mc ? "HGLGCJPLLHH " : "") + (!pc ? "Player " : "") +
                    (!camc ? "Camera " : "") + (!trc ? "Transform " : "");
         setStatus("ESP: thiếu class " + miss);
-        log("DeltaFFVN: ESP — thiếu class: " + miss + "| gf=" + gf + " mc=" + mc + " pc=" + pc +
+        logd("DeltaFFVN: ESP — thiếu class: " + miss + "| gf=" + gf + " mc=" + mc + " pc=" + pc +
             " cam=" + camc + " tr=" + trc + " cs=" + cs + " core=" + core);
         return false;
       }
@@ -803,7 +837,7 @@
       ESP.mPixH = C("il2cpp_class_get_method_from_name", camc, mem("get_pixelHeight"), 0n);
       if (!ESP.fGame || !ESP.mList || !ESP.mPos || !ESP.mCamMain || !ESP.mW2S) {
         setStatus("ESP: thiếu hàm");
-        log("DeltaFFVN: ESP — thiếu hàm game=" + ESP.fGame + " list=" + ESP.mList + " pos=" + ESP.mPos +
+        logd("DeltaFFVN: ESP — thiếu hàm game=" + ESP.fGame + " list=" + ESP.mList + " pos=" + ESP.mPos +
             " cam=" + ESP.mCamMain + " w2s=" + ESP.mW2S);
         return false;
       }
@@ -817,11 +851,11 @@
       ESP.on = true;
       ESP.timer = every(0.15, espTick);
       setStatus("ESP: đang chạy");
-      log("DeltaFFVN: ESP on fGame=" + ESP.fGame + " mList=" + ESP.mList + " mLocal=" + ESP.mLocal +
+      logd("DeltaFFVN: ESP on fGame=" + ESP.fGame + " mList=" + ESP.mList + " mLocal=" + ESP.mLocal +
           " mPos=" + ESP.mPos + " mPosE=" + ESP.mPosE + " mCam=" + ESP.mCamMain + " mFov=" + ESP.mFov +
           " mW2S=" + ESP.mW2S + " mHP=" + ESP.mHP);
       return true;
-    } catch (e) { setStatus("ESP: lỗi " + errText(e)); log("DeltaFFVN: ESP start: " + errText(e)); return false; }
+    } catch (e) { setStatus("ESP: lỗi " + errText(e)); logd("DeltaFFVN: ESP start: " + errText(e)); return false; }
   }
 
   function espStop() {
@@ -906,7 +940,7 @@
     var now = Date.now();
     if (now - (ESP.lastLog || 0) < 1500) return;
     ESP.lastLog = now;
-    log("DeltaFFVN: ESP " + what);
+    logd("DeltaFFVN: ESP " + what);
     setStatus("ESP " + what);
   }
 
@@ -1267,7 +1301,7 @@
       if (st.btn && !attached(st.btn.view)) win.addSubview_(st.btn.view);
     }
     if (!st.timer) st.timer = every(0.5, tick);
-    log("DeltaFFVN " + VERSION + " on " + (device.model || "?") + " (iOS " + (device.system || "?") + ")" +
+    logd("DeltaFFVN " + VERSION + " on " + (device.model || "?") + " (iOS " + (device.system || "?") + ")" +
         " window=" + (win ? "yes" : "none") + " bounds=" + st.sw + "x" + st.sh +
         " tools=" + (toolsOf() ? "yes" : "no"));
   }
@@ -1310,9 +1344,9 @@
 
   // ---------------- bắt đầu ----------------
   try {
-    log("DeltaFFVN " + VERSION + " loaded in " + (device.model || "?") + " (iOS " + (device.system || "?") + ")");
+    logd("DeltaFFVN " + VERSION + " loaded in " + (device.model || "?") + " (iOS " + (device.system || "?") + ")");
     turnOn();
   } catch (e) {
-    log("DeltaFFVN: start: " + errText(e));
+    logd("DeltaFFVN: start: " + errText(e));
   }
 })();

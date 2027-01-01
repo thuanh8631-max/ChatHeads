@@ -100,6 +100,7 @@ function baseCall(o, sel, args) {
     case "initWithStyle:": return o._proxy;
     case "impactOccurred": return undefined;
     case "CGColor": return {};
+    case "setString:": o._text = args[0]; return undefined;
     case "windows": return [rt.win];
     case "keyWindow": return rt.win;
     case "sharedApplication": return rt.app;
@@ -129,6 +130,7 @@ function callMethod(o, prop, args) {
 }
 
 const classes = {
+  UIPasteboard: true,
   UIView: true, UIWindow: true, UILabel: true, UIColor: true, UIFont: true,
   UIGestureRecognizer: true, UITapGestureRecognizer: true, UIPanGestureRecognizer: true,
   UIApplication: true, UIScreen: true, UIImpactFeedbackGenerator: true
@@ -141,6 +143,8 @@ function cls(name) {
       if (prop === "alloc") return () => makeObj(name);
       if (name === "UIApplication" && prop === "sharedApplication") return () => rt.app;
       if (name === "UIScreen" && prop === "mainScreen") return () => rt.screen;
+      if (name === "UIPasteboard" && prop === "generalPasteboard") return () => rt.pasteboard;
+      if (name === "UIPasteboard" && prop === "setString_") return (t) => { rt.pasteboard._text = t; return true; };
       return (...args) => {
         if (name === "UIColor" && prop === "colorWithRed_green_blue_alpha_") return makeObj("UIColor");
         if (name === "UIColor" && prop === "clearColor") return makeObj("UIColor");
@@ -156,6 +160,8 @@ rt.win = makeObj("UIWindow");
 rt.win._frame = [0, 0, 852, 393];          // Free Fire: ngang
 rt.app = makeObj("UIApplication");
 rt.screen = { bounds: () => [0, 0, 393, 852] };
+rt.pasteboard = makeObj("UIPasteboard");
+rt.pasteboard._text = "";
 
 const device = { model: "iPhone18,1", system: "27.0", width: 393, height: 852, scale: 3, duo: false };
 
@@ -427,6 +433,16 @@ assert.ok(btn._frame[0] <= m + 1 || btn._frame[0] + btn._frame[2] >= 852 - m - 1
 fire(btnTap, 3, [10, 10]);
 runTimers(rt.now + 100);
 assert.strictEqual(rt.win._children.includes(panel), false, "bảng phải đóng khi chạm nút lần nữa");
+
+// --- nút sao chép log trong thanh trên
+const copyBtn = panel._children.find(v => v._tag === 0) || null;
+// tìm nút có nhãn "⧉" 
+let copyHit = null;
+(function scan(v) { if (!v) return; if (v._children.some(c => c._text === "⧉")) copyHit = v; v._children.forEach(scan); })(panel);
+assert.ok(copyHit, "có nút sao chép log");
+fire(findGesture(copyHit, "UITapGestureRecognizer"), 3, [5, 5]);
+runTimers(rt.now + 100);
+assert.ok(rt.pasteboard._text && rt.pasteboard._text.includes("DeltaFFVN"), "log được copy vào pasteboard");
 
 // --- tắt / bật lại tweak
 rt.onSwitch(false);

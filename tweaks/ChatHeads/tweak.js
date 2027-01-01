@@ -1904,8 +1904,7 @@
     var nW, nH;
     if (contentLandscape === refLandscape) { nW = ref[0]; nH = ref[1]; }
     else { nW = ref[1]; nH = ref[0]; }
-    var baseW = f.usingSceneView ? nW : ref[0];
-    var baseH = f.usingSceneView ? nH : ref[1];
+    var baseW = nW, baseH = nH;
     var angle = ((f.manualRotation || 0) % 360) * Math.PI / 180;
     var c = Math.cos(angle), s = Math.sin(angle);
     var boxW = Math.abs(c) > 0.5 ? baseW : baseH;
@@ -1925,10 +1924,51 @@
       if (f.usingSceneView && f.inner) { try { f.inner.setFrame_([0, 0, nW, nH]); } catch (e1) {} }
     } catch (e2) {}
   }
+  function contentBaseSize(f) {
+    var co = contentOrientationFor(f.scene);
+    var ref = f.ref;
+    var contentLandscape = co >= 3, refLandscape = ref[0] > ref[1];
+    var nW, nH;
+    if (contentLandscape === refLandscape) { nW = ref[0]; nH = ref[1]; }
+    else { nW = ref[1]; nH = ref[0]; }
+    return [nW, nH];
+  }
+  function contentAspectFor(f) {
+    var bs = contentBaseSize(f);
+    var odd = (((f.manualRotation || 0) % 180) === 90);
+    return odd ? bs[1] / bs[0] : bs[0] / bs[1];
+  }
+  // Đặt lại kích thước cửa sổ theo đúng tỉ lệ nội dung app (giữ diện tích cũ) để không còn khoảng
+  // trắng thừa trên/dưới hoặc trái/phải.
+  function fitFloatToContent(f) {
+    if (!f || f.launcher || !f.scene) return;
+    var aspect = contentAspectFor(f);
+    if (!(aspect > 0)) return;
+    var isz = interfaceSize();
+    var maxW = Math.max(120, isz[0] - 16);
+    var maxH = Math.max(80, isz[1] - 16 - TITLE_H);
+    var oldW = f.w, oldH = f.h;
+    var area = oldW * oldH;
+    var nw = Math.sqrt(area * aspect), nh = nw / aspect;
+    if (nw > maxW) { nw = maxW; nh = nw / aspect; }
+    if (nh > maxH) { nh = maxH; nw = nh * aspect; }
+    var minW = 140, minH = 100;
+    if (nw < minW) { nw = Math.min(minW, maxW); nh = nw / aspect; }
+    if (nh < minH) { nh = Math.min(minH, maxH); nw = nh * aspect; }
+    if (nw > maxW) { nw = maxW; nh = nw / aspect; }
+    if (nh > maxH) { nh = maxH; nw = nh * aspect; }
+    var cx = f.ix + oldW / 2, cy = f.iy + oldH / 2;
+    f.w = Math.max(80, Math.round(nw));
+    f.h = Math.max(80, Math.round(nh));
+    f.ix = cx - f.w / 2;
+    f.iy = cy - f.h / 2;
+    layoutFloat(f);
+    clampFloat(f);
+  }
   function rotateFloatContent(f) {
     if (!f || f.launcher) return;
     f.manualRotation = ((f.manualRotation || 0) + 90) % 360;
-    layoutFloatContent(f);
+    fitFloatToContent(f);
     log("ChatHeads: rotate " + (f.def && f.def.name ? f.def.name : "") + " " + f.manualRotation);
   }
   function contentAngleFor(o) {
@@ -2393,11 +2433,29 @@
         var d = st.floatResize;
         if (!d || d.key !== f.key) return;
         var isz = interfaceSize();
-        var maxW = Math.max(MIN_FLOAT_W, isz[0] - 16);
-        var maxH = Math.max(MIN_FLOAT_H, isz[1] - 16 - TITLE_H);
-        var nw = clamp(d.w + tr[0], Math.min(MIN_FLOAT_W, maxW), maxW);
-        var nh = clamp(d.h + tr[1], Math.min(MIN_FLOAT_H, maxH), maxH);
-        f.w = Math.round(nw); f.h = Math.round(nh);
+        var maxW = Math.max(120, isz[0] - 16);
+        var maxH = Math.max(80, isz[1] - 16 - TITLE_H);
+        var nw = d.w + tr[0], nh = d.h + tr[1];
+        if (f.launcher) {
+          nw = clamp(nw, 140, maxW);
+          nh = clamp(nh, 100, maxH);
+        } else {
+          var aspect = contentAspectFor(f);
+          if (aspect > 0) {
+            var relW = Math.abs(nw - d.w) / Math.max(1, d.w);
+            var relH = Math.abs(nh - d.h) / Math.max(1, d.h);
+            if (relW >= relH) nh = nw / aspect; else nw = nh * aspect;
+            var minW = 140, minH = 100;
+            if (nw < minW) { nw = Math.min(minW, maxW); nh = nw / aspect; }
+            if (nh < minH) { nh = Math.min(minH, maxH); nw = nh * aspect; }
+            if (nw > maxW) { nw = maxW; nh = nw / aspect; }
+            if (nh > maxH) { nh = maxH; nw = nh * aspect; }
+          } else {
+            nw = clamp(nw, 140, maxW);
+            nh = clamp(nh, 100, maxH);
+          }
+        }
+        f.w = Math.max(80, Math.round(nw)); f.h = Math.max(80, Math.round(nh));
         f.userSized = true;
         f.kbSaved = null;
         layoutFloat(f);
@@ -3281,6 +3339,13 @@
               }
               layoutFloat(st.float);
             }
+            if (!st.float.kbSaved && st.float.scene) {
+              var curAspect = st.float.w / st.float.h;
+              var wantAspect = contentAspectFor(st.float);
+              if (wantAspect > 0 && Math.abs(curAspect - wantAspect) > 0.06) {
+                fitFloatToContent(st.float);
+              }
+            }
           }
           updateKeyboardLayout(st.float);
           if (st.floatDirty || (st.ticks % 3) === 0) {
@@ -3468,7 +3533,7 @@
 
   // ---------------- bắt đầu ----------------
   try {
-    log("ChatHeads 1.8.7 on " + device.model + " (iOS " + device.system + ") floatPref=" + floatEnabled() +
+    log("ChatHeads 1.8.8 on " + device.model + " (iOS " + device.system + ") floatPref=" + floatEnabled() +
         " sceneManager=" + (sceneManager() ? "yes" : "none") +
         " hostContainer=" + (cls("_UISceneLayerHostContainerView") ? "yes" : "none") +
         " assertClass=" + (cls("RBSAssertion") ? "yes" : "none") +

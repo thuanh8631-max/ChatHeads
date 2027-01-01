@@ -1520,10 +1520,31 @@ if (require.main === module) {
     advance(60);
     assert.ok(/rotate Zalo 90/.test(rt.logs.join("\n")), "đã xoay 90 độ");
     assert.ok(Math.abs(cont._transform[0]) < 1e-6 && cont._transform[1] > 0, "nội dung xoay 90°");
+    assert.ok(fw._frame[2] > fw._frame[3] - 40, "cửa sổ nằm ngang, khớp nội dung");
     g._state = 3;
     h.fn(wrap(fw), () => {}, wrap(g));
     advance(60);
     assert.ok(Math.abs(cont._transform[0]) > 0 && cont._transform[1] < 1e-6, "xoay tiếp 180°");
+    assert.ok(fw._frame[2] < fw._frame[3] - 40, "cửa sổ trở lại dọc");
+  });
+
+  test("kéo góc giữ đúng tỉ lệ nội dung app, không tạo khoảng trắng", () => {
+    load();
+    newScene("vn.com.vng.zingalo");
+    openApp("vn.com.vng.zingalo");
+    const fw = rt.windows.find(w => w._tag === 0x43484162);
+    const before = fw._frame[2] / (fw._frame[3] - 40);
+    const root = panelOf(fw);
+    const panViews = root.subviews.filter(v => v._gestures && v._gestures.some(g => g._cls === "UIPanGestureRecognizer"));
+    const resize = panViews.find(v => v._frame[1] > 50);
+    const g = resize._gestures.find(x => x._cls === "UIPanGestureRecognizer");
+    const h = rt.hooks.find(h => h.cls === "UIWindow" && h.sel === "addGestureRecognizer:");
+    const fire = (state, dx, dy) => { g._state = state; g._trans = [dx, dy]; h.fn(wrap(fw), () => {}, wrap(g)); };
+    fire(1, 0, 0);
+    fire(2, 40, 0);
+    fire(3, 40, 0);
+    const after = fw._frame[2] / (fw._frame[3] - 40);
+    assert.ok(Math.abs(after - before) < 0.03, "tỉ lệ cửa sổ vẫn khớp nội dung");
   });
 
   test("bong bóng có animation khi dựng và khi chạm", () => {

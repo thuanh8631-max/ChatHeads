@@ -231,6 +231,24 @@ UIWindow.alloc = () => wrap(new UIWindow());
 
 class UILabel extends UIView { constructor() { super(); this._cls = "UILabel"; } }
 UILabel.alloc = () => wrap(new UILabel());
+class UITextField extends UIView {
+  constructor() { super(); this._cls = "UITextField"; this._text = ""; this._first = false; }
+  ["setPlaceholder:"]() { this._placeholder = arguments[0]; }
+  ["setTextColor:"]() { this._textColor = arguments[0]; }
+  ["setFont:"]() { this._font = arguments[0]; }
+  ["setBorderStyle:"]() { this._borderStyle = arguments[0]; }
+  ["setClearButtonMode:"]() { this._clearButtonMode = arguments[0]; }
+  ["setAutocorrectionType:"]() { this._autocorrectionType = arguments[0]; }
+  ["setAutocapitalizationType:"]() { this._autocapitalizationType = arguments[0]; }
+  ["setSpellCheckingType:"]() { this._spellCheckingType = arguments[0]; }
+  ["setReturnKeyType:"]() { this._returnKeyType = arguments[0]; }
+  text() { return this._text; }
+  ["setText:"]() { this._text = arguments[0]; }
+  becomeFirstResponder() { this._first = true; return true; }
+  resignFirstResponder() { this._first = false; return true; }
+  isFirstResponder() { return this._first; }
+}
+UITextField.alloc = () => wrap(new UITextField());
 class UIImageView extends UIView { constructor() { super(); this._cls = "UIImageView"; } }
 class NSMutableStringMock extends NSObject {
   constructor() { super("NSMutableString"); this._s = ""; }
@@ -604,7 +622,7 @@ function cls(name) {
   switch (name) {
     case "UIApplication": case "UIColor": case "UIImage": case "UIFont": case "UIView": case "UIWindow":
     case "NSData": case "NSMutableString":
-    case "UILabel": case "UIImageView": case "UIImpactFeedbackGenerator": case "NSURL":
+    case "UILabel": case "UIImageView": case "UITextField": case "UIImpactFeedbackGenerator": case "NSURL":
     case "UIPanGestureRecognizer": case "UITapGestureRecognizer":
     case "LSApplicationProxy": case "SBIconController": case "SBApplicationController":
     case "SBLockScreenManager":
@@ -639,6 +657,7 @@ function clsProxy(name) {
     "UIWindow": { alloc: () => wrap(new UIWindow()) },
     "UILabel": { alloc: () => wrap(new UILabel()) },
     "UIImageView": { alloc: () => wrap(new UIImageView()) },
+    "UITextField": { alloc: () => wrap(new UITextField()) },
     "UIImpactFeedbackGenerator": { alloc: () => wrap(new UIImpactFeedbackGenerator()) },
     "NSURL": { ["URLWithString:"]: (s) => new NSURL(s) },
     "UIPanGestureRecognizer": { alloc: () => wrap(new UIGestureRecognizer("UIPanGestureRecognizer")) },
@@ -1680,6 +1699,28 @@ if (require.main === module) {
     sc._settings._o = 4;
     advance(700);
     assert.ok(cont._transform[0] < 0, "landscapeRight: nội dung bù 180°");
+  });
+
+  test("cửa sổ chọn ứng dụng có thanh tìm kiếm và lọc app", () => {
+    load();
+    const lw = openLauncher();
+    const panel = panelOf(lw);
+    const searchWrap = panel.subviews.find(v => v._cls === "UIView" && v.subviews.some(s => s._cls === "UITextField"));
+    const search = searchWrap && searchWrap.subviews.find(s => s._cls === "UITextField");
+    assert.ok(search && search._placeholder, "có ô tìm kiếm");
+    const scroll = panel.subviews.find(v => v._cls === "UIScrollView");
+    assert.strictEqual(scroll.subviews.filter(v => v._tag >= 1000).length, rt.apps.length);
+    wrap(search).setText_("Zalo");
+    advance(250);
+    const visible = scroll.subviews.filter(v => v._tag >= 1000 && !v._hidden);
+    assert.strictEqual(visible.length, 1, "lọc còn đúng 1 app");
+    const lab = visible[0].subviews.find(v => v._cls === "UILabel");
+    assert.ok(lab && /Zalo/i.test(lab._text), "đúng app Zalo");
+    wrap(search).setText_("khong-co-app");
+    advance(250);
+    assert.strictEqual(scroll.subviews.filter(v => v._tag >= 1000 && !v._hidden).length, 0, "không còn app khớp");
+    const noRes = panel.subviews.find(v => v._cls === "UILabel" && /Không tìm thấy/.test(v._text || ""));
+    assert.ok(noRes && !noRes._hidden, "hiện thông báo không tìm thấy");
   });
 
   test("bong bóng có animation khi dựng và khi chạm", () => {

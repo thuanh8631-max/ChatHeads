@@ -2077,7 +2077,15 @@
       f.root.setTransform_(rot);
       f.root.setCenter_([winW / 2, winH / 2]);
       if (f.panel) f.panel.setFrame_([0, 0, W, H]);
-      f.holder.setFrame_([0, TITLE_H, W, f.h]);
+      if (f.launcher && f.searchWrap) {
+        f.searchWrap.setFrame_([12, TITLE_H + 8, Math.max(0, W - 24), 40]);
+        if (f.search) f.search.setFrame_([38, 0, Math.max(0, W - 24 - 48), 40]);
+        if (f.searchIcon) f.searchIcon.setFrame_([12, 10, 20, 20]);
+        f.holder.setFrame_([0, TITLE_H + (f.searchH || 0), W, Math.max(0, f.h - (f.searchH || 0))]);
+        if (f.noResult) f.noResult.setFrame_([12, TITLE_H + (f.searchH || 0) + 40, Math.max(0, W - 24), 40]);
+      } else {
+        f.holder.setFrame_([0, TITLE_H, W, f.h]);
+      }
       f.head.setFrame_([0, 0, W, TITLE_H]);
       if (f.halo) f.halo.setFrame_([0, TITLE_H - 1, W, 1]);
       var iszT = Math.round(TITLE_H * 0.52);
@@ -3067,14 +3075,43 @@
     head.addSubview_(rotate);
     panel.addSubview_(head);
 
-    var scroll = call(cls("UIScrollView").alloc(), "initWithFrame:", [0, TITLE_H, w, h]);
+    // Thanh tìm kiếm ứng dụng
+    var searchH = 56;
+    var searchWrap = call(cls("UIView").alloc(), "initWithFrame:", [12, TITLE_H + 8, w - 24, 40]);
+    searchWrap.setBackgroundColor_(rgb(0.93, 0.94, 0.96, 1));
+    searchWrap.setClipsToBounds_(true);
+    searchWrap.setUserInteractionEnabled_(true);
+    try { searchWrap.layer().setCornerRadius_(12); } catch (eSW) {}
+    var searchIcon = cls("UIImageView").alloc().initWithFrame_([12, 10, 20, 20]);
+    var mag = symbolImage("magnifyingglass");
+    if (mag) {
+      searchIcon.setImage_(mag);
+      searchIcon.setContentMode_(1);
+      searchIcon.setTintColor_(rgb(0.45, 0.47, 0.52, 1));
+    }
+    searchWrap.addSubview_(searchIcon);
+    var search = call(cls("UITextField").alloc(), "initWithFrame:", [38, 0, w - 24 - 48, 40]);
+    search.setBackgroundColor_(clearColor());
+    try { search.setBorderStyle_(0); } catch (eSB) {}
+    search.setPlaceholder_("Tìm ứng dụng...");
+    search.setTextColor_(rgb(0.08, 0.09, 0.12, 1));
+    try { search.setFont_(cls("UIFont").systemFontOfSize_(15)); } catch (eSF) {}
+    if (responds(search, "setClearButtonMode:")) call(search, "setClearButtonMode:", 1);
+    if (responds(search, "setAutocorrectionType:")) call(search, "setAutocorrectionType:", 1);
+    if (responds(search, "setAutocapitalizationType:")) call(search, "setAutocapitalizationType:", 0);
+    if (responds(search, "setSpellCheckingType:")) call(search, "setSpellCheckingType:", 1);
+    if (responds(search, "setReturnKeyType:")) call(search, "setReturnKeyType:", 6);
+    searchWrap.addSubview_(search);
+    panel.addSubview_(searchWrap);
+
+    var scroll = call(cls("UIScrollView").alloc(), "initWithFrame:", [0, TITLE_H + searchH, w, h - searchH]);
     scroll.setBackgroundColor_(rgb(0.95, 0.96, 0.98, 1));
     scroll.setClipsToBounds_(true);
     scroll.setUserInteractionEnabled_(true);
     try {
       var sl = scroll.layer();
       sl.setCornerRadius_(24);
-      if (responds(sl, "setMaskedCorners:")) sl.setMaskedCorners_(15);
+      if (responds(sl, "setMaskedCorners:")) sl.setMaskedCorners_(12);
       sl.setMasksToBounds_(true);
     } catch (eS2) {}
     if (responds(scroll, "setShowsVerticalScrollIndicator:")) call(scroll, "setShowsVerticalScrollIndicator:", true);
@@ -3101,6 +3138,8 @@
       scene: null, ref: [w, h], hosts: [], w: w, h: h,
       ix: Math.round((isz2[0] - w) / 2), iy: Math.round((isz2[1] - h - TITLE_H) / 2),
       contentOrientation: st.orientation, gestures: {}, cells: [], taps: [],
+      searchWrap: searchWrap, search: search, searchIcon: searchIcon, searchH: searchH,
+      searchText: "", searchTimer: null, noResult: null, prevKey: null,
       placeholder: null, winW: w, winH: h + TITLE_H
     };
 
@@ -3134,8 +3173,17 @@
         f.taps.push({ g: tap, bundle: app.bundle, name: app.name });
       }
       scroll.addSubview_(cell);
-      f.cells.push({ view: cell, icon: iv, label: lab, bundle: app.bundle, name: app.name });
+      f.cells.push({ view: cell, icon: iv, label: lab, bundle: app.bundle, name: app.name, match: true });
     }
+
+    var noRes = call(cls("UILabel").alloc(), "initWithFrame:", [12, 40, w - 24, 40]);
+    noRes.setText_("Không tìm thấy ứng dụng");
+    noRes.setTextAlignment_(1);
+    noRes.setTextColor_(rgb(0.55, 0.57, 0.62, 1));
+    try { noRes.setFont_(cls("UIFont").systemFontOfSize_(14)); } catch (eNR) {}
+    noRes.setHidden_(true);
+    panel.addSubview_(noRes);
+    f.noResult = noRes;
 
     st.floatAttaching = true;
     try {
@@ -3160,19 +3208,49 @@
       cols = Math.max(2, cols - 1);
       cw = Math.floor((f.w - pad * 2 - gap * (cols - 1)) / cols);
     }
+    var visible = 0;
     for (var i = 0; i < f.cells.length; i++) {
-      var r = Math.floor(i / cols), c = i % cols;
-      var x = pad + c * (cw + gap), y = pad + r * (cellH + gap);
       var cell = f.cells[i];
+      if (cell.match === false) continue;
+      var r = Math.floor(visible / cols), c = visible % cols;
+      var x = pad + c * (cw + gap), y = pad + r * (cellH + gap);
       cell.view.setFrame_([x, y, cw, cellH]);
       var isz = Math.min(48, cw - 10);
       cell.icon.setFrame_([Math.round((cw - isz) / 2), 4, isz, isz]);
       try { cell.icon.layer().setCornerRadius_(Math.round(isz * 0.24)); } catch (e0) {}
       cell.label.setFrame_([0, 4 + isz + 6, cw, cellH - isz - 12]);
+      visible++;
     }
-    var rows = Math.ceil(f.cells.length / cols);
+    var rows = Math.ceil(visible / cols);
     var contentH = pad * 2 + rows * (cellH + gap) - gap;
-    if (responds(f.holder, "setContentSize:")) call(f.holder, "setContentSize:", [f.w, Math.max(f.h, contentH)]);
+    if (rows === 0) contentH = pad * 2;
+    var scrollH = Math.max(0, f.h - (f.searchH || 0));
+    if (responds(f.holder, "setContentSize:")) call(f.holder, "setContentSize:", [f.w, Math.max(scrollH, contentH)]);
+  }
+
+  function normSearch(s) {
+    try { return String(s).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase(); }
+    catch (e) { return String(s).toLowerCase(); }
+  }
+  function filterLauncher(f, query) {
+    if (!f || !f.launcher) return;
+    var q = normSearch(query || "").trim();
+    var n = 0;
+    for (var i = 0; i < f.cells.length; i++) {
+      var cell = f.cells[i];
+      var hit = !q || normSearch(cell.name).indexOf(q) >= 0 || normSearch(cell.bundle).indexOf(q) >= 0;
+      cell.match = hit;
+      try { cell.view.setHidden_(!hit); } catch (e0) {}
+      if (hit) n++;
+    }
+    if (f.noResult) { try { f.noResult.setHidden_(n > 0); } catch (e1) {} }
+    layoutLauncherGrid(f);
+  }
+  function pollLauncherSearch(f) {
+    if (!f || st.launcher !== f || !f.search) return;
+    var t = "";
+    try { t = String(call(f.search, "text") || ""); } catch (e) {}
+    if (t !== f.searchText) { f.searchText = t; filterLauncher(f, t); log("ChatHeads: search " + t); }
   }
 
   function openLauncher() {
@@ -3206,6 +3284,20 @@
     layoutFloat(f);
     clampFloat(f);
     try { win.setHidden_(!!st.locked); } catch (e4) {}
+    if (!st.locked) {
+      try {
+        var app = cls("UIApplication") ? cls("UIApplication").sharedApplication() : null;
+        f.prevKey = call(app, "keyWindow");
+        if (responds(win, "makeKeyWindow")) win.makeKeyWindow();
+        else if (responds(win, "makeKeyAndVisible")) win.makeKeyAndVisible();
+        log("ChatHeads: launcher key=" + (call(win, "isKeyWindow") ? 1 : 0));
+      } catch (eK) {}
+    }
+    if (f.search) {
+      try {
+        f.searchTimer = every(0.15, guard("launcherSearch", function () { pollLauncherSearch(f); }));
+      } catch (eT) {}
+    }
     anim(f.root, "transform.scale", 0.82, 1, 0.22, "easeOut");
     anim(f.root, "opacity", 0, 1, 0.16, "easeOut");
   }
@@ -3214,7 +3306,11 @@
     var f = st.launcher;
     if (!f) return;
     st.launcher = null;
+    if (f.searchTimer) { try { f.searchTimer(); } catch (eST) {} f.searchTimer = null; }
+    try { if (f.search) call(f.search, "resignFirstResponder"); } catch (eSR) {}
+    try { if (f.win) call(f.win, "endEditing:", true); } catch (eSE) {}
     try { if (f.win) f.win.setHidden_(true); } catch (e) {}
+    try { if (f.prevKey && responds(f.prevKey, "makeKeyWindow")) f.prevKey.makeKeyWindow(); } catch (ePK) {}
     try { if (f.root) f.root.removeFromSuperview(); } catch (e2) {}
     f.cells = [];
     f.taps = [];
@@ -3639,7 +3735,7 @@
 
   // ---------------- bắt đầu ----------------
   try {
-    log("ChatHeads 1.8.17 on " + device.model + " (iOS " + device.system + ") floatPref=" + floatEnabled() +
+    log("ChatHeads 1.8.18 on " + device.model + " (iOS " + device.system + ") floatPref=" + floatEnabled() +
         " sceneManager=" + (sceneManager() ? "yes" : "none") +
         " hostContainer=" + (cls("_UISceneLayerHostContainerView") ? "yes" : "none") +
         " assertClass=" + (cls("RBSAssertion") ? "yes" : "none") +

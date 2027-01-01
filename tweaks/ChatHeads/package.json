@@ -1,10 +1,10 @@
 {
   "id": "com.tweakhay.chatheads",
   "name": "ChatHeads",
-  "version": "1.5",
+  "version": "1.6",
   "author": "TweakHay",
   "section": "Floating Windows",
-  "description": "Bong bóng chat nổi kiểu Messenger (vòng tròn trắng, icon app, huy hiệu) cho Messages, Zalo, Messenger và Telegram, nằm trên mọi app. Chạm bong bóng để mở cửa sổ nổi có giao diện thật của app; app chưa chạy thì tweak đánh thức nó trong nền (SIGCONT) rồi mở cửa sổ, không mở app toàn màn hình.",
+  "description": "Bong bóng chat nổi kiểu Messenger (vòng tròn trắng, icon app, huy hiệu) cho Messages, Zalo, Messenger và Telegram, nằm trên mọi app. Chạm bong bóng để mở cửa sổ nổi có giao diện thật của app; kéo góc để đổi kích thước, xoay ngang vẫn đúng chỗ, gõ được bằng bàn phím thật và cửa sổ tự né bàn phím.",
   "prefs": [
     { "key": "messages",  "title": "Bật bong bóng Messages",     "kind": "switch", "default": true },
     { "key": "zalo",      "title": "Bật bong bóng Zalo",         "kind": "switch", "default": true },

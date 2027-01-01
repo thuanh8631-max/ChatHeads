@@ -229,9 +229,16 @@ class UIScreen extends NSObject {
   constructor() { super("UIScreen"); }
   bounds() { return [0, 0, rt.device.width, rt.device.height]; }
 }
+class MockCoordinateSpace extends NSObject {
+  constructor() { super("UICoordinateSpace"); }
+  bounds() { return rt.windowLandscape ? [0, 0, rt.device.height, rt.device.width] : [0, 0, rt.device.width, rt.device.height]; }
+}
 class UIWindowScene extends NSObject {
-  constructor() { super("UIWindowScene"); this._screen = new UIScreen(); }
+  constructor() { super("UIWindowScene"); this._screen = new UIScreen(); this._cs = new MockCoordinateSpace(); }
   screen() { return wrap(this._screen); }
+  coordinateSpace() { return wrap(this._cs); }
+  interfaceOrientation() { return rt.sceneOrientation || 1; }
+  sceneManager() { return rt.sbSceneManager ? wrap(rt.sbSceneManager) : null; }
   activationState() { return 1; }
   isEqual(o) { return this === raw(o); }
   ["isEqual:"]() { return this === raw(arguments[0]); }
@@ -243,6 +250,7 @@ class UIGestureRecognizer extends NSObject {
   ["initWithTarget:action:"]() { this._target = arguments[0]; this._action = arguments[1]; return this; }
   state() { return this._state; }
   ["locationInView:"]() { return this._loc; }
+  ["translationInView:"]() { return this._trans || [0, 0]; }
   ["setEnabled:"]() { this._enabled = !!arguments[0]; }
   isEqual(o) { return this === raw(o); }
   ["isEqual:"]() { return this === raw(arguments[0]); }
@@ -281,7 +289,10 @@ class NSNumber extends NSObject {
 NSNumber["numberWithDouble:"] = (v) => { const n = new NSNumber(v); n._v = v; return n; };
 
 // --- Scene của app ---
-class FBSceneLayer extends NSObject { constructor(id) { super("FBSceneLayer"); this._cid = id; } }
+class FBSceneLayer extends NSObject {
+  constructor(id) { super("FBSceneLayer"); this._cid = id; this._keyboard = false; }
+  isKeyboardLayer() { return !!this._keyboard; }
+}
 // Giống jinsb 2.4 ("resident" engine): NSOrderedSet trả về dưới dạng đối tượng bọc, không phải
 // mảng JS — `.length` khi đó là một hàm. Chỉ có count/objectAtIndex:/array là dùng được.
 class NSOrderedSetMock extends NSObject {
@@ -307,8 +318,16 @@ class FBScene extends NSObject {
   _setMockLayers(list) { this._layers = list; this._layerManager._layers = list; }
   layerManager() { return wrap(this._layerManager); }
   settings() { return wrap(this._settings); }
+  clientSettings() { return wrap(this._clientSettings || (this._clientSettings = new FBSceneClientSettings())); }
   ["updateSettings:withTransitionContext:"]() { this._foreground = !!arguments[0]._foreground; rt.foregroundCalls.push(this); }
   ["updateSettings:withTransitionContext:completion:"]() { this._foreground = !!arguments[0]._foreground; rt.foregroundCalls.push(this); }
+  ["conformsToExtension:"]() { return false; }
+  ["addExtension:"]() { this._extension = arguments[0]; }
+  ["componentForExtension:ofClass:"]() { return wrap(this._component || (this._component = new MockDeferringComponent())); }
+}
+class FBSceneClientSettings extends NSObject {
+  constructor() { super("FBSceneClientSettings"); this._o = 1; }
+  interfaceOrientation() { return this._o; }
 }
 class FBSceneSettings extends NSObject {
   constructor(scene) { super("FBSceneSettings"); this._scene = scene; this._foreground = false; this._frame = scene._frame; }
@@ -316,6 +335,7 @@ class FBSceneSettings extends NSObject {
   ["setForeground:"]() { this._foreground = !!arguments[0]; }
   ["isForeground"]() { return this._foreground; }
   frame() { return this._frame; }
+  interfaceOrientation() { return 1; }
 }
 
 class _UISceneLayerHostContainerView extends UIView {
@@ -439,11 +459,58 @@ RBSAssertion.alloc = () => wrap(new RBSAssertion());
 
 class FBSSceneIdentity extends NSObject { constructor(id) { super("FBSSceneIdentity"); this._id = id; } }
 FBSSceneIdentity["identityForIdentifier:"] = (id) => new FBSSceneIdentity(id);
+class MockSet extends NSObject {
+  constructor() { super("NSMutableSet"); this.items = []; }
+  ["addObject:"]() { this.items.push(arguments[0]); }
+  ["removeObject:"]() { const i = this.items.indexOf(arguments[0]); if (i >= 0) this.items.splice(i, 1); }
+}
+class MockSceneViewController extends NSObject {
+  constructor(scene) {
+    super("MockSceneViewController");
+    this._scene = scene;
+    this._view = new UIView();
+    this._view._cls = "UIView";
+    this._view._scene = scene;
+  }
+  view() { return wrap(this._view); }
+  ["_sceneView"]() { return wrap(this._view); }
+  ["setContentReferenceSize:withContentOrientation:andContainerOrientation:"]() {}
+  ["setSceneResizesHostedContext:"]() {}
+  ["setDisplayMode:animationFactory:completion:"]() {}
+  ["invalidate"]() { this._invalidated = true; }
+}
+class SBSceneManager extends NSObject {
+  constructor() {
+    super("SBSceneManager");
+    this._handles = {};
+    this._externalApplicationSceneHandles = new MockSet();
+    this._externalForegroundApplicationSceneHandles = new MockSet();
+    this.reported = [];
+  }
+  ["existingSceneHandleForScene:"]() {
+    const sc = arguments[0];
+    return wrap(this._handles[sc._id] || (this._handles[sc._id] = new SBSceneHandle(sc)));
+  }
+  ["valueForKey:"]() {
+    const k = arguments[0];
+    if (k === "_externalApplicationSceneHandles") return wrap(this._externalApplicationSceneHandles);
+    if (k === "_externalForegroundApplicationSceneHandles") return wrap(this._externalForegroundApplicationSceneHandles);
+    return null;
+  }
+  ["_addReportedForegroundExternalApplicationSceneHandle:"]() { this.reported.push(arguments[0]); }
+  ["_removeReportedForegroundExternalApplicationSceneHandle:"]() { this.reported = this.reported.filter(x => x !== arguments[0]); }
+}
+class MockDeferringComponent extends NSObject {
+  constructor() { super("_UISceneEventDeferringHostComponent"); this.values = {}; }
+  ["setValue:forKey:"]() { this.values[arguments[1]] = arguments[0]; }
+  ["sceneDidActivate:"]() { this.activated = true; }
+}
 class SBSceneHandle extends NSObject {
   constructor(scene) { super("SBSceneHandle"); this._scene = scene; }
   scene() { return wrap(this._scene); }
   sceneIdentifier() { return this._scene.identifier(); }
   application() { return new SBApplication(this._scene._bundle); }
+  newSceneViewController() { return wrap(new MockSceneViewController(this._scene)); }
 }
 class FBSceneManager extends NSObject {
   constructor() { super("FBSceneManager"); }
@@ -476,6 +543,15 @@ FBSceneManager.sharedInstance = () => new FBSceneManager();
 class SBMainWorkspace extends NSObject { sceneManager() { return new FBSceneManager(); } }
 SBMainWorkspace.sharedInstance = () => new SBMainWorkspace();
 
+class UIViewControllerMock extends NSObject {
+  constructor() { super("UIViewController"); this._view = new UIView(); this._view._cls = "UIView"; }
+  view() { return wrap(this._view); }
+  ["setView:"]() { this._view = arguments[0]; }
+}
+class UIKeyboard extends NSObject {
+  constructor() { super("UIKeyboard"); }
+}
+UIKeyboard["defaultFrameForInterfaceOrientation:"] = (o) => rt.keyboardFrame || [0, 0, 393, 336];
 class SBLockScreenManager extends NSObject {
   constructor() { super("SBLockScreenManager"); }
   isLockScreenShowing() { return !!rt.locked; }
@@ -505,6 +581,9 @@ function cls(name) {
     case "RBSTarget": case "RBSLegacyAttribute": case "RBSAssertion":
     case "CABasicAnimation": case "CAKeyframeAnimation": case "CAMediaTimingFunction": case "NSNumber":
     case "_UISceneLayerHostContainerView": case "SBFTouchPassThroughWindow":
+    case "UIKeyboard": case "UIViewController":
+    case "_UISceneEventDeferringExtension": case "_UISceneEventDeferringHostComponent":
+    case "SBKeyboardFocusCoordinator": case "SpringBoard":
       break;
     default: return null;
   }
@@ -519,7 +598,7 @@ function clsProxy(name) {
       ["_applicationIconImageForBundleIdentifier:format:"]: () => (process.env.MOCK_NO_ICON ? null : new UIImage()),
       ["_applicationIconImageForBundleIdentifier:format:scale:"]: () => null
     },
-    "UIFont": { ["boldSystemFontOfSize:"]: () => new UIFont() },
+    "UIFont": { ["boldSystemFontOfSize:"]: () => new UIFont(), ["systemFontOfSize:"]: () => new UIFont() },
     "UIView": { alloc: () => wrap(new UIView()) },
     "UIWindow": { alloc: () => wrap(new UIWindow()) },
     "UILabel": { alloc: () => wrap(new UILabel()) },
@@ -532,6 +611,8 @@ function clsProxy(name) {
     "SBIconController": { sharedInstance: () => new SBIconController() },
     "SBApplicationController": { sharedInstance: () => new SBApplicationController() },
     "SBLockScreenManager": { sharedInstance: () => new SBLockScreenManager() },
+    "UIKeyboard": { ["defaultFrameForInterfaceOrientation:"]: (o) => rt.keyboardFrame || [0, 0, 393, 336] },
+    "UIViewController": { alloc: () => wrap(new UIViewControllerMock()) },
     "FBSceneManager": { sharedInstance: () => new FBSceneManager() },
     "SBMainWorkspace": { sharedInstance: () => new SBMainWorkspace() },
     "FBSSceneIdentity": { ["identityForIdentifier:"]: (id) => new FBSSceneIdentity(id) },
@@ -634,7 +715,7 @@ function load() {
   rt.openedURL = null; rt.haptics = 0; rt.app = null; rt.prefs = {};
   rt.scenes = {}; rt.assertions = []; rt.animated = []; rt.foregroundCalls = []; rt.now = 0;
   rt.launchCalls = []; rt.wentHome = 0; rt.wakeGivesLayers = false; rt.layersAsSet = false;
-  rt.jinsbTools = null; rt.cCalls = [];
+  rt.jinsbTools = null; rt.cCalls = []; rt.keyboardFrame = null; rt.orientation = 1; rt.sbSceneManager = null; rt.windowLandscape = false; rt.sceneOrientation = 1;
   rt.scene = new UIWindowScene();
   const defaults = {};
   for (const p of JSON.parse(fs.readFileSync(path.join(__dirname, "..", "tweaks", "ChatHeads", "package.json"), "utf8")).prefs || []) {
@@ -671,7 +752,7 @@ function gesture(w, kind, state, absX, absY) {
 function setPrefs(o) { Object.assign(rt.prefs, o); prefsFns.forEach(f => f()); }
 function setSwitch(on) { switchFns.forEach(f => f(on)); }
 
-module.exports = { rt, load, bubbles, bubbleView, badgeOf, gesture, setPrefs, setSwitch, advance, views, wrap, newScene, FBScene, FBSceneLayer, ExternalHostView, HostView };
+module.exports = { rt, load, bubbles, bubbleView, badgeOf, gesture, setPrefs, setSwitch, advance, views, wrap, newScene, FBScene, FBSceneLayer, ExternalHostView, HostView, SBSceneManager };
 
 // ------------------------------------------------------------------ kiểm tra
 if (require.main === module) {
@@ -960,7 +1041,12 @@ if (require.main === module) {
     const pan = head && head._gestures.find(g => g._cls === "UIPanGestureRecognizer");
     assert.ok(pan, "cửa sổ nổi có pan trên thanh tiêu đề");
     const h = rt.hooks.find(h => h.cls === "UIWindow" && h.sel === "addGestureRecognizer:");
-    const fire = (state, x, y) => { pan._state = state; pan._loc = [x, y]; h.fn(wrap(fw), () => {}, wrap(pan)); };
+    let sx = 0, sy = 0;
+    const fire = (state, x, y) => {
+      pan._state = state; pan._loc = [x, y];
+      if (state === 1) { sx = x; sy = y; pan._trans = [0, 0]; } else pan._trans = [x - sx, y - sy];
+      h.fn(wrap(fw), () => {}, wrap(pan));
+    };
     fire(1, 100, 30);
     fire(2, 60, 80);
     fire(3, 60, 80);
@@ -1129,6 +1215,91 @@ if (require.main === module) {
     const fw = rt.windows.find(w => w._tag === 0x43484162 && !w._hidden);
     assert.ok(fw, "mở được cửa sổ nổi dù layers là đối tượng bọc");
     assert.ok(!rt.launched, "không cần đưa app ra trước khi app đã có layer");
+  });
+
+  test("dùng view thật của SpringBoard cho scene và gắn bàn phím", () => {
+    load();
+    newScene("vn.com.vng.zingalo", { layers: [new FBSceneLayer(1)] });
+    const mgr = new SBSceneManager();
+    rt.sbSceneManager = mgr;
+    for (const bb of bubbles()) gesture(bb, "tap", 3, 100, 100);
+    advance(60);
+    const fw = rt.windows.find(w => w._tag === 0x43484162);
+    assert.ok(fw, "có cửa sổ nổi");
+    assert.ok(/view=sceneVC/.test(rt.logs.join("\n")), "dùng view thật của SpringBoard");
+    assert.ok(rt.hooks.some(h => h.cls === "SBKeyboardFocusCoordinator"), "hook giành bàn phím");
+    assert.ok(mgr.reported.length > 0, "scene handle đã vào danh sách foreground");
+    assert.ok(mgr._externalApplicationSceneHandles.items.length > 0, "handle vào _externalApplicationSceneHandles");
+  });
+
+  test("kéo góc dưới-phải để đổi kích thước cửa sổ nổi", () => {
+    load();
+    newScene("vn.com.vng.zingalo");
+    for (const bb of bubbles()) gesture(bb, "tap", 3, 100, 100);
+    advance(60);
+    const fw = rt.windows.find(w => w._tag === 0x43484162);
+    const root = fw.subviews[0];
+    const panViews = root.subviews.filter(v => v._gestures && v._gestures.some(g => g._cls === "UIPanGestureRecognizer"));
+    const resize = panViews.find(v => v._frame[1] > 50);
+    assert.ok(resize, "có tay nắm đổi kích thước");
+    const g = resize._gestures.find(x => x._cls === "UIPanGestureRecognizer");
+    const h = rt.hooks.find(h => h.cls === "UIWindow" && h.sel === "addGestureRecognizer:");
+    const before = fw._frame.slice();
+    const fire = (state, dx, dy) => { g._state = state; g._trans = [dx, dy]; h.fn(wrap(fw), () => {}, wrap(g)); };
+    fire(1, 0, 0);
+    fire(2, 40, 60);
+    fire(3, 40, 60);
+    assert.ok(fw._frame[2] > before[2] || fw._frame[3] > before[3], "cửa sổ to ra");
+  });
+
+  test("xoay ngang: cửa sổ nổi vẫn nằm trong màn hình và đổi bố cục", () => {
+    load();
+    const sc = newScene("vn.com.vng.zingalo");
+    for (const bb of bubbles()) gesture(bb, "tap", 3, 100, 100);
+    advance(60);
+    const fw = rt.windows.find(w => w._tag === 0x43484162);
+    const before = fw._frame.slice();
+    rt.orientation = 3;
+    sc._clientSettings._o = 3;
+    advance(700);
+    const f = fw._frame;
+    assert.ok(f[0] >= 0 && f[1] >= 0 && f[0] + f[2] <= 393 && f[1] + f[3] <= 852, "cửa sổ nổi trong màn hình");
+    assert.notDeepStrictEqual(f.slice(), before, "bố cục đã đổi khi xoay ngang");
+    for (const bb of bubbles()) {
+      const w = bb;
+      assert.ok(w._frame[0] >= 0 && w._frame[1] >= 0 && w._frame[0] + w._frame[2] <= 393 && w._frame[1] + w._frame[3] <= 852, "bong bóng trong màn hình");
+    }
+  });
+
+  test("cửa sổ quay theo giao diện: không xoay thêm, cửa sổ nổi nằm ngang", () => {
+    load();
+    const sc = newScene("vn.com.vng.zingalo");
+    for (const bb of bubbles()) gesture(bb, "tap", 3, 100, 100);
+    advance(60);
+    const fw = rt.windows.find(w => w._tag === 0x43484162);
+    rt.orientation = 3; rt.windowLandscape = true; rt.sceneOrientation = 3; sc._clientSettings._o = 3;
+    advance(700);
+    const f = fw._frame;
+    assert.ok(f[2] > f[3], "cửa sổ nổi nằm ngang trong toạ độ cửa sổ ngang");
+    assert.ok(f[0] >= 0 && f[1] >= 0 && f[0] + f[2] <= 852 && f[1] + f[3] <= 393, "trong màn hình ngang");
+    for (const bb of bubbles()) {
+      assert.ok(bb._frame[0] >= 0 && bb._frame[1] >= 0 && bb._frame[0] + bb._frame[2] <= 852 && bb._frame[1] + bb._frame[3] <= 393, "bong bóng trong màn hình ngang");
+    }
+  });
+
+  test("bàn phím hiện: cửa sổ nổi tự thu nhỏ và dời lên trên bàn phím", () => {
+    load();
+    const sc = newScene("vn.com.vng.zingalo", { layers: [new FBSceneLayer(1)] });
+    for (const bb of bubbles()) gesture(bb, "tap", 3, 100, 100);
+    advance(60);
+    const fw = rt.windows.find(w => w._tag === 0x43484162);
+    const before = fw._frame.slice();
+    rt.keyboardFrame = [0, 516, 393, 336];
+    sc._setMockLayers([new FBSceneLayer(1), Object.assign(new FBSceneLayer(2), { _keyboard: true })]);
+    advance(2200);
+    const f = fw._frame;
+    assert.ok(f[1] < before[1], "cửa sổ dời lên");
+    assert.ok(f[1] + f[3] <= 516, "cửa sổ nằm trên bàn phím");
   });
 
   test("bong bóng có animation khi dựng và khi chạm", () => {

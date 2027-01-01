@@ -76,6 +76,8 @@
     sw: 390,
     sh: 844,
     orientation: 1,
+    winLandscape: false,       // toạ độ cửa sổ của tweak đang là chiều ngang
+    windowFollows: true,       // cửa sổ quay theo giao diện (không cần tự xoay view)
     locked: false,
     haptic: null,
     timer: null,
@@ -96,7 +98,10 @@
     kbHosts: [],               // host view ngoài (bàn phím) đang gắn trong cửa sổ bàn phím
     diagDone: false,
     kbWin: null,
-    kbScene: null
+    kbScene: null,
+    floatSizes: {},            // key -> [w, h] người dùng đã kéo lại
+    floatResize: null,         // { key, w, h } lúc bắt đầu kéo góc
+    kbHooksDone: false         // đã cài hook giành bàn phím chưa
   };
   var logged = {};
 
@@ -263,19 +268,40 @@
   }
 
   function refreshGeometry() {
+    var w = 0, h = 0;
     try {
       var sc = st.scene;
-      var scr = sc ? call(sc, "screen") : null;
-      if (scr) {
-        var b = scr.bounds();
-        if (b && b[2] > 0 && b[3] > 0) { st.sw = b[2]; st.sh = b[3]; }
+      var cs = sc ? call(sc, "coordinateSpace") : null;
+      var cb = cs ? call(cs, "bounds") : null;
+      if (cb && cb[2] > 0 && cb[3] > 0) { w = cb[2]; h = cb[3]; }
+    } catch (e0) {}
+    if (!w) {
+      try {
+        var scr = st.scene ? call(st.scene, "screen") : null;
+        var b = scr ? scr.bounds() : null;
+        if (b && b[2] > 0 && b[3] > 0) { w = b[2]; h = b[3]; }
+      } catch (e2) {}
+    }
+    var winO = 0;
+    try { if (st.scene && responds(st.scene, "interfaceOrientation")) winO = Number(call(st.scene, "interfaceOrientation")); } catch (eS) {}
+    if (!(winO >= 1 && winO <= 4)) winO = 0;
+    st.sceneOrientation = winO;
+    if (w > 0 && h > 0) {
+      if (winO) {
+        var wantLand = winO >= 3;
+        if ((w > h) !== wantLand) { var t = w; w = h; h = t; }
+        st.winLandscape = wantLand;
+      } else {
+        st.winLandscape = w > h;
       }
-    } catch (e) {}
+      st.sw = w; st.sh = h;
+    }
     try {
       var app = sharedApp();
       var o = call(app, "activeInterfaceOrientation");
       if (typeof o === "number" && o >= 1 && o <= 4) st.orientation = o;
-    } catch (e2) {}
+    } catch (e3) {}
+    st.windowFollows = (st.orientation >= 3) === !!st.winLandscape;
   }
 
   function isLocked() {
@@ -436,9 +462,10 @@
   // ---------------- bong bóng ----------------
   function defaultCenter(def, size) {
     var half = size / 2;
-    var x = def.side === "L" ? marginX() + half : st.sw - marginX() - half;
-    var y = clamp(st.sh * def.y, marginTop() + half, st.sh - marginBottom() - half);
-    return [x, y];
+    var isz = interfaceSize();
+    var x = def.side === "L" ? marginX() + half : isz[0] - marginX() - half;
+    var y = clamp(isz[1] * def.y, marginTop() + half, isz[1] - marginBottom() - half);
+    return interfaceToWindowPoint(x, y);
   }
 
   // Dựng phần nhìn của bong bóng (view + icon + badge). Không tạo cửa sổ và không gắn gesture:
@@ -526,7 +553,7 @@
     badge.addSubview_(lbl);
     v.addSubview_(badge);
 
-    v.setTransform_(transformFor(st.orientation));
+    v.setTransform_(bubbleTransform());
     v.setAlpha_(baseOpacity());
     win.addSubview_(v);
     win.setFrame_([center[0] - size / 2, center[1] - size / 2, size, size]);
@@ -543,54 +570,52 @@
 
   function clampBubble(b, snap) {
     var half = b.size / 2;
-    var minX = marginX() + half, maxX = st.sw - marginX() - half;
-    var minY = marginTop() + half, maxY = st.sh - marginBottom() - half;
-    var x = b.center[0], y = b.center[1];
+    var isz = interfaceSize();
+    var p = windowToInterfacePoint(b.center[0], b.center[1]);
+    var minX = marginX() + half, maxX = isz[0] - marginX() - half;
+    var minY = marginTop() + half, maxY = isz[1] - marginBottom() - half;
+    var x = p[0], y = p[1];
     if (snap && pref("snap")) {
-      if (st.orientation >= 3) {
-        // giao diện xoay ngang: mép trái/phải của giao diện là mép trên/dưới của màn hình dựng đứng
-        y = y < st.sh / 2 ? minY : maxY;
-        x = clamp(x, minX, maxX);
-      } else {
-        x = x < st.sw / 2 ? minX : maxX;
-        y = clamp(y, minY, maxY);
-      }
+      x = x < isz[0] / 2 ? minX : maxX;
+      y = clamp(y, minY, maxY);
     } else {
       x = clamp(x, minX, maxX);
       y = clamp(y, minY, maxY);
     }
-    b.center = [x, y];
+    var wp = interfaceToWindowPoint(x, y);
+    b.center = [wp[0], wp[1]];
     placeWindow(b);
-    st.pos[b.key] = [x, y];
+    st.pos[b.key] = [wp[0], wp[1]];
   }
 
   // Hai bong bóng cùng mép (trái/phải) không nên chồng lên nhau khi vừa dựng hoặc vừa thu nhỏ.
+  // Làm việc theo toạ độ giao diện để đúng cả khi cửa sổ quay theo giao diện hay không.
   function avoidOverlap() {
+    var isz = interfaceSize();
     var sides = { L: [], R: [] };
     for (var k in st.bubbles) {
       var b = st.bubbles[k];
-      var side = (st.orientation >= 3) ? (b.center[1] < st.sh / 2 ? "T" : "B") : (b.center[0] < st.sw / 2 ? "L" : "R");
-      if (st.orientation >= 3) { if (!sides[side]) sides[side] = []; sides[side].push(b); }
-      else sides[side].push(b);
+      var p = windowToInterfacePoint(b.center[0], b.center[1]);
+      var side = p[0] < isz[0] / 2 ? "L" : "R";
+      sides[side].push({ b: b, p: p });
     }
-    var names = ["L", "R", "T", "B"];
+    var names = ["L", "R"];
     for (var n = 0; n < names.length; n++) {
-      var list = sides[names[n]] || [];
+      var list = sides[names[n]];
       if (list.length < 2) continue;
-      var horiz = names[n] === "L" || names[n] === "R";
-      list.sort(function (a, c) { return horiz ? a.center[1] - c.center[1] : a.center[0] - c.center[0]; });
+      list.sort(function (a, c) { return a.p[1] - c.p[1]; });
       for (var i = 1; i < list.length; i++) {
         var a = list[i - 1], c = list[i];
-        var gap = Math.max(a.size, c.size) + 6;
-        var pos = horiz ? c.center[1] : c.center[0];
-        var prev = horiz ? a.center[1] : a.center[0];
-        if (pos - prev < gap) {
-          var np = prev + gap;
-          var maxPos = horiz ? st.sh - marginBottom() - c.size / 2 : st.sw - marginX() - c.size / 2;
+        var gap = Math.max(a.b.size, c.b.size) + 6;
+        if (c.p[1] - a.p[1] < gap) {
+          var np = a.p[1] + gap;
+          var maxPos = isz[1] - marginBottom() - c.b.size / 2;
           if (np > maxPos) np = maxPos;
-          if (horiz) c.center[1] = np; else c.center[0] = np;
-          placeWindow(c);
-          st.pos[c.key] = c.center.slice();
+          c.p[1] = np;
+          var wp = interfaceToWindowPoint(c.p[0], c.p[1]);
+          c.b.center = [wp[0], wp[1]];
+          placeWindow(c.b);
+          st.pos[c.b.key] = [wp[0], wp[1]];
         }
       }
     }
@@ -604,7 +629,7 @@
       var opened = st.float && st.float.key === k;      // app này đang mở trong cửa sổ nổi
       try {
         b.view.setAlpha_(dragging ? Math.max(alpha, 0.9) : alpha);
-        b.view.setTransform_(transformFor(st.orientation));
+        b.view.setTransform_(bubbleTransform());
         b.badge.setHidden_(!(pref("unread") && b.count > 0 && !locked));
         b.win.setHidden_(!!locked || !!opened);
       } catch (e) {}
@@ -1383,6 +1408,415 @@
     return [st.sw, st.sh];
   }
 
+  function interfaceSize() {
+    return st.windowFollows ? [st.sw, st.sh] : [st.sh, st.sw];
+  }
+  function toInterfacePoint(x, y, follows, sw, sh, o) {
+    if (follows) return [x, y];
+    if (o === 2) return [sw - x, sh - y];
+    if (o === 3) return [y, sw - x];
+    if (o === 4) return [sh - y, x];
+    return [x, y];
+  }
+  function toWindowPoint(x, y, follows, sw, sh, o) {
+    if (follows) return [x, y];
+    if (o === 2) return [sw - x, sh - y];
+    if (o === 3) return [sw - y, x];
+    if (o === 4) return [y, sh - x];
+    return [x, y];
+  }
+  function windowToInterfacePoint(x, y) {
+    return toInterfacePoint(x, y, st.windowFollows, st.sw, st.sh, st.orientation);
+  }
+  function interfaceToWindowPoint(x, y) {
+    return toWindowPoint(x, y, st.windowFollows, st.sw, st.sh, st.orientation);
+  }
+  function bubbleTransform() {
+    return st.windowFollows ? [1, 0, 0, 1, 0, 0] : transformFor(st.orientation);
+  }
+  function contentOrientationFor(scene) {
+    var o = 0;
+    try {
+      var cs = call(scene, "clientSettings");
+      if (cs && responds(cs, "interfaceOrientation")) o = Number(call(cs, "interfaceOrientation"));
+    } catch (e0) {}
+    if (!(o >= 1 && o <= 4)) {
+      try {
+        var s = call(scene, "settings");
+        if (s && responds(s, "interfaceOrientation")) o = Number(call(s, "interfaceOrientation"));
+      } catch (e1) {}
+    }
+    if (!(o >= 1 && o <= 4)) o = st.orientation;
+    return o;
+  }
+  // Báo cho scene của app trong cửa sổ nổi xoay theo hướng hiện tại (nếu app hỗ trợ). Scene
+  // đang ở nền không tự nhận hướng mới như khi nó ở trước.
+  function applySceneOrientation(scene, want) {
+    if (!scene || !(want >= 1 && want <= 4)) return false;
+    try {
+      var s = call(scene, "settings");
+      if (!s) return false;
+      if (responds(s, "interfaceOrientation") && Number(call(s, "interfaceOrientation")) === want) return false;
+      var client = call(scene, "clientSettings");
+      if (client && responds(client, "supportedInterfaceOrientations")) {
+        var mask = Number(call(client, "supportedInterfaceOrientations")) || 0;
+        if (mask && !(mask & (1 << want))) return false;
+      }
+      var mut = null;
+      try { mut = call(s, "mutableCopy"); } catch (e0) {}
+      if (!mut || !responds(mut, "setInterfaceOrientation:")) return false;
+      call(mut, "setInterfaceOrientation:", want);
+      if (responds(scene, "updateSettings:withTransitionContext:")) call(scene, "updateSettings:withTransitionContext:", mut, null);
+      else if (responds(scene, "updateSettings:withTransitionContext:completion:")) call(scene, "updateSettings:withTransitionContext:completion:", mut, null, null);
+      else return false;
+      return true;
+    } catch (e) { return false; }
+  }
+  // SBSceneManager (không phải FBSceneManager): nơi có scene handle + newSceneViewController
+  // và danh sách scene "đang ở trước" — cần cho bàn phím của app trong cửa sổ nổi.
+  function sbSceneManager(scene) {
+    var c = null;
+    try { if (st.scene && responds(st.scene, "sceneManager")) c = call(st.scene, "sceneManager"); } catch (e0) {}
+    if (c && responds(c, "existingSceneHandleForScene:")) return c;
+    try {
+      var d = call(scene, "delegate");
+      if (d && responds(d, "existingSceneHandleForScene:")) return d;
+    } catch (eD) {}
+    try {
+      var ws = cls("SBMainWorkspace");
+      if (ws && responds(ws, "sharedInstance")) {
+        var w = call(ws, "sharedInstance");
+        if (w && responds(w, "sceneManager")) c = call(w, "sceneManager");
+      }
+    } catch (e1) {}
+    if (c && responds(c, "existingSceneHandleForScene:")) return c;
+    try {
+      var CO = cls("SBSceneManagerCoordinator");
+      if (CO && responds(CO, "mainDisplaySceneManager")) c = call(CO, "mainDisplaySceneManager");
+    } catch (e2) {}
+    if (c && responds(c, "existingSceneHandleForScene:")) return c;
+    return null;
+  }
+  function isOurWindow(w) {
+    try {
+      var t = Number(call(w, "tag"));
+      return t === FTAG || t === KB_TAG || (t >= WTAG && t <= WTAG + APPS.length);
+    } catch (e) { return false; }
+  }
+  // SpringBoard giành bàn phím cho cửa sổ vừa bị chạm; cửa sổ của tweak không được giành mất
+  // bàn phím của app đang host. MilkyWay dùng đúng hai hook này (PR #116 của nullptr).
+  function installKeyboardHooks() {
+    if (st.kbHooksDone) return;
+    st.kbHooksDone = true;
+    try {
+      if (cls("SBKeyboardFocusCoordinator")) {
+        hook("SBKeyboardFocusCoordinator", "shouldAllowInteractionTrackingKeyboardFocusUpdateForWindow:", function (self, orig, window) {
+          try { if (isOurWindow(window)) return false; } catch (e0) {}
+          return orig(window);
+        });
+      }
+    } catch (e1) {}
+    try {
+      if (cls("SpringBoard")) {
+        hook("SpringBoard", "_systemShellAllowsInteractionTrackingKeyboardFocusUpdateForWindow:", function (self, orig, window) {
+          try { if (isOurWindow(window)) return false; } catch (e2) {}
+          return orig(window);
+        });
+      }
+    } catch (e3) {}
+  }
+  // Dùng đúng view của SpringBoard cho scene (scene handle -> newSceneViewController) thay cho
+  // container layer thô: chỉ view thật mới đưa được bàn phím (InputUI) tới đúng chỗ.
+  function makeSceneView(scene, ref) {
+    try {
+      var mgr = sbSceneManager(scene);
+      if (!mgr) { logOnce("kbNoMgr", "ChatHeads: keyboard: no SBSceneManager"); return null; }
+      logOnce("kbMgr", "ChatHeads: keyboard manager = " + className(mgr));
+      if (!responds(mgr, "existingSceneHandleForScene:")) { logOnce("kbNoHandleSel", "ChatHeads: keyboard: scene manager has no existingSceneHandleForScene:"); return null; }
+      var handle = call(mgr, "existingSceneHandleForScene:", scene);
+      if (!handle) { logOnce("kbNoHandle", "ChatHeads: keyboard: no scene handle"); return null; }
+      if (!responds(handle, "newSceneViewController")) { logOnce("kbNoVC", "ChatHeads: keyboard: handle has no newSceneViewController"); return null; }
+      var vc = call(handle, "newSceneViewController");
+      if (!vc) { logOnce("kbVCnil", "ChatHeads: keyboard: newSceneViewController returned nil"); return null; }
+      try { call(vc, "setContentReferenceSize:withContentOrientation:andContainerOrientation:", [ref[0], ref[1]], 1, 1); } catch (e0) {}
+      try { call(vc, "setSceneResizesHostedContext:", true); } catch (e1) {}
+      var view = call(vc, "view");
+      if (!view) { logOnce("kbNoView", "ChatHeads: keyboard: scene view controller has no view"); return null; }
+      var inner = responds(vc, "_sceneView") ? call(vc, "_sceneView") : null;
+      var vs = inner && inner !== view ? [view, inner] : [view];
+      for (var i = 0; i < vs.length; i++) {
+        var v = vs[i];
+        try { v.setFrame_([0, 0, ref[0], ref[1]]); } catch (e2) {}
+        try { if (responds(v, "setActive:")) call(v, "setActive:", true); } catch (e3) {}
+        try { if (responds(v, "setVisible:")) call(v, "setVisible:", true); } catch (e4) {}
+        try { if (responds(v, "setOcclusionState:inSteadyState:")) call(v, "setOcclusionState:inSteadyState:", 0, true); } catch (e5) {}
+        try { if (responds(v, "_updateReferenceSize:andOrientation:")) call(v, "_updateReferenceSize:andOrientation:", [ref[0], ref[1]], 1); } catch (e6) {}
+        try { if (responds(v, "setDisplayMode:animationFactory:completion:")) call(v, "setDisplayMode:animationFactory:completion:", 4, null, null); } catch (e7) {}
+        try { if (responds(v, "_refresh")) call(v, "_refresh"); } catch (e8) {}
+      }
+      try { if (responds(vc, "setDisplayMode:animationFactory:completion:")) call(vc, "setDisplayMode:animationFactory:completion:", 4, null, null); } catch (e9) {}
+      logOnce("kbView:" + (sceneId(scene) || "?"), "ChatHeads: keyboard: scene view ready for " + (sceneId(scene) || "?"));
+      return { controller: vc, handle: handle, manager: mgr, view: view, inner: inner };
+    } catch (e) {
+      logOnce("kbSceneViewErr", "ChatHeads: keyboard: scene view failed: " + errText(e));
+      return null;
+    }
+  }
+  function setHas(set, obj) {
+    try { return !!call(set, "containsObject:", obj); } catch (e) { return false; }
+  }
+  // Thêm/gỡ scene handle khỏi danh sách "đang ở trước" của SBSceneManager. Chỉ gỡ những gì
+  // chính tweak đã thêm, để không lấy mất handle mà SpringBoard vẫn đang theo dõi.
+  function addSceneHandle(manager, handle, add, f) {
+    if (!manager || !handle) return;
+    try {
+      if (add) {
+        if (f) { f.addedSets = []; f.reportedAdded = false; }
+        var cn = className(manager);
+        if (cn.indexOf("SceneManager") < 0 || cn.indexOf("FBSceneManager") >= 0) return;
+        var fg = kvcValue(manager, "_externalForegroundApplicationSceneHandles");
+        var fgHad = fg ? setHas(fg, handle) : false;
+        var names = ["_externalApplicationSceneHandles", "_externalForegroundApplicationSceneHandles"];
+        for (var i = 0; i < names.length; i++) {
+          var set = kvcValue(manager, names[i]);
+          if (!set) continue;
+          if (!setHas(set, handle)) {
+            try { call(set, "addObject:", handle); if (f) f.addedSets.push(set); } catch (e0) {}
+          }
+        }
+        if (!fgHad && responds(manager, "_addReportedForegroundExternalApplicationSceneHandle:")) {
+          call(manager, "_addReportedForegroundExternalApplicationSceneHandle:", handle);
+          if (f) f.reportedAdded = true;
+        }
+      } else {
+        if (f && f.addedSets) {
+          for (var j = 0; j < f.addedSets.length; j++) {
+            try { call(f.addedSets[j], "removeObject:", handle); } catch (e1) {}
+          }
+          f.addedSets = [];
+        }
+        if (f && f.reportedAdded && responds(manager, "_removeReportedForegroundExternalApplicationSceneHandle:")) {
+          call(manager, "_removeReportedForegroundExternalApplicationSceneHandle:", handle);
+          f.reportedAdded = false;
+        }
+      }
+    } catch (e2) {}
+  }
+  function attachKeyboard(f, scene) {
+    if (!f || !f.handle || !f.manager) return false;
+    try {
+      installKeyboardHooks();
+      addSceneHandle(f.manager, f.handle, true, f);
+      var ext = cls("_UISceneEventDeferringExtension"), host = cls("_UISceneEventDeferringHostComponent");
+      if (ext && host) {
+        try { if (!responds(scene, "conformsToExtension:") || !call(scene, "conformsToExtension:", ext)) call(scene, "addExtension:", ext); } catch (e0) {}
+        var comp = null;
+        try { if (responds(scene, "componentForExtension:ofClass:")) comp = call(scene, "componentForExtension:ofClass:", ext, host); } catch (e1) {}
+        if (comp) {
+          try {
+            if (!f.keyboardPath) {
+              var path = cls("UIViewController") ? call(cls("UIViewController").alloc(), "init") : null;
+              if (path) { try { path.setView_(f.root); } catch (e2) {} f.keyboardPath = path; }
+            }
+            if (f.keyboardPath) call(comp, "setValue:forKey:", f.keyboardPath, "_firstResponderTrackingSelectionPath");
+          } catch (e3) {}
+          try { if (responds(comp, "sceneDidActivate:")) call(comp, "sceneDidActivate:", scene); } catch (e4) {}
+          f.deferComponent = comp;
+        }
+      }
+      f.keyboardAttached = true;
+      return true;
+    } catch (e) {
+      logOnce("kbAttach:" + f.key, "ChatHeads: keyboard attach: " + errText(e));
+      return false;
+    }
+  }
+  function detachKeyboard(f) {
+    if (!f) return;
+    try { if (f.manager && f.handle) addSceneHandle(f.manager, f.handle, false, f); } catch (e0) {}
+    try { if (f.sceneVC && responds(f.sceneVC, "invalidate")) call(f.sceneVC, "invalidate"); } catch (e1) {}
+    f.handle = null; f.manager = null; f.sceneVC = null; f.keyboardAttached = false; f.deferComponent = null;
+  }
+  function keyboardVisible(scene) {
+    try {
+      var lm = scene ? call(scene, "layerManager") : null;
+      var layers = lm ? asList(call(lm, "layers")) : [];
+      for (var i = 0; i < layers.length; i++) {
+        if (responds(layers[i], "isKeyboardLayer") && call(layers[i], "isKeyboardLayer")) return true;
+      }
+    } catch (e) {}
+    try {
+      var sc = st.scene;
+      if (sc && responds(sc, "medusaHostedKeyboardWindowController")) {
+        var c = call(sc, "medusaHostedKeyboardWindowController");
+        if (c && responds(c, "isKeyboardVisibleForSpringBoard") && call(c, "isKeyboardVisibleForSpringBoard")) return true;
+      }
+    } catch (e2) {}
+    return false;
+  }
+  function defaultKeyboardFrame(o) {
+    try {
+      var K = cls("UIKeyboard");
+      if (K && responds(K, "defaultFrameForInterfaceOrientation:")) {
+        var f = call(K, "defaultFrameForInterfaceOrientation:", o);
+        if (f && f[2] > 0 && f[3] > 0) return f;
+      }
+    } catch (e) {}
+    return null;
+  }
+  function portraitRectToInterface(f, o) {
+    if (!f) return null;
+    var x = f[0], y = f[1], w = f[2], h = f[3];
+    if (o === 1) return [x, y, w, h];
+    if (o === 2) return [st.sw - x - w, st.sh - y - h, w, h];
+    if (o === 3) return [y, st.sw - x - w, h, w];
+    if (o === 4) return [st.sh - y - h, x, h, w];
+    return [x, y, w, h];
+  }
+  function keyboardRectInterface(scene) {
+    try {
+      var sc = st.scene;
+      if (sc && responds(sc, "medusaHostedKeyboardWindowController")) {
+        var c = call(sc, "medusaHostedKeyboardWindowController");
+        if (c) {
+          var w = responds(c, "medusaHostedKeyboardWindow") ? call(c, "medusaHostedKeyboardWindow") : null;
+          if (w) {
+            var vis = responds(c, "isKeyboardVisibleForSpringBoard") ? !!call(c, "isKeyboardVisibleForSpringBoard") : true;
+            if (vis) {
+              var f = call(w, "frame");
+              if (f && f[2] > 0 && f[3] > 0) {
+                var r = st.windowFollows ? f : portraitRectToInterface(f, st.orientation);
+                if (r && r[3] < interfaceSize()[1]) return r;
+              }
+            }
+          }
+        }
+      }
+    } catch (e0) {}
+    try {
+      var wins = asList(views("UIWindow"));
+      for (var i = 0; i < wins.length; i++) {
+        var w2 = wins[i];
+        var n = className(w2);
+        if (n.indexOf("Keyboard") < 0) continue;
+        var t = 0; try { t = Number(call(w2, "tag")); } catch (e1) {}
+        if (t === FTAG || t === KB_TAG) continue;
+        var f2 = call(w2, "frame");
+        if (f2 && f2[2] > 0 && f2[3] > 0) {
+          var r2 = st.windowFollows ? f2 : portraitRectToInterface(f2, st.orientation);
+          if (r2 && r2[3] < interfaceSize()[1]) return r2;
+        }
+      }
+    } catch (e2) {}
+    var df = defaultKeyboardFrame(st.orientation);
+    if (df && st.orientation >= 3 && df[2] < df[3]) df = portraitRectToInterface(df, st.orientation);
+    return df;
+  }
+  function layoutFloatContent(f) {
+    if (!f || !f.container) return;
+    var co = contentOrientationFor(f.scene);
+    var ref = f.ref;
+    var contentLandscape = co >= 3, refLandscape = ref[0] > ref[1];
+    var nW, nH;
+    if (contentLandscape === refLandscape) { nW = ref[0]; nH = ref[1]; }
+    else { nW = ref[1]; nH = ref[0]; }
+    var scale = Math.min(f.w / nW, f.h / nH);
+    try {
+      f.container.setTransform_([1, 0, 0, 1, 0, 0]);
+      if (f.usingSceneView) {
+        f.container.setFrame_([0, 0, nW, nH]);
+        f.container.setTransform_([scale, 0, 0, scale, 0, 0]);
+        f.container.setCenter_([f.w / 2, f.h / 2]);
+        if (f.inner) { try { f.inner.setFrame_([0, 0, nW, nH]); } catch (e1) {} }
+      } else {
+        f.container.setFrame_([0, 0, ref[0], ref[1]]);
+        f.container.setTransform_([scale, 0, 0, scale, 0, 0]);
+        f.container.setCenter_([f.w / 2, f.h / 2]);
+      }
+    } catch (e2) {}
+  }
+  function floatWindowFrame(f) {
+    var W = f.w, H = f.h + TITLE_H;
+    if (st.windowFollows) return [f.ix, f.iy, W, H];
+    var p1 = interfaceToWindowPoint(f.ix, f.iy);
+    var p2 = interfaceToWindowPoint(f.ix + W, f.iy + H);
+    return [Math.min(p1[0], p2[0]), Math.min(p1[1], p2[1]),
+            Math.abs(p2[0] - p1[0]), Math.abs(p2[1] - p1[1])];
+  }
+  function layoutFloat(f) {
+    if (!f) return;
+    var W = f.w, H = f.h + TITLE_H;
+    var winW, winH, rot;
+    if (st.windowFollows) {
+      winW = W; winH = H; rot = [1, 0, 0, 1, 0, 0];
+    } else {
+      winW = H; winH = W;
+      rot = st.orientation >= 3 ? transformFor(st.orientation)
+          : transformFor(st.orientation === 1 ? 4 : 3);
+    }
+    f.winW = winW; f.winH = winH;
+    try {
+      f.root.setTransform_([1, 0, 0, 1, 0, 0]);
+      f.root.setFrame_([0, 0, W, H]);
+      f.root.setTransform_(rot);
+      f.root.setCenter_([winW / 2, winH / 2]);
+      f.holder.setFrame_([0, TITLE_H, W, f.h]);
+      f.head.setFrame_([0, 0, W, TITLE_H]);
+      f.title.setFrame_([14, 0, Math.max(0, W - 60), TITLE_H]);
+      f.close.setFrame_([W - TITLE_H, 0, TITLE_H, TITLE_H]);
+      if (f.resize) f.resize.setFrame_([W - 30, H - 30, 30, 30]);
+    } catch (e0) {}
+    layoutFloatContent(f);
+    if (f.placeholder) { try { f.placeholder.setFrame_([0, 0, f.w, f.h]); } catch (e1) {} }
+    placeFloat(f);
+  }
+  function updateKeyboardLayout(f) {
+    if (!f || !f.scene) return;
+    var vis = keyboardVisible(f.scene);
+    var kb = null;
+    var isz0 = interfaceSize();
+    if (vis) {
+      kb = keyboardRectInterface(f.scene);
+      if (!kb) kb = defaultKeyboardFrame(st.orientation);
+      if (kb && (kb[3] <= 0 || kb[3] >= isz0[1] - 20)) kb = null;
+      if (!kb) {      // ước lượng cuối cùng để cửa sổ vẫn né bàn phím
+        var kh = st.orientation >= 3 ? 200 : 336;
+        kb = [0, isz0[1] - kh, isz0[0], kh];
+      }
+    }
+    var state = (vis && kb) ? "up" : "down";
+    if (state !== f.kbState) {
+      f.kbState = state;
+      log("ChatHeads: keyboard " + state + (kb ? " frame=" + kb.join(",") : "") + " float=" + f.w + "x" + f.h);
+    }
+    var oldW = f.w, oldH = f.h, oldIx = f.ix, oldIy = f.iy;
+    if (vis && kb) {
+      if (!f.kbSaved) f.kbSaved = { w: f.w, h: f.h, ix: f.ix, iy: f.iy, userSized: !!f.userSized };
+      var isz = interfaceSize();
+      var top = kb[1];
+      if (top <= 0) top = isz[1] - kb[3];      // khung chỉ có kích thước, không có gốc
+      var maxH = Math.max(140, top - marginTop() - 8 - TITLE_H);
+      if (f.h > maxH) {
+        var ratio = maxH / f.h;
+        f.h = Math.round(maxH);
+        if (!f.userSized) f.w = Math.max(MIN_FLOAT_W, Math.round(f.w * ratio));
+        else f.w = Math.min(f.w, isz[0] - 16);
+      }
+      var H = f.h + TITLE_H;
+      if (f.iy + H > top - 4) f.iy = top - 4 - H;
+      if (f.iy < 8) f.iy = 8;
+      f.w = Math.min(f.w, isz[0] - 16);
+    } else if (f.kbSaved) {
+      if (!f.userSized) { f.w = f.kbSaved.w; f.h = f.kbSaved.h; }
+      f.ix = f.kbSaved.ix; f.iy = f.kbSaved.iy;
+      f.kbSaved = null;
+    }
+    if (f.w !== oldW || f.h !== oldH || f.ix !== oldIx || f.iy !== oldIy) {
+      layoutFloat(f);
+      clampFloat(f);
+    }
+  }
+
   // Hàm giữ app sống (assertion) có áp cho scene id này không.
   function keepForSceneId(id) {
     if (!id) return false;
@@ -1470,11 +1904,19 @@
   }
 
   // Frame cửa sổ nổi theo phần trăm bề ngang màn hình và giới hạn chiều cao.
-  function floatSizeFor(ref) {
-    var w = floatWidth();
-    var aspect = ref[1] / ref[0];
+  function floatSizeFor(ref, o) {
+    var isz = interfaceSize();
+    var availW = isz[0];
+    var availH = isz[1];
+    var pct = clamp(Math.round(numberValue(pref("floatSize"), 82)), 55, 100);
+    var w = Math.round(availW * pct / 100);
+    var contentLandscape = (o || st.orientation) >= 3;
+    var refLandscape = ref[0] > ref[1];
+    var nW = (contentLandscape === refLandscape) ? ref[0] : ref[1];
+    var nH = (contentLandscape === refLandscape) ? ref[1] : ref[0];
+    var aspect = nH / nW;
     var h = Math.round(w * aspect);
-    var maxH = Math.round(st.sh * 0.72);
+    var maxH = Math.round(availH * 0.72);
     if (h > maxH) { h = maxH; w = Math.round(h / aspect); }
     return [w, h];
   }
@@ -1498,8 +1940,12 @@
     }
     try { win.setTag_(FTAG); win.setWindowLevel_(FLOAT_LEVEL); } catch (eR) {}
     var ref = floatSceneFrame(scene);
-    var sz = floatSizeFor(ref);
-    var w = sz[0], h = sz[1];
+    try { applySceneOrientation(scene, st.orientation); } catch (eO) {}
+    var co = st.orientation;
+    var sz = st.floatSizes[b.key] ? st.floatSizes[b.key].slice() : floatSizeFor(ref, co);
+    var isz2 = interfaceSize();
+    var w = Math.min(sz[0], Math.max(MIN_FLOAT_W, isz2[0] - 16));
+    var h = Math.min(sz[1], Math.max(MIN_FLOAT_H, isz2[1] - 16 - TITLE_H));
 
     // Thẻ giống chat head Messenger: nền trắng, góc bo lớn, bóng đổ mềm; đầu thẻ có icon app +
     // tên app, nút ✕ tròn bên phải. Nội dung app nằm dưới, bo theo góc thẻ.
@@ -1563,6 +2009,18 @@
     holder.setBackgroundColor_(rgb(0.95, 0.96, 0.98, 1));
     root.addSubview_(holder);
 
+    // Tay nắm kéo to/nhỏ ở góc dưới-phải của thẻ.
+    var resize = call(cls("UIView").alloc(), "initWithFrame:", [w - 30, h + TITLE_H - 30, 30, 30]);
+    resize.setBackgroundColor_(clearColor());
+    resize.setUserInteractionEnabled_(true);
+    var rlbl = call(cls("UILabel").alloc(), "initWithFrame:", [2, 2, 26, 26]);
+    rlbl.setText_("◢");
+    rlbl.setTextAlignment_(2);
+    rlbl.setTextColor_(rgb(0.55, 0.57, 0.62, 1));
+    try { rlbl.setFont_(cls("UIFont").systemFontOfSize_(15)); } catch (eR2) {}
+    resize.addSubview_(rlbl);
+    root.addSubview_(resize);
+
     win.addSubview_(root);
     // hiện ra bằng hiệu ứng phóng to nhẹ + mờ dần
     anim(root, "transform.scale", 0.82, 1, 0.26, "easeOut");
@@ -1571,36 +2029,49 @@
     var f = {
       key: b.key, def: b.def, win: win, root: root, holder: holder, head: head,
       title: title, close: close, scene: scene, ref: ref, container: null, hosts: [],
-      w: w, h: h, x: Math.round((st.sw - w) / 2), y: Math.round(Math.max(marginTop(), (st.sh - h - TITLE_H) / 2)),
-      placeholder: null, gestures: {}
+      w: w, h: h, ix: Math.round((isz2[0] - w) / 2),
+      iy: Math.round(Math.max(marginTop(), (isz2[1] - h - TITLE_H) / 2)),
+      placeholder: null, gestures: {}, resize: resize, usingSceneView: false,
+      sceneVC: null, handle: null, manager: null, inner: null, keyboardPath: null,
+      keyboardAttached: false, deferComponent: null, kbSaved: null, kbState: "",
+      userSized: !!st.floatSizes[b.key], winW: w, winH: h + TITLE_H,
+      contentOrientation: contentOrientationFor(scene), lastOrientation: st.orientation
     };
 
-    // Container giữ scene, đặt giữa vùng nội dung rồi thu nhỏ.
-    var c = makeHostContainer(scene);
-    if (c) {
-      f.container = c;
-      try {
-        c.setFrame_([0, 0, ref[0], ref[1]]);
-        c.setTransform_([w / ref[0], 0, 0, h / ref[1], 0, 0]);
-        c.setCenter_([w / 2, h / 2]);
-        holder.addSubview_(c);
-      } catch (e6) {}
+    // Ưu tiên view thật của SpringBoard cho scene (có bàn phím); nếu không được thì lùi về
+    // container layer thô như cũ.
+    var sv = makeSceneView(scene, ref);
+    if (sv) {
+      f.sceneVC = sv.controller; f.handle = sv.handle; f.manager = sv.manager;
+      f.container = sv.view; f.inner = sv.inner; f.usingSceneView = true;
+      try { holder.addSubview_(sv.view); } catch (eS) {}
+    } else {
+      var c = makeHostContainer(scene);
+      if (c) {
+        f.container = c;
+        try { holder.addSubview_(c); } catch (e6) {}
+      }
     }
 
     attachFloatGestures(f);
     st.float = f;
+    applySceneOrientation(scene, st.orientation);
+    f.lastOrientation = st.orientation;
+    layoutFloat(f);
+    clampFloat(f);
     return f;
   }
 
   function placeFloat(f) {
-    try { f.win.setFrame_([f.x, f.y, f.w, f.h + TITLE_H]); } catch (e) {}
+    try { f.win.setFrame_(floatWindowFrame(f)); } catch (e) {}
   }
 
   function clampFloat(f) {
-    var w = f.w, h = f.h + TITLE_H;
-    f.x = clamp(f.x, 8, Math.max(8, st.sw - w - 8));
-    f.y = clamp(f.y, marginTop(), Math.max(marginTop(), st.sh - h - marginBottom()));
-    placeFloat(f);
+    var isz = interfaceSize();
+    var W = f.w, H = f.h + TITLE_H;
+    f.ix = clamp(f.ix, 8, Math.max(8, isz[0] - W - 8));
+    f.iy = clamp(f.iy, 8, Math.max(8, isz[1] - H - 8));
+    layoutFloat(f);
   }
 
   function attachFloatGestures(f) {
@@ -1611,6 +2082,10 @@
       if (pan) { f.gestures.pan = pan; f.head.addGestureRecognizer_(pan); }
       var tap = cls("UITapGestureRecognizer").alloc().initWithTarget_action_(win, GESTURE_ACTION);
       if (tap) { f.gestures.close = tap; f.close.addGestureRecognizer_(tap); }
+      if (f.resize) {
+        var rpan = cls("UIPanGestureRecognizer").alloc().initWithTarget_action_(win, GESTURE_ACTION);
+        if (rpan) { f.gestures.resize = rpan; f.resize.addGestureRecognizer_(rpan); }
+      }
     } catch (e) {}
     st.floatAttaching = false;
   }
@@ -1619,18 +2094,17 @@
     var state = 0;
     try { state = Number(g.state()); } catch (e) {}
     try {
-      var p = g.locationInView_(f.win);
-      var wf = f.win.frame();
-      if (!p || !wf) return;
-      var abs = [wf[0] + p[0], wf[1] + p[1]];
+      var tr = call(g, "translationInView:", f.root);
+      if (!tr) return;
       if (state === 1) {
-        st.floatDrag = { key: f.key, sx: abs[0], sy: abs[1], px: f.x, py: f.y };
+        st.floatDrag = { key: f.key, ix: f.ix, iy: f.iy };
       } else if (state === 2) {
         var d = st.floatDrag;
         if (!d || d.key !== f.key) return;
-        f.x = d.px + (abs[0] - d.sx);
-        f.y = d.py + (abs[1] - d.sy);
+        f.ix = d.ix + tr[0];
+        f.iy = d.iy + tr[1];
         clampFloat(f);
+        if (f.kbSaved) { f.kbSaved.ix = f.ix; f.kbSaved.iy = f.iy; }
       } else if (state === 3 || state === 4) {
         var d2 = st.floatDrag;
         if (!d2 || d2.key !== f.key) return;
@@ -1641,12 +2115,43 @@
     } catch (e2) {}
   }
 
+  function floatResizeEvent(f, g) {
+    var state = 0;
+    try { state = Number(g.state()); } catch (e) {}
+    try {
+      var tr = call(g, "translationInView:", f.root);
+      if (!tr) return;
+      if (state === 1) {
+        st.floatResize = { key: f.key, w: f.w, h: f.h };
+      } else if (state === 2) {
+        var d = st.floatResize;
+        if (!d || d.key !== f.key) return;
+        var isz = interfaceSize();
+        var maxW = Math.max(MIN_FLOAT_W, isz[0] - 16);
+        var maxH = Math.max(MIN_FLOAT_H, isz[1] - 16 - TITLE_H);
+        var nw = clamp(d.w + tr[0], Math.min(MIN_FLOAT_W, maxW), maxW);
+        var nh = clamp(d.h + tr[1], Math.min(MIN_FLOAT_H, maxH), maxH);
+        f.w = Math.round(nw); f.h = Math.round(nh);
+        f.userSized = true;
+        f.kbSaved = null;
+        layoutFloat(f);
+        clampFloat(f);
+      } else if (state === 3 || state === 4) {
+        st.floatResize = null;
+        f.userSized = true;
+        if (state === 3) haptic();
+        st.floatSizes[f.key] = [f.w, f.h];
+      }
+    } catch (e2) {}
+  }
+
   // Kéo nội dung trong cửa sổ nổi không bị recognizer của ta cướp: chỉ recognizer của tiêu đề
   // và nút đóng mới được xử lý, các lời gọi khác đi tiếp bản gốc.
   function floatGesture(f, g) {
     try {
       if (!f || !g) return false;
       if (f.gestures.pan && g.isEqual_(f.gestures.pan)) { floatPanEvent(f, g); return true; }
+      if (f.gestures.resize && g.isEqual_(f.gestures.resize)) { floatResizeEvent(f, g); return true; }
       if (f.gestures.close && g.isEqual_(f.gestures.close)) {
         var s = 0; try { s = Number(g.state()); } catch (e) {}
         if (s === 3) { after(0.02, function () { try { closeFloat(true); } catch (e2) {} }); }
@@ -1687,6 +2192,16 @@
   function refreshFloatLayers(ignoreSig) {
     var f = st.float;
     if (!f || !f.container || !f.scene) return false;
+    if (f.usingSceneView) {
+      // View thật của SpringBoard tự quản lý layer; chỉ cần biết khi nào có layer để bỏ
+      // lớp phủ "đang mở…".
+      var sv = layerSignature(f.scene);
+      if (ignoreSig || sv !== "?" && sv !== f.layerSig) {
+        f.layerSig = sv;
+        updateFloatPlaceholder();
+      }
+      return false;
+    }
     var sig = layerSignature(f.scene);
     if (!ignoreSig && sig !== "?" && sig === f.layerSig) {
       // không đổi: chỉ cập nhật ẩn/hiện cửa sổ bàn phím
@@ -1712,6 +2227,11 @@
       var lm = scene ? call(scene, "layerManager") : null;
       return lm ? asList(call(lm, "layers")).length : 0;
     } catch (e) { return 0; }
+  }
+  function floatHasContent(f) {
+    if (!f) return false;
+    if (f.usingSceneView) return layersOf(f.scene) > 0;
+    return (f.hosts.length + st.kbHosts.length) > 0;
   }
 
   // Mở cửa sổ nổi cho app. Nếu app đã chạy và có layer: dựng ngay. Nếu chưa (chưa chạy, hoặc
@@ -1845,7 +2365,7 @@
   function updateFloatPlaceholder(failText) {
     var f = st.float;
     if (!f || !f.holder) return;
-    var hasLayer = (f.hosts.length + st.kbHosts.length) > 0;
+    var hasLayer = floatHasContent(f);
     try {
       if (hasLayer) {
         if (f.spinner) { try { if (responds(f.spinner, "stopAnimating")) f.spinner.stopAnimating(); } catch (e0) {} f.spinner = null; }
@@ -1905,30 +2425,23 @@
     log("ChatHeads: showFloat " + b.def.name + " scene " + (sceneId(scene) || "?"));
     // Đóng cửa sổ cũ (nếu khác app) và nhả assertion của app cũ.
     if (st.float && st.float.key !== b.key) closeFloat(true);
+    try { setSceneForeground(scene, true); } catch (eF) {}
     var f = st.float && st.float.key === b.key ? st.float : null;
     if (!f) {
       f = buildFloatWindow(b, scene);
       if (!f) { log("ChatHeads: could not build the floating window - opening " + b.def.name + " full screen"); openApp(b); return; }
       log("ChatHeads: floating window built for " + b.def.name + " host=" + (f.container ? "yes" : "no") +
-          " size=" + f.w + "x" + f.h + " layers=" + (f.hosts.length + st.kbHosts.length));
+          " view=" + (f.usingSceneView ? "sceneVC" : "container") +
+          " size=" + f.w + "x" + f.h + " layers=" + layersOf(f.scene));
     } else {
-      // Dùng lại: cập nhật scene + kích thước
+      // Dùng lại: cập nhật scene + kích thước (giữ kích thước người dùng đã kéo).
       f.scene = scene;
       f.ref = floatSceneFrame(scene);
-      var sz = floatSizeFor(f.ref);
-      f.w = sz[0]; f.h = sz[1];
-      try { f.root.setFrame_([0, 0, f.w, f.h + TITLE_H]); } catch (e) {}
-      try { f.holder.setFrame_([0, TITLE_H, f.w, f.h]); } catch (e1) {}
-      try { f.head.setFrame_([0, 0, f.w, TITLE_H]); } catch (e2) {}
-      try { f.close.setFrame_([f.w - TITLE_H, 0, TITLE_H, TITLE_H]); } catch (e3) {}
-      try { f.title.setFrame_([14, 0, f.w - 60, TITLE_H]); } catch (e4) {}
-      if (f.container) {
-        try {
-          f.container.setFrame_([0, 0, f.ref[0], f.ref[1]]);
-          f.container.setTransform_([f.w / f.ref[0], 0, 0, f.h / f.ref[1], 0, 0]);
-          f.container.setCenter_([f.w / 2, f.h / 2]);
-        } catch (e5) {}
+      if (!f.userSized) {
+        var sz = floatSizeFor(f.ref, contentOrientationFor(scene));
+        f.w = sz[0]; f.h = sz[1];
       }
+      layoutFloat(f);
     }
     st.float = f;
     st.floatSinceTick = st.ticks;
@@ -1936,20 +2449,27 @@
     acquireKeepAlive(b.def.bundle);
     setSceneForeground(scene, true);
     var drew = refreshFloatLayers(true);
-    log("ChatHeads: float layers " + (st.float.hosts.length) + " main + " + st.kbHosts.length +
-        " external, drew=" + drew);
+    log("ChatHeads: float layers " + layersOf(f.scene) + " in scene, hostViews=" +
+        (f.hosts.length + st.kbHosts.length) + " view=" + (f.usingSceneView ? "sceneVC" : "container") + ", drew=" + drew);
     st.floatWait = { key: f.key, since: st.ticks };
     updateFloatPlaceholder();
     // Layer của app có thể xuất hiện muộn hơn cảnh báo foreground: dựng lại sau ít lâu.
     try {
       after(0.4, function () {
-        try { if (st.on && st.float === f) { st.floatDirty = true; refreshFloatLayers(false); } } catch (eL) {}
+        try {
+          if (st.on && st.float === f) {
+            if (!f.keyboardAttached) attachKeyboard(f, scene);
+            st.floatDirty = true;
+            refreshFloatLayers(false);
+          }
+        } catch (eL) {}
       });
     } catch (eL2) {}
     clampFloat(f);
     try { f.win.setHidden_(!!st.locked); } catch (e6) {}
+    if (!f.keyboardAttached) attachKeyboard(f, scene);
     applyLook();
-    log("ChatHeads: floating window for " + b.def.name + " placed at " + f.x + "," + f.y + " level=" + FLOAT_LEVEL);
+    log("ChatHeads: floating window for " + b.def.name + " placed at " + f.ix + "," + f.iy + " level=" + FLOAT_LEVEL);
   }
 
   // Đóng cửa sổ nổi. keepApp=false: chỉ ẩn, giữ app chạy (dùng khi tắt tweak); mặc định
@@ -1959,7 +2479,9 @@
     if (!f) return;
     st.float = null;
     st.floatDrag = null;
+    st.floatResize = null;
     st.floatWait = null;
+    detachKeyboard(f);
     try { if (f.placeholder) f.placeholder.removeFromSuperview(); } catch (eP) {}
     f.placeholder = null; f.phSub = null; f.phTap = null; f.spinner = null;
     try { f.win.setHidden_(true); } catch (e) {}
@@ -2052,20 +2574,63 @@
   function tick() {
     if (!st.on || !st.ready) return;
     try {
-      var pW = st.sw, pH = st.sh, pO = st.orientation;
+      var pW = st.sw, pH = st.sh, pO = st.orientation, pF = st.windowFollows;
       if (!ensureScene()) return;
       refreshGeometry();
       if (!st.synced && st.scene) { st.synced = true; syncBubbles(); }
-      if (pW !== st.sw || pH !== st.sh || pO !== st.orientation) {
+      if (pW !== st.sw || pH !== st.sh || pO !== st.orientation || pF !== st.windowFollows) {
+        log("ChatHeads: geometry " + st.sw + "x" + st.sh + " orientation=" + st.orientation +
+            " sceneOrientation=" + (st.sceneOrientation || 0) + " windowFollows=" + st.windowFollows);
+        var oldIsz = pF ? [pW, pH] : [pH, pW];
+        var newIsz = interfaceSize();
         for (var k2 in st.bubbles) {
           var b = st.bubbles[k2];
-          try { b.view.setTransform_(transformFor(st.orientation)); } catch (e2) {}
-          clampBubble(b, false);
+          var ip = toInterfacePoint(b.center[0], b.center[1], pF, pW, pH, pO);
+          var half = b.size / 2;
+          var relX = ip[0] / Math.max(1, oldIsz[0]);
+          var relY = ip[1] / Math.max(1, oldIsz[1]);
+          var nx, ny;
+          if (pref("snap")) {
+            nx = ip[0] < oldIsz[0] / 2 ? marginX() + half : newIsz[0] - marginX() - half;
+            ny = clamp(relY * newIsz[1], marginTop() + half, newIsz[1] - marginBottom() - half);
+          } else {
+            nx = clamp(relX * newIsz[0], marginX() + half, newIsz[0] - marginX() - half);
+            ny = clamp(relY * newIsz[1], marginTop() + half, newIsz[1] - marginBottom() - half);
+          }
+          var wp = interfaceToWindowPoint(nx, ny);
+          b.center = [wp[0], wp[1]];
+          try { b.view.setTransform_(bubbleTransform()); } catch (e2) {}
+          clampBubble(b, true);
         }
         avoidOverlap();
         applyLook();
         if (st.float) {
-          try { st.float.win.setHidden_(!!st.locked); clampFloat(st.float); } catch (e2) {}
+          var fo = st.float;
+          var oldFIsz = pF ? [pW, pH] : [pH, pW];
+          var newFIsz = interfaceSize();
+          if (oldFIsz[0] > 0 && oldFIsz[1] > 0) {
+            fo.ix = (fo.ix / oldFIsz[0]) * newFIsz[0];
+            fo.iy = (fo.iy / oldFIsz[1]) * newFIsz[1];
+          }
+          if (fo.scene) {
+            fo.ref = floatSceneFrame(fo.scene);
+            fo.kbSaved = null;
+            if (!fo.userSized) {
+              var fsz = floatSizeFor(fo.ref, st.orientation);
+              fo.w = fsz[0]; fo.h = fsz[1];
+            } else {
+              var fizz = interfaceSize();
+              fo.w = Math.min(fo.w, Math.max(MIN_FLOAT_W, fizz[0] - 16));
+              fo.h = Math.min(fo.h, Math.max(MIN_FLOAT_H, fizz[1] - 16 - TITLE_H));
+            }
+          }
+          try { fo.win.setHidden_(!!st.locked); } catch (e2) {}
+          if (fo.scene && fo.lastOrientation !== st.orientation) {
+            fo.lastOrientation = st.orientation;
+            applySceneOrientation(fo.scene, st.orientation);
+          }
+          clampFloat(fo);
+          updateKeyboardLayout(fo);
         }
       }
       // Khoá máy và huy hiệu đổi chậm hơn: kiểm tra cách quãng để bớt lời gọi sang SpringBoard.
@@ -2083,6 +2648,16 @@
       if (st.float) {
         try {
           if (st.float.scene) setSceneForeground(st.float.scene, true);
+          if (st.float.scene) {
+            var coNow = contentOrientationFor(st.float.scene);
+            var rfNow = floatSceneFrame(st.float.scene);
+            if (coNow !== st.float.contentOrientation || rfNow[0] !== st.float.ref[0] || rfNow[1] !== st.float.ref[1]) {
+              st.float.contentOrientation = coNow;
+              st.float.ref = rfNow;
+              layoutFloat(st.float);
+            }
+          }
+          updateKeyboardLayout(st.float);
           if (st.floatDirty || (st.ticks % 3) === 0) {
             st.floatDirty = false;
             var sc = sceneForBundle(st.float.def.bundle);
@@ -2094,7 +2669,7 @@
             }
             // Cửa sổ nổi vẫn chưa có layer nào: đánh thức app lại (tối đa 2 lần); sau đó giữ
             // cửa sổ kèm lời nhắc, không tự đóng để người dùng khỏi bị "chuyển hướng" bất ngờ.
-            if (st.float && (st.float.hosts.length + st.kbHosts.length) === 0) {
+            if (st.float && !floatHasContent(st.float)) {
               updateFloatPlaceholder();
               if (!st.floatFallback && (st.ticks - st.floatSinceTick) > 12) {   // ~7 s
                 if (st.floatTries < 2 && !st.launching[st.float.def.bundle]) {
@@ -2112,7 +2687,7 @@
                   updateFloatPlaceholder("không hiện được - chạm để mở app");
                 }
               }
-            } else if (st.float && (st.float.hosts.length + st.kbHosts.length) > 0 && st.float.placeholder) {
+            } else if (st.float && floatHasContent(st.float) && st.float.placeholder) {
               updateFloatPlaceholder();
             }
           }
@@ -2264,7 +2839,7 @@
 
   // ---------------- bắt đầu ----------------
   try {
-    log("ChatHeads 1.5 on " + device.model + " (iOS " + device.system + ") floatPref=" + floatEnabled() +
+    log("ChatHeads 1.6 on " + device.model + " (iOS " + device.system + ") floatPref=" + floatEnabled() +
         " sceneManager=" + (sceneManager() ? "yes" : "none") +
         " hostContainer=" + (cls("_UISceneLayerHostContainerView") ? "yes" : "none") +
         " assertClass=" + (cls("RBSAssertion") ? "yes" : "none") +

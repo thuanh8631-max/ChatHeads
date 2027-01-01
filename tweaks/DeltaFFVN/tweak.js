@@ -17,7 +17,8 @@
 (function () {
   "use strict";
 
-  var VERSION = "4.5";
+  var VERSION = "4.6";
+  var LOG_ON = false;                   // tắt ghi log (bật lại bằng công tắc trong tab HỆ THỐNG)
   var TAG = 0x444C5441;                 // "DLTA"
   var ACCENT = [1.0, 0.34, 0.18];       // ember cam đỏ
   // Các mục trong menu. Mỗi mục là một switch; `apply(on)` (tuỳ chọn) chạy khi bật/tắt.
@@ -60,7 +61,7 @@
   function note(text) {
     try { LOGBUF.push(String(text)); if (LOGBUF.length > 200) LOGBUF.splice(0, LOGBUF.length - 200); } catch (e) {}
   }
-  function logd(msg) { note(msg); try { log(msg); } catch (e) {} }
+  function logd(msg) { if (!LOG_ON) return; note(msg); try { log(msg); } catch (e) {} }
   function logOnce(key, msg) { if (logged[key]) return; logged[key] = true; logd(msg); }
   // Lỗi trong callback after/every bị jinsb nuốt, nên tự bắt và ghi lại dưới dạng log của tweak.
   function guard(what, fn) {
@@ -100,10 +101,26 @@
     } catch (e2) {}
     return [];
   }
+  // Cache UIColor: CGColor() trả về CGColorRef do UIColor sở hữu. Nếu UIColor tạm bị JS GC
+  // ngay sau khi lấy .CGColor(), con trỏ CGColor có thể treo → QuartzCore CFEqual trap
+  // (crash trong -[CALayer setShadowColor:] / -[CAShapeLayer setStrokeColor:]).
+  // Giữ mọi UIColor dùng lại trong cache để CGColor sống suốt phiên.
+  var COLOR_CACHE = {};
   function rgb(r, g, b, a) {
-    return cls("UIColor").colorWithRed_green_blue_alpha_(r, g, b, a === undefined ? 1 : a);
+    a = (a === undefined) ? 1 : a;
+    var key = Math.round(r * 1000) + "," + Math.round(g * 1000) + "," + Math.round(b * 1000) + "," + Math.round(a * 1000);
+    var c = COLOR_CACHE[key];
+    if (!c) {
+      c = cls("UIColor").colorWithRed_green_blue_alpha_(r, g, b, a);
+      COLOR_CACHE[key] = c;
+    }
+    return c;
   }
-  function clearColor() { return cls("UIColor").clearColor(); }
+  var CLEAR_C = null;
+  function clearColor() {
+    if (!CLEAR_C) CLEAR_C = cls("UIColor").clearColor();
+    return CLEAR_C;
+  }
   function sharedApp() {
     var A = cls("UIApplication");
     return A ? A.sharedApplication() : null;
@@ -243,7 +260,7 @@
       il.u8.set(bytes, il.scr);
       ptr = C("malloc", BigInt(len));
       if (!ptr) return 0n;
-      C("memcpy", ptr, il.Ascr, BigInt(len));
+      C("memcpy", ptr, il.A(il.scr), BigInt(len));
       var cfData = C("CFDataCreate", 0n, ptr, BigInt(len));
       if (!cfData) { C("free", ptr); return 0n; }
       var desc = C("CTFontManagerCreateFontDescriptorFromData", cfData);
@@ -653,6 +670,8 @@
     return [
       { title: "CÔNG CỤ", items: [
         { kind: "action", title: "Sao chép log chẩn đoán", desc: LOGBUF.length + " dòng trong bộ đệm · UIPasteboard", action: function () { copyLog(); } },
+        { kind: "switch", title: "Ghi log chẩn đoán", desc: "Tắt: không ghi log, không lưu bộ đệm",
+          get: function () { return LOG_ON; }, set: function (v) { LOG_ON = v; } },
         { kind: "switch", title: "Chẩn đoán il2cpp", key: "probe", desc: "Ghi log API + danh sách player",
           get: function () { return featureOn("probe"); }, set: function (v) { setFeature("probe", v); } }
       ] },
@@ -1206,18 +1225,16 @@
     IL = {
       t: t, C: t.C, dv: new DataView(mem), u8: new Uint8Array(mem),
       base: B, scr: size - 0x8000,                 // 32 KB nháp ở cuối vùng nhớ
-      exc: size - 0x8000 + 0x800,                  // ô nhớ chứa con trỏ exception của il2cpp_runtime_invoke
-      pbuf: size - 0x8000 + 0x1000,                // bản sao mảng player (tối đa 60 × 8 byte)
-      Ascr: B + BigInt(size - 0x8000),             // địa chỉ tuyệt đối, tính sẵn để khỏi cộng BigInt mỗi lần gọi
+      exc: size - 0x8000 + 0x800,                  // ô nhớ nhận con trỏ exception của il2cpp_runtime_invoke
       Aexc: B + BigInt(size - 0x8000 + 0x800),
-      Apbuf: B + BigInt(size - 0x8000 + 0x1000),
+      Ascr: B + BigInt(size - 0x8000),
       A: function (off) { return B + BigInt(off); }
     };
     return IL;
   }
 
-  // Gọi method IL2CPP kèm ô nhớ exception. Nếu truyền exc = NULL, một NullReferenceException
-  // trong game sẽ làm abort cả app; truyền con trỏ thì lỗi chỉ trả về 0 và ta bỏ qua player đó.
+  // Gọi method IL2CPP kèm ô nhớ exception. Truyền exc = NULL thì một exception trong game
+  // (NullReference khi hết trận/object bị huỷ) sẽ làm abort cả app; có con trỏ thì chỉ trả 0.
   var INV_ERR = 0;
   function rinv(m, o, p) {
     if (!m) return 0n;
@@ -1229,13 +1246,13 @@
   }
 
   // Đọc bộ nhớ game: memcpy vào ô nháp rồi đọc bằng DataView (mọi số là BigInt).
-  function rd64(p) { IL.C("memcpy", IL.Ascr, p, 8n); return IL.dv.getBigUint64(IL.scr, true); }
-  function rd32(p) { IL.C("memcpy", IL.Ascr, p, 4n); return IL.dv.getUint32(IL.scr, true); }
-  function rdF32(p) { IL.C("memcpy", IL.Ascr, p, 4n); return IL.dv.getFloat32(IL.scr, true); }
+  function rd64(p) { IL.C("memcpy", IL.A(IL.scr), p, 8n); return IL.dv.getBigUint64(IL.scr, true); }
+  function rd32(p) { IL.C("memcpy", IL.A(IL.scr), p, 4n); return IL.dv.getUint32(IL.scr, true); }
+  function rdF32(p) { IL.C("memcpy", IL.A(IL.scr), p, 4n); return IL.dv.getFloat32(IL.scr, true); }
   function rdCStr(p, max) {
     if (!p) return "";
     var n = max || 64;
-    IL.C("memcpy", IL.Ascr, p, BigInt(n));
+    IL.C("memcpy", IL.A(IL.scr), p, BigInt(n));
     var s = "", u = IL.u8;
     for (var i = 0; i < n; i++) { var b = u[IL.scr + i]; if (!b) break; s += String.fromCharCode(b); }
     return s;
@@ -1245,12 +1262,12 @@
   // Giá trị trả về của il2cpp_runtime_invoke là một object đã đóng hộp: dữ liệu nằm ở +0x10.
   function boxF32(p, o) {
     if (!p) return 0;
-    IL.C("memcpy", IL.Ascr, p + 0x10n + BigInt(o || 0), 4n);
+    IL.C("memcpy", IL.A(IL.scr), p + 0x10n + BigInt(o || 0), 4n);
     return IL.dv.getFloat32(IL.scr, true);
   }
   function boxI32(p) {
     if (!p) return 0;
-    IL.C("memcpy", IL.Ascr, p + 0x10n, 4n);
+    IL.C("memcpy", IL.A(IL.scr), p + 0x10n, 4n);
     return IL.dv.getInt32(IL.scr, true);
   }
   // Chuỗi C# (System.String): [klass][monitor][length int32][UTF-16]
@@ -1258,7 +1275,7 @@
     if (!p) return "";
     var n = rd32(p + 0x10n);
     if (!(n > 0) || n > 80) return "";
-    IL.C("memcpy", IL.Ascr, p + 0x14n, BigInt(n * 2));
+    IL.C("memcpy", IL.A(IL.scr), p + 0x14n, BigInt(n * 2));
     var s = "";
     for (var i = 0; i < n; i++) s += String.fromCharCode(IL.dv.getUint16(IL.scr + i * 2, true));
     return s;
@@ -1273,7 +1290,7 @@
       var dom = C("il2cpp_domain_get");
       C("il2cpp_thread_attach", dom);
       logd("DeltaFFVN: probe domain=" + dom);
-      var arr = C("il2cpp_domain_get_assemblies", dom, il.Ascr);
+      var arr = C("il2cpp_domain_get_assemblies", dom, il.A(il.scr));
       var count = Number(il.dv.getBigUint64(il.scr, true));
       logd("DeltaFFVN: probe assemblies=" + count);
       var image = 0n;
@@ -1292,7 +1309,7 @@
       var f = C("il2cpp_class_get_field_from_name", gf, mem("CurrentGame"));
       logd("DeltaFFVN: probe field=" + f + " off=" + (f ? C("il2cpp_field_get_offset", f) : "-"));
       if (!f) return;
-      C("il2cpp_field_static_get_value", f, il.Ascr);
+      C("il2cpp_field_static_get_value", f, il.A(il.scr));
       var game = il.dv.getBigUint64(il.scr, true);
       logd("DeltaFFVN: probe CurrentGame=" + game);
       if (!game) return;
@@ -1339,13 +1356,7 @@
     fGame: 0n, mList: 0n, mPos: 0n, mPosE: 0n, mCamMain: 0n, mFov: 0n, mW2S: 0n, mHP: 0n, mMaxHP: 0n, mLocal: 0n,
     mGameCam: 0n, mPixW: 0n, mPixH: 0n,
     mAllCams: 0n, mEnabled: 0n, mDepth: 0n, mTr: 0n, mFwd: 0n, mW2CM: 0n, mProj: 0n, camInfo: "",
-    // Trạng thái scheduler: danh sách player đọc mỗi khung (an toàn GC), toạ độ xoay vòng theo ngân sách.
-    byPl: new Map(), targets: [], rr: 0, match: 0n, nLast: -1,
-    listAt: 0, local: 0n, localAt: 0, projAt: 0,
-    minGap: 0, activeAt: 0, perfAt: 0, perfN: 0, perfMs: 0, perfMax: 0,
-    infoN: 0, infoValid: 0, infoNoTr: 0, infoNoPos: 0, infoHp: 0, infoUpd: 0,
-    infoWx: 0, infoWy: 0, infoWz: 0, infoBad: "",
-    meas: null, anyOff: false, rootW: 0, rootH: 0, rootChk: 0, tickN: 0, lastLog: 0, camPick: 0n, camAt: 0, camForTick: 0n, P: null, V: null
+    match: 0n
   };
 
   // Tìm class theo tên, thử lần lượt các namespace (tên trong dump có thể lệch).
@@ -1357,13 +1368,27 @@
     return 0n;
   }
 
-  // Ma trận 4x4 (Unity, cột-trước): 16 float liên tiếp. Ghi vào mảng dùng lại để khỏi rác GC.
-  function matOfInto(p, out) {
-    if (!out) out = [];
-    if (!p) return out;
-    IL.C("memcpy", IL.Ascr, p + 0x10n, 64n);
-    for (var i = 0; i < 16; i++) out[i] = IL.dv.getFloat32(IL.scr + i * 4, true);
-    return out;
+  // Ma trận 4x4 (Unity, cột-trước): 16 float liên tiếp.
+  function matOf(p) {
+    var m = [];
+    if (!p) return m;
+    IL.C("memcpy", IL.A(IL.scr), p + 0x10n, 64n);
+    for (var i = 0; i < 16; i++) m.push(IL.dv.getFloat32(IL.scr + i * 4, true));
+    return m;
+  }
+  // [x', y', z', w'] = m * [x, y, z, w]  (m: 16 float theo bộ nhớ, hàng/cột như Unity).
+  function mv4(m, x, y, z, w) {
+    return [
+      m[0] * x + m[4] * y + m[8] * z + m[12] * w,
+      m[1] * x + m[5] * y + m[9] * z + m[13] * w,
+      m[2] * x + m[6] * y + m[10] * z + m[14] * w,
+      m[3] * x + m[7] * y + m[11] * z + m[15] * w
+    ];
+  }
+  function boxF32At(p, o) {
+    if (!p) return 0;
+    IL.C("memcpy", IL.A(IL.scr), p + 0x10n + BigInt(o || 0), 4n);
+    return IL.dv.getFloat32(IL.scr, true);
   }
   // Tất cả camera đang có (Camera.allCameras), tối đa 16.
   function allCameras() {
@@ -1381,21 +1406,25 @@
     return out;
   }
   function camArea(c) {
-    var pw = ESP.mPixW ? rinv(ESP.mPixW, c, 0n) : 0n;
-    var ph = ESP.mPixH ? rinv(ESP.mPixH, c, 0n) : 0n;
-    return (pw ? boxI32(pw) : 0) * (ph ? boxI32(ph) : 0);
+    var w = 0, h = 0;
+    if (ESP.mPixW) { var pw = rinv(ESP.mPixW, c, 0n); if (pw) w = boxI32(pw); }
+    if (ESP.mPixH) { var ph = rinv(ESP.mPixH, c, 0n); if (ph) h = boxI32(ph); }
+    return [w, h];
   }
   // Chọn camera đang bật có diện tích pixel lớn nhất (camera chính của trận).
   function pickCamera() {
     var list = allCameras();
-    var best = 0n, bestA = -1;
+    var best = 0n, bestA = -1, info = [];
     for (var i = 0; i < list.length; i++) {
       var c = list[i];
       var en = 1;
       if (ESP.mEnabled) { var eb = rinv(ESP.mEnabled, c, 0n); if (eb) en = boxI32(eb) ? 1 : 0; }
-      var a = camArea(c);
+      var wh = camArea(c);
+      var a = wh[0] * wh[1];
+      info.push("c" + i + ":" + wh[0] + "x" + wh[1] + (en ? "" : "(off)"));
       if (en && a > bestA) { bestA = a; best = c; }
     }
+    ESP.camInfo = info.join(" ");
     if (!best && list.length) best = list[0];
     return best;
   }
@@ -1407,7 +1436,7 @@
       var C = il.C, mem = il.t.mem;
       var dom = C("il2cpp_domain_get");
       C("il2cpp_thread_attach", dom);
-      var arr = C("il2cpp_domain_get_assemblies", dom, il.Ascr);
+      var arr = C("il2cpp_domain_get_assemblies", dom, il.A(il.scr));
       var count = Number(il.dv.getBigUint64(il.scr, true));
       var cs = 0n, core = 0n;
       for (var i = 0; i < count; i++) {
@@ -1466,23 +1495,14 @@
       ESP.boxes = [];
       ESP.lastLog = 0;
       ESP.targets = [];
-      ESP.byPl = new Map();
-      ESP.rr = 0; ESP.match = 0n; ESP.nLast = -1;
-      ESP.listAt = 0; ESP.local = 0n; ESP.localAt = 0; ESP.projAt = 0;
       ESP.tickN = 0;
+      ESP.names = {};
+      ESP.maxhps = {};
       ESP.camPick = 0n;
       ESP.camAt = 0;
-      ESP.camForTick = 0n;
-      ESP.V = null; ESP.P = null;
       ESP.anyOff = false;
-      ESP.rootW = 0; ESP.rootH = 0; ESP.rootChk = 0;
-      ESP.minGap = 0; ESP.activeAt = 0;
+      ESP.rootW = 0; ESP.rootH = 0;
       ESP.perfAt = Date.now(); ESP.perfN = 0; ESP.perfMs = 0; ESP.perfMax = 0;
-      ESP.infoBad = ""; ESP.infoN = 0; ESP.infoValid = 0; ESP.infoNoTr = 0; ESP.infoNoPos = 0; ESP.infoHp = 0;
-      // Nhãn dùng riêng để đo bề rộng tên (không đụng frame của nhãn thật trên khung).
-      try { ESP.meas = makeLabel("", 10, rgb(1, 1, 1, 1), true, 1); } catch (eM0) { ESP.meas = null; }
-      // Dựng sẵn 16 khung lúc bật ESP để lúc 10-15 player xuất hiện không tạo view hàng loạt giữa khung hình.
-      for (var pbi = 0; pbi < 16; pbi++) { if (!espBox(pbi)) break; }
       ESP.on = true;
       var framed = installFrameHook();
       ESP.timer = framed ? null : startFrameLoop();
@@ -1501,65 +1521,44 @@
     if (ESP.root) { try { ESP.root.removeFromSuperview(); } catch (e2) {} }
     ESP.root = null;
     ESP.boxes = [];
-    clearPlayers();
-    ESP.match = 0n;
+    ESP.targets = [];
   }
 
   // Một khung ESP: viền đỏ, thanh máu bên trái, bảng tên phía trên, khoảng cách phía dưới.
   // Bảng tên là hình chữ nhật nền đen trong suốt: ô số thứ tự nền xanh ở đầu, tên chữ trắng.
   // Mỗi phần tử là một UIView con của khung; khung đặt tại [x, y, w, h] (gốc trên-trái).
   var PLATE_H = 15;
-  var BOX_TOP = 19;                    // bảng tên (15) + khe 4 phía trên khung
-  var BOX_BOT = 16;                    // khoảng cách (13) + khe 3 phía dưới khung
-  var BOX_NOM_W = 120, BOX_NOM_H = 120; // kích thước danh nghĩa lúc dựng (autoresizing dùng số này)
-  var MASK_L = 1, MASK_W = 2, MASK_R = 4, MASK_T = 8, MASK_H = 16;
   function buildBox() {
-    // box.view = container trong suốt (bảng tên + viền khung + khoảng cách). Nhờ autoresizing,
-    // mỗi khung chỉ cần setFrame container + thanh máu (2 lời gọi ObjC), phần còn lại UIKit tự
-    // co giãn theo — thay vì 4 lời gọi/target/khung như trước.
-    var box = cls("UIView").alloc().initWithFrame_([0, 0, BOX_NOM_W, BOX_NOM_H]);
+    var box = cls("UIView").alloc().initWithFrame_([0, 0, 0, 0]);
     if (!box) return null;
     box.setBackgroundColor_(clearColor());
     box.setUserInteractionEnabled_(false);
     box.setHidden_(true);
-    try { box.setAutoresizingMask_(0); } catch (eM0) {}
+    var lay = box.layer();
+    lay.setBorderWidth_(1.2);
+    lay.setBorderColor_(rgb(1, 0.24, 0.22, 0.95).CGColor());
+    lay.setMasksToBounds_(false);
+    // Không đặt bóng đổ (shadow) cho khung: shadow đổi theo frame mỗi khung buộc GPU vẽ lại
+    // offscreen liên tục, là một nguồn nóng máy/tụt FPS khi ESP chạy 60 Hz.
 
-    // Viền đỏ của khung (view con auto co giãn theo container, chừa dải tên trên và dải khoảng cách dưới).
-    var border = cls("UIView").alloc().initWithFrame_([0, BOX_TOP, BOX_NOM_W, BOX_NOM_H - BOX_TOP - BOX_BOT]);
-    if (border) {
-      border.setBackgroundColor_(clearColor());
-      border.setUserInteractionEnabled_(false);
-      var lay = border.layer();
-      lay.setBorderWidth_(1.2);
-      lay.setBorderColor_(rgb(1, 0.24, 0.22, 0.95).CGColor());
-      lay.setMasksToBounds_(false);
-      try { border.setAutoresizingMask_(MASK_W | MASK_H); } catch (eB1) {}
-      // Không đặt bóng đổ (shadow): shadow đổi theo frame mỗi khung buộc GPU vẽ offscreen liên tục.
-      box.addSubview_(border);
-    }
-
-    // Thanh máu bên trái: nền tối, phần máu màu xanh lá -> đỏ khi thấp. Chiều cao auto theo khung.
-    var bh = BOX_NOM_H - BOX_TOP - BOX_BOT;
-    var hbg = cls("UIView").alloc().initWithFrame_([-7, 0, 3, bh]);
+    // Thanh máu bên trái: nền tối, phần máu màu xanh lá -> đỏ khi thấp.
+    var hbg = cls("UIView").alloc().initWithFrame_([-7, 0, 3, 0]);
     if (hbg) {
       hbg.setBackgroundColor_(rgb(0, 0, 0, 0.65));
       hbg.setUserInteractionEnabled_(false);
       hbg.layer().setCornerRadius_(1.5);
-      try { hbg.setAutoresizingMask_(MASK_H); } catch (eH1) {}
-      if (border) border.addSubview_(hbg);
+      box.addSubview_(hbg);
     }
-    var hfill = cls("UIView").alloc().initWithFrame_([-7, 0, 3, bh]);
+    var hfill = cls("UIView").alloc().initWithFrame_([-7, 0, 3, 0]);
     if (hfill) {
       hfill.setBackgroundColor_(rgb(0.35, 1.0, 0.45, 0.95));
       hfill.setUserInteractionEnabled_(false);
       hfill.layer().setCornerRadius_(1.5);
-      try { hfill.setAutoresizingMask_(0); } catch (eH2) {}
-      if (border) border.addSubview_(hfill);
+      box.addSubview_(hfill);
     }
 
     // Bảng tên: nền đen trong suốt, viền hairline; số thứ tự bọc trong ô xanh; tên chữ trắng.
-    // Nằm sát mép trên container; căn giữa theo bề rộng container bằng autoresizing trái/phải.
-    var plateV = cls("UIView").alloc().initWithFrame_([0, 0, 0, PLATE_H]);
+    var plateV = cls("UIView").alloc().initWithFrame_([0, -19, 0, PLATE_H]);
     if (plateV) {
       plateV.setBackgroundColor_(rgb(0, 0, 0, 0.62));
       plateV.setUserInteractionEnabled_(false);
@@ -1568,7 +1567,6 @@
         plateV.layer().setBorderWidth_(0.5);
         plateV.layer().setBorderColor_(rgb(1, 1, 1, 0.14).CGColor());
       } catch (ePB) {}
-      try { plateV.setAutoresizingMask_(MASK_L | MASK_R); } catch (eP1) {}
       box.addSubview_(plateV);
     }
     var badge = cls("UIView").alloc().initWithFrame_([0, 0, 16, PLATE_H]);
@@ -1576,13 +1574,11 @@
       badge.setBackgroundColor_(rgb(0.26, 0.86, 0.45, 0.98));
       badge.setUserInteractionEnabled_(false);
       badge.layer().setCornerRadius_(2);
-      try { badge.setAutoresizingMask_(0); } catch (eB2) {}
       if (plateV) plateV.addSubview_(badge);
     }
     var num = makeLabel("1", 9, rgb(0.02, 0.08, 0.04, 1), true, 1);
     if (num) {
       num.setFrame_([0, 0, 16, PLATE_H]);
-      try { num.setAutoresizingMask_(0); } catch (eN1) {}
       if (badge) badge.addSubview_(num);
     }
     // Tên: nền trong suốt vì đã có nền đen của bảng tên, căn giữa trong phần còn lại.
@@ -1590,14 +1586,12 @@
     if (name) {
       name.setFrame_([0, 0, 0, PLATE_H]);
       name.setBackgroundColor_(clearColor());
-      try { name.setAutoresizingMask_(0); } catch (eN2) {}
       if (plateV) plateV.addSubview_(name);
     }
-    // Khoảng cách: nằm dưới khung, căn giữa; y tự bám đáy container (cách khung 3 pt).
+    // Khoảng cách: nằm dưới khung, căn giữa, nhỏ và có bóng đổ.
     var dist = makeLabel("", 10, rgb(1, 1, 1, 0.9), false, 1);
     if (dist) {
-      dist.setFrame_([(BOX_NOM_W - 90) / 2, BOX_NOM_H - 13, 90, 13]);   // lề trái/phải bằng nhau để mask căn giữa
-      try { dist.setAutoresizingMask_(MASK_T | MASK_L | MASK_R); } catch (eD1) {}
+      dist.setFrame_([-45, 0, 90, 13]);
       try {
         dist.setShadowColor_(rgb(0, 0, 0, 1));
         dist.setShadowOffset_([0, 1]);
@@ -1605,7 +1599,7 @@
       box.addSubview_(dist);
     }
     if (ESP.root) ESP.root.addSubview_(box);
-    return { view: box, border: border, plate: plateV, badge: badge, num: num, name: name, dist: dist, hbg: hbg, hfill: hfill };
+    return { view: box, plate: plateV, badge: badge, num: num, name: name, dist: dist, hbg: hbg, hfill: hfill };
   }
 
   // Bề rộng tên cho bảng tên: ưu tiên sizeToFit của UILabel; nếu không có thì ước lượng theo ký tự.
@@ -1660,7 +1654,11 @@
   function espHide(from) {
     for (var i = from; i < ESP.boxes.length; i++) {
       var b = ESP.boxes[i];
-      if (b && b.view) visOnly(b.view, b, "box", true);   // dùng chung cache hidden với putView
+      if (!b || !b.view) continue;
+      if (b.h_box !== true) {
+        b.h_box = true;   // đồng bộ cache với putView để lần vẽ lại không bị kẹt hidden
+        try { b.view.setHidden_(true); } catch (e) {}
+      }
     }
   }
 
@@ -1682,19 +1680,35 @@
     return ESP.frameHookOK;
   }
 
-  // Vòng vẽ dự phòng: timer 8 ms (125 Hz) khi không hook được repaintDisplayLink. Trên máy
-  // hook thành công thì timer này không chạy; espTick đi theo đúng nhịp khung của Unity.
+  // Vòng vẽ: timer 8 ms (125 Hz). Tick chỉ chiếu lại (rất nhẹ); phần nặng đọc game làm mỗi 33 ms.
   function startFrameLoop() {
     return every(0.008, espTick);
   }
 
-  // Tên player (OriginalNickName 0x510) — chỉ đọc một lần khi player mới xuất hiện.
-  function readPlayerName(pl) { return rdIlStr(rd64(pl + 0x510n)) || ""; }
-  function readPlayerMaxHP(pl) {
-    if (!ESP.mMaxHP) return 200;
-    var mb = rinv(ESP.mMaxHP, pl, 0n);
-    var v = mb ? boxI32(mb) : 0;
-    return v > 0 ? v : 200;
+  // Đọc 1 Vector3 đã đóng hộp (il2cpp_runtime_invoke trả object, dữ liệu ở +0x10) trong 1 lần memcpy.
+  function boxVec3(p) {
+    if (!p) return [0, 0, 0];
+    IL.C("memcpy", IL.A(IL.scr), p + 0x10n, 12n);
+    return [IL.dv.getFloat32(IL.scr, true), IL.dv.getFloat32(IL.scr + 4, true), IL.dv.getFloat32(IL.scr + 8, true)];
+  }
+
+  // Cache theo đối tượng player: tên, HP tối đa (không đổi).
+  function playerName(pl) {
+    var k = String(pl);
+    if (ESP.names[k] === undefined) ESP.names[k] = rdIlStr(rd64(pl + 0x510n)) || "";
+    return ESP.names[k];
+  }
+  function playerMaxHP(pl) {
+    var k = String(pl);
+    if (ESP.maxhps[k] === undefined) {
+      var v = 0;
+      if (ESP.mMaxHP) {
+        var mb = rinv(ESP.mMaxHP, pl, 0n);
+        if (mb) v = boxI32(mb);
+      }
+      ESP.maxhps[k] = v > 0 ? v : 200;
+    }
+    return ESP.maxhps[k];
   }
 
   // Chiếu 1 điểm thế giới bằng 2 ma trận Unity (V: world->camera, P: projection).
@@ -1711,235 +1725,143 @@
     return depth > 0.05 && pw > 0.0001;
   }
 
-  // Vài hằng số nhịp đọc game (ms).
-  var HP_EVERY = 500, LIST_EVERY = 200, CAM_EVERY = 500, PROJ_EVERY = 500, LOCAL_EVERY = 1000;
-
-  function clearPlayers() {
-    ESP.targets = [];
-    ESP.byPl.clear();
-    ESP.rr = 0;
-    ESP.nLast = -1;
-    ESP.listAt = 0;
-    ESP.infoValid = 0; ESP.infoHp = 0; ESP.infoUpd = 0;
-  }
-
-  function resetMatch() {
-    clearPlayers();
-    ESP.match = 0n;
-    ESP.local = 0n; ESP.localAt = 0;
-    ESP.camPick = 0n; ESP.camAt = 0; ESP.camForTick = 0n;
-    ESP.projAt = 0;
-    ESP.anyOff = false;
-  }
-
-  // Đọc dữ liệu game theo scheduler: danh sách mỗi khung (an toàn GC), vị trí xoay vòng theo
-  // ngân sách mỗi khung (tránh dồn 14 lời gọi il2cpp vào một khung), HP 2 Hz, camera 2 Hz.
-  // Không cache con trỏ managed của player/transform: mọi lời gọi đều dùng phần tử lấy từ
-  // danh sách vừa đọc trong cùng khung, nên không gọi method trên object đã bị huỷ/GC.
+  // Đọc danh sách người chơi: world pos (nội suy được), HP, tên. Không đọc ma trận camera đây.
   function readTargets(now) {
-    var il = IL, C = il.C, dv = il.dv;
-    ESP.infoNoTr = 0; ESP.infoNoPos = 0;
-
-    // 1) GameFacade.CurrentGame -> MatchGame.m_Match. Đọc lại mỗi khung để phát hiện trận kết thúc.
-    C("il2cpp_field_static_get_value", ESP.fGame, il.Ascr);
-    var game = dv.getBigUint64(il.scr, true);
-    if (!game) { if (ESP.match) resetMatch(); ESP.infoBad = "game=0"; return; }
+    var il = IL, C = il.C;
+    C("il2cpp_field_static_get_value", ESP.fGame, il.A(il.scr));
+    var game = il.dv.getBigUint64(il.scr, true);
+    if (!game) { ESP.targets = []; return "game=0"; }
     var match = rd64(game + 0x90n);
-    if (!match) { if (ESP.match) resetMatch(); ESP.infoBad = "match=0"; return; }
+    if (!match) { ESP.targets = []; return "match=0"; }
+    // Đổi trận: bỏ cache tên/HP theo con trỏ player cũ (con trỏ có thể bị tái sử dụng).
     if (match !== ESP.match) {
-      clearPlayers();
       ESP.match = match;
-      ESP.local = 0n; ESP.localAt = 0;
+      ESP.names = {};
+      ESP.maxhps = {};
       ESP.camPick = 0n; ESP.camAt = 0;
-      ESP.projAt = 0;
     }
-    ESP.infoBad = "";
+    var list = rinv(ESP.mList, match, 0n);
+    if (!list) { ESP.targets = []; return "list=0"; }
+    var items = rd64(list + 0x10n);
+    var n = rd32(list + 0x18n);
+    if (!(n > 0)) { ESP.targets = []; return "n=0"; }
+    if (!items) { ESP.targets = []; return "items=0"; }
+    if (n > 60) n = 60;
 
-    // 2) Camera: 0,5 giây/lần (mỗi lần dò gọi cả loạt method của từng camera).
+    // Camera: dò lại tối đa 2 lần/giây (allCameras + diện tích pixel khá tốn).
     var cam = ESP.camPick;
-    // Camera cache cũ có thể đã bị huỷ (đổi scene/trận): kiểm tra m_CachedPtr trước khi dùng.
+    // Camera cache cũ có thể đã bị huỷ (đổi cảnh/trận): kiểm tra m_CachedPtr trước khi dùng.
     if (cam && !rd64(cam + 0x10n)) { cam = 0n; ESP.camPick = 0n; ESP.camAt = 0; }
-    if (!cam || now - (ESP.camAt || 0) >= CAM_EVERY) {
+    if (!cam || now - (ESP.camAt || 0) > 500) {
       cam = pickCamera();
       if (cam && !rd64(cam + 0x10n)) cam = 0n;
       ESP.camPick = cam; ESP.camAt = now;
     }
     if (!cam && ESP.mGameCam) {
       var ccm = rd64(game + 0xE0n);
-      if (ccm) { var gc = rinv(ESP.mGameCam, ccm, 0n); if (gc && rd64(gc + 0x10n)) { cam = gc; ESP.camPick = gc; } }
+      if (ccm) {
+        var gc = rinv(ESP.mGameCam, ccm, 0n);
+        if (gc && rd64(gc + 0x10n)) { cam = gc; ESP.camPick = gc; }
+      }
     }
     if (!cam) {
       var cm = rinv(ESP.mCamMain, 0n, 0n);
       if (cm && rd64(cm + 0x10n)) { cam = cm; ESP.camPick = cm; }
     }
-    if (!cam) { ESP.infoBad = "cam=0"; return; }
-    ESP.camForTick = cam;
+    if (!cam) { ESP.targets = []; return "cam=0"; }
 
-    // 3) Local player: 1 giây/lần (chỉ dùng để so sánh, không gọi method trên nó).
-    if (ESP.mLocal && now - (ESP.localAt || 0) >= LOCAL_EVERY) {
-      var lb = rinv(ESP.mLocal, match, 0n);
-      if (lb) ESP.local = lb;
-      ESP.localAt = now;
+    var local = 0n;
+    if (ESP.mLocal) { var lb = rinv(ESP.mLocal, match, 0n); if (lb) local = lb; }
+
+    // Projection đổi rất ít: đọc ở đây, dùng cho cả 2 khung.
+    if (ESP.mProj) {
+      try {
+        var prb = rinv(ESP.mProj, cam, 0n);
+        var pp = matOf(prb);
+        if (pp.length === 16) ESP.P = pp;
+      } catch (eP) {}
     }
-
-    // 4) Projection: 2 Hz, ghi vào mảng dùng lại.
-    if (ESP.mProj && now - (ESP.projAt || 0) >= PROJ_EVERY) {
-      var prb = rinv(ESP.mProj, cam, 0n);
-      if (prb) {
-        if (!ESP.P || ESP.P.length !== 16) ESP.P = new Array(16);
-        matOfInto(prb, ESP.P);
-      }
-      ESP.projAt = now;
-    }
-
-    // 5) Danh sách player: gọi mỗi khung, chép cả mảng trong 1 memcpy sang vùng nhớ riêng.
-    var list = rinv(ESP.mList, match, 0n);
-    if (!list) { if (ESP.targets.length) clearPlayers(); ESP.infoBad = "list=0"; return; }
-    var items = rd64(list + 0x10n);
-    var n = rd32(list + 0x18n);
-    if (!(n > 0)) { if (ESP.targets.length) clearPlayers(); ESP.infoN = n; return; }
-    if (!items) { clearPlayers(); ESP.infoBad = "items=0"; return; }
-    if (n > 60) n = 60;
-    C("memcpy", il.Apbuf, items + 0x20n, BigInt(n * 8));
-
-    // 6) Lọc thành viên 5 Hz (hoặc khi số player đổi). State được tái dùng → hầu như không rác.
-    if (now - (ESP.listAt || 0) >= LIST_EVERY || n !== ESP.nLast) {
-      ESP.listAt = now; ESP.nLast = n;
-      var tg = ESP.targets;
-      for (var i = 0; i < tg.length; i++) tg[i].seen = false;
-      for (var j = 0; j < n; j++) {
-        var pl = dv.getBigUint64(il.pbuf + j * 8, true);
-        if (!pl) continue;
-        if (ESP.local && pl === ESP.local) continue;
-        var st = ESP.byPl.get(pl);
-        if (!st) {
-          st = { pl: pl, wx: 0, wy: 0, wz: 0, vx: 0, vy: 0, vz: 0, t: 0,
-                 hp: 0, hpOk: false, hpAt: 0, maxhp: 0, name: "", nameOk: false, posOk: false, seen: true };
-          ESP.byPl.set(pl, st);
-          tg.push(st);
-        } else st.seen = true;
-      }
-      var w = 0;
-      for (var i2 = 0; i2 < tg.length; i2++) {
-        var s2 = tg[i2];
-        if (s2.seen) tg[w++] = s2;
-        else ESP.byPl.delete(s2.pl);
-      }
-      tg.length = w;
-    }
-
-    // 7) Toạ độ: xoay vòng ngân sách mỗi khung; giữa 2 lần đọc thì dự đoán bằng vận tốc.
-    // Chế độ tiết kiệm (30/20 Hz) thì tăng số player mỗi khung để mỗi player vẫn được cập nhật ~12 Hz.
-    var hz = (ESP.minGap >= 40) ? 20 : (ESP.minGap >= 20 ? 30 : 60);
-    var rate = (ESP.minGap || 0) > 0 ? 12 : 20;
-    var K = Math.ceil(n * rate / hz);
-    if (K < 2) K = 2; if (K > 8) K = 8; if (K > n) K = n;
-    var rr = ESP.rr || 0;
-    var upd = 0;
-    for (var q = 0; q < K; q++) {
-      var idx = (rr + q) % n;
-      var pl2 = dv.getBigUint64(il.pbuf + idx * 8, true);
-      if (!pl2) continue;
-      if (ESP.local && pl2 === ESP.local) continue;
-      var st2 = ESP.byPl.get(pl2);
-      if (!st2) continue;
-      // Player đang chết (HP 0) thì khỏi chiếu toạ độ; thỉnh thoảng đọc lại HP để bắt hồi sinh.
-      if (st2.hpOk && st2.hp <= 0) {
-        if (ESP.mHP && now - st2.hpAt >= HP_EVERY) {
-          var hdr = rinv(ESP.mHP, pl2, 0n);
-          if (hdr) { st2.hp = boxI32(hdr); st2.hpAt = now; }
-        }
-        continue;
-      }
-      var tr = rd64(pl2 + 0x58n);
-      if (!tr) { ESP.infoNoTr++; continue; }
-      // UnityEngine.Object.m_CachedPtr (0x10): null = object đã huỷ. Gọi get_position trên
-      // transform đã huỷ có thể làm native crash.
-      if (!rd64(tr + 0x10n)) { ESP.infoNoTr++; continue; }
+    var old = {};
+    var prev = ESP.targets || [];
+    for (var q = 0; q < prev.length; q++) old[prev[q].pl] = prev[q];
+    var next = [];
+    var cNoTr = 0, cNoPos = 0, cHp = 0;
+    var firstW = "";
+    for (var i = 0; i < n; i++) {
+      var pl = rd64(items + 0x20n + BigInt(i) * 8n);
+      if (!pl) continue;
+      if (local && pl === local) continue;
+      var tr = rd64(pl + 0x58n);
+      if (!tr) { cNoTr++; continue; }
+      // UnityEngine.Object.m_CachedPtr (0x10) = 0: object đã bị huỷ, gọi get_position có thể crash.
+      if (!rd64(tr + 0x10n)) { cNoTr++; continue; }
       var pb = rinv(ESP.mPos, tr, 0n);
-      if (!pb && ESP.mPosE) pb = rinv(ESP.mPosE, pl2, 0n);
-      if (!pb) { ESP.infoNoPos++; continue; }
-      C("memcpy", il.Ascr, pb + 0x10n, 12n);
-      var wx = dv.getFloat32(il.scr, true), wy = dv.getFloat32(il.scr + 4, true), wz = dv.getFloat32(il.scr + 8, true);
+      if (!pb) {
+        if (ESP.mPosE) pb = rinv(ESP.mPosE, pl, 0n);
+        if (!pb) { cNoPos++; continue; }
+      }
+      var wp = boxVec3(pb);
+      var wx = wp[0], wy = wp[1], wz = wp[2];
+      if (!firstW) firstW = wx.toFixed(1) + "," + wy.toFixed(1) + "," + wz.toFixed(1);
+      var pk = String(pl);
+      var prevT = old[pk];
+      // HP đọc chậm hơn vị trí (10 Hz là đủ để thanh máu nhảy đúng nhịp bị bắn): mỗi lần gọi
+      // il2cpp_runtime_invoke đều cấp phát object hộp trên heap game → giảm hẳn rác GC.
+      var hp = prevT && prevT.hpOk ? prevT.hp : 0, hpOk = !!(prevT && prevT.hpOk);
+      var hpAt = prevT ? (prevT.hpAt || 0) : 0;
+      if (ESP.mHP && (!hpOk || now - hpAt >= 100)) {
+        var hb = rinv(ESP.mHP, pl, 0n);
+        if (hb) { hp = boxI32(hb); hpOk = true; hpAt = now; }
+      }
+      if (hpOk && hp <= 0) { cHp++; continue; }
       var vx = 0, vy = 0, vz = 0;
-      if (st2.t) {
-        var dt = Math.max(0.01, (now - st2.t) / 1000);
-        if (dt < 0.5) {
-          vx = clamp((wx - st2.wx) / dt, -3000, 3000);
-          vy = clamp((wy - st2.wy) / dt, -3000, 3000);
-          vz = clamp((wz - st2.wz) / dt, -3000, 3000);
-          vx = st2.vx * 0.5 + vx * 0.5;
-          vy = st2.vy * 0.5 + vy * 0.5;
-          vz = st2.vz * 0.5 + vz * 0.5;
+      if (prevT) {
+        var dt = Math.max(0.008, (now - prevT.t) / 1000);
+        if (dt < 0.25) {
+          vx = clamp((wx - prevT.wx) / dt, -3000, 3000);
+          vy = clamp((wy - prevT.wy) / dt, -3000, 3000);
+          vz = clamp((wz - prevT.wz) / dt, -3000, 3000);
+          vx = prevT.vx * 0.5 + vx * 0.5;
+          vy = prevT.vy * 0.5 + vy * 0.5;
+          vz = prevT.vz * 0.5 + vz * 0.5;
         }
       }
-      st2.wx = wx; st2.wy = wy; st2.wz = wz;
-      st2.vx = vx; st2.vy = vy; st2.vz = vz;
-      st2.t = now; st2.posOk = true;
-      upd++;
-      // Tên + HP tối đa: chỉ đọc một lần cho mỗi player mới.
-      if (!st2.nameOk) {
-        st2.name = readPlayerName(pl2);
-        st2.maxhp = readPlayerMaxHP(pl2);
-        st2.nameOk = true;
-      }
-      // HP: 2 lần/giây.
-      if (ESP.mHP && (!st2.hpOk || now - st2.hpAt >= HP_EVERY)) {
-        var hb = rinv(ESP.mHP, pl2, 0n);
-        if (hb) { st2.hp = boxI32(hb); st2.hpOk = true; st2.hpAt = now; }
-      }
+      next.push({ pl: pk, wx: wx, wy: wy, wz: wz, vx: vx, vy: vy, vz: vz, t: now,
+                  hp: hp, hpOk: hpOk, hpAt: hpAt, maxhp: playerMaxHP(pl), name: playerName(pl) });
     }
-    ESP.rr = (rr + K) % n;
-
-    // 8) Thống kê nhẹ — không dựng chuỗi trong mỗi khung (chỉ dựng khi tới nhịp ghi log).
-    ESP.infoN = n; ESP.infoUpd = upd;
-    var valid = 0, dead = 0, tg2 = ESP.targets;
-    for (var v = 0; v < tg2.length; v++) {
-      var s3 = tg2[v];
-      if (s3.posOk) valid++;
-      if (s3.hpOk && s3.hp <= 0) dead++;
-    }
-    ESP.infoValid = valid; ESP.infoHp = dead;
-    if (tg2.length) { ESP.infoWx = tg2[0].wx; ESP.infoWy = tg2[0].wy; ESP.infoWz = tg2[0].wz; }
+    ESP.targets = next;
+    ESP.camForTick = cam;
+    return "n=" + n + " valid=" + next.length + " noTr=" + cNoTr + " noPos=" + cNoPos + " hp=" + cHp +
+           " w=" + (firstW || "-") + " cam=" + cam;
   }
 
-  // Cache hidden/frame theo key (key là chuỗi hằng ở nơi gọi) trong object tái dùng — không
-  // ghép chuỗi/không tạo mảng mỗi khung nên không sinh rác GC trong hot path.
-  function visOnly(view, box, key, hidden) {
-    if (!view) return;
-    var vv = box.vv || (box.vv = {});
-    if (vv[key] !== !!hidden) { vv[key] = !!hidden; try { view.setHidden_(!!hidden); } catch (eH) {} }
-  }
-  // FR4 dùng lại cho setFrame_ (jinsb chuyển CGRect đồng bộ ngay trong lời gọi).
-  var FR4 = [0, 0, 0, 0];
+  // Gán hidden/frame có cache: UIKit chỉ bị gọi khi giá trị thực sự đổi.
+  // Khi ESP chạy 60 Hz, phần lớn view (bảng tên, ô số, thanh máu) đứng yên nên bỏ được
+  // hàng nghìn lời gọi ObjC/giây, giảm CPU và nhiệt.
   function putView(view, box, key, hidden, x, y, w, h) {
     if (!view) return;
-    visOnly(view, box, key, hidden);
+    var hk = "h_" + key, fk = "f_" + key;
+    if (box[hk] !== !!hidden) { box[hk] = !!hidden; try { view.setHidden_(!!hidden); } catch (eH) {} }
     if (hidden) return;
-    var fc = box.fc || (box.fc = {});
-    var c = fc[key];
-    if (c && c.x === x && c.y === y && c.w === w && c.h === h) return;
-    if (!c) c = fc[key] = { x: 0, y: 0, w: 0, h: 0 };
-    c.x = x; c.y = y; c.w = w; c.h = h;
-    FR4[0] = x; FR4[1] = y; FR4[2] = w; FR4[3] = h;
-    try { view.setFrame_(FR4); } catch (eF) {}
+    var f = box[fk];
+    if (f && f[0] === x && f[1] === y && f[2] === w && f[3] === h) return;
+    box[fk] = [x, y, w, h];
+    try { view.setFrame_([x, y, w, h]); } catch (eF) {}
   }
 
   // Vẽ khung: chiếu lại world pos mỗi khung bằng ma trận camera MỚI (vừa đọc trong espTick).
-  // Container tự co giãn: mỗi target mỗi khung chỉ 2 lời gọi setFrame (container + thanh máu).
-  var OUTA = [0, 0, 0, 0], OUTB = [0, 0, 0, 0];
+  // Nhờ vậy khi camera xoay, khung bám sát điểm thế giới theo từng khung thay vì nội suy màn hình.
   function drawTargets(now, V, P, haveMat) {
     var tg = ESP.targets || [];
-    var outA = OUTA, outB = OUTB;
+    var outA = [0, 0, 0, 0], outB = [0, 0, 0, 0];
     var drawn = 0;
     var hs = st.sh, ws = st.sw;
     var showBox = !!OPTS.box, showName = !!OPTS.name, showNum = !!OPTS.num;
     var showHP = !!OPTS.hp, showDist = !!OPTS.dist;
     for (var i = 0; i < tg.length; i++) {
       var t = tg[i];
-      if (!t || !t.posOk) continue;
-      if (t.hpOk && t.hp <= 0) continue;
-      // Dự đoán vị trí thế giới hiện tại (bù trễ giữa 2 lần đọc toạ độ).
+      if (!t) continue;
+      // Dự đoán vị trí thế giới hiện tại (bù trễ 1-2 khung).
       var lead = clamp((now - t.t) / 1000 + 0.02, 0, 0.12);
       var wx = t.wx + t.vx * lead, wy = t.wy + t.vy * lead, wz = t.wz + t.vz * lead;
       if (!haveMat) continue;
@@ -1956,21 +1878,20 @@
       var wpt = Math.max(6, hpt * 0.42);
       var box = espBox(drawn);
       if (!box) break;
-      // Container gồm dải tên phía trên + viền khung + dải khoảng cách phía dưới.
-      putView(box.view, box, "box", false,
-              sx - wpt / 2, sy - hpt - BOX_TOP, wpt, hpt + BOX_TOP + BOX_BOT);
+      putView(box.view, box, "box", false, sx - wpt / 2, sy - hpt, wpt, hpt);
       // Viền khung theo công tắc ESP BOX (chỉ đổi layer khi trạng thái đổi).
-      if (box.border && box.lastBoxOn !== showBox) {
+      if (box.lastBoxOn !== showBox) {
         box.lastBoxOn = showBox;
-        try { box.border.layer().setBorderWidth_(showBox ? 1.2 : 0); } catch (eB) {}
+        try { box.view.layer().setBorderWidth_(showBox ? 1.2 : 0); } catch (eB) {}
       }
-      // Bảng tên nền đen trong suốt: ô số xanh + tên.
+      // Bảng tên nền đen trong suốt: ô số xanh + tên, căn giữa phía trên khung.
+      // Chữ chỉ set lại khi đổi tên (setText_ mỗi khung làm UILabel layout lại liên tục).
       if (box.plate) {
         var nameTxt = t.name || "?";
         if (box.name && box.lastName !== nameTxt) {
           box.lastName = nameTxt;
-          try { box.name.setText_(nameTxt); } catch (eNT) {}
-          box.lastNameW = Math.ceil(plateTextW(ESP.meas, nameTxt, 10)) + 8;
+          box.lastNameW = Math.ceil(plateTextW(box.name, nameTxt, 10)) + 8;
+          box.f_name = null;   // plateTextW vừa đổi frame label, buộc putView đặt lại
         }
         if (box.num) {
           var idx = drawn + 1;
@@ -1979,16 +1900,11 @@
         var nameW = showName ? Math.max(20, box.lastNameW || 0) : 0;
         var badgeW = showNum ? 16 : 0;
         var plateW = nameW + badgeW;
-        // Bề rộng bảng đổi (tên dài/ngắn, bật tắt ô số) → đặt lại; còn lại mask tự căn giữa.
-        if (box.lastPlateW !== plateW) {
-          box.lastPlateW = plateW;
-          try { box.plate.setFrame_([(wpt - plateW) / 2, 0, plateW, PLATE_H]); } catch (ePL) {}
-        }
-        visOnly(box.plate, box, "plate", plateW <= 0);
+        putView(box.plate, box, "plate", plateW <= 0, -plateW / 2, -PLATE_H - 4, plateW, PLATE_H);
         putView(box.badge, box, "badge", !showNum, 0, 0, 16, PLATE_H);
         putView(box.name, box, "name", !showName, badgeW, 0, nameW, PLATE_H);
       }
-      // Khoảng cách: text chỉ đổi khi số mét đổi; vị trí do autoresizing bám đáy container.
+      // Khoảng cách: nằm dưới khung, căn giữa; text chỉ đổi khi số mét đổi.
       if (box.dist) {
         var depth = outA[3];
         var dm = depth < 100 ? Math.round(depth) : -1;
@@ -1996,11 +1912,11 @@
           box.lastDistM = dm;
           try { box.dist.setText_(dm < 0 ? "" : dm + "m"); } catch (eT) {}
         }
-        visOnly(box.dist, box, "dist", !showDist || dm < 0);
+        putView(box.dist, box, "dist", !showDist || dm < 0, -45, hpt + 3, 90, 13);
       }
-      // Thanh máu bên trái (nền auto theo khung, phần máu cập nhật mỗi khung).
+      // Thanh máu bên trái.
       var frac = t.hp > 0 ? clamp(t.hp / t.maxhp, 0.04, 1) : 0;
-      visOnly(box.hbg, box, "hbg", !showHP);
+      putView(box.hbg, box, "hbg", !showHP, -7, 0, 3, hpt);
       putView(box.hfill, box, "hfill", !showHP, -7, hpt * (1 - frac), 3, Math.max(1, hpt * frac));
       if (showHP) {
         var band = frac > 0.5 ? 0 : frac > 0.25 ? 1 : 2;
@@ -2019,38 +1935,31 @@
     return drawn;
   }
 
-  // Vòng ESP: chạy theo nhịp khung Unity (hook repaintDisplayLink). Danh sách player đọc mỗi
-  // khung (an toàn GC); vị trí xoay vòng theo ngân sách; HP 2 Hz; camera 0,5 Hz.
-  // Tự hạ xuống 30/20 Hz (minGap) khi đông player hoặc vòng vẽ quá đắt để ưu tiên FPS của game.
+  // 60 Hz: mỗi khung đọc lại worldToCameraMatrix (1 lời gọi) rồi tự chiếu lại mọi người chơi.
+  // Danh sách + toạ độ thế giới đọc 30 Hz; HP 10 Hz; tắt hết thành phần thì vòng vẽ thoát ngay.
   function espTick() {
     if (!ESP.on) return;
-    var now = Date.now();
-    if (now - (ESP.activeAt || 0) < (ESP.minGap || 0)) return;   // bỏ bớt khung ở chế độ tiết kiệm
-    ESP.activeAt = now;
-    var t0 = now;
+    var t0 = Date.now();
     try {
+      var now = t0;
       var il = IL;
       if (!il) return;
       // Tắt hết thành phần: không gọi il2cpp, không cập nhật UIKit.
       if (!(OPTS.box || OPTS.name || OPTS.num || OPTS.hp || OPTS.dist)) {
         if (ESP.anyOff !== true) {
           ESP.anyOff = true;
-          clearPlayers();   // xoá cả map lẫn mảng để lần bật lại dựng lại đủ state
+          ESP.targets = [];
           espHide(0);
           espSay("ẩn (tắt hết thành phần)", true);
         }
         return;
       }
-      if (ESP.anyOff) { ESP.anyOff = false; ESP.lastLog = 0; }
+      if (ESP.anyOff) { ESP.anyOff = false; ESP.lastRead = 0; }
       var C = il.C;
       var win = st.win || mainWindow();
       if (win && ESP.root) {
         var raised = false;
-        // Kiểm tra root còn gắn không 2 lần/giây (attached() tốn 2 lời gọi ObjC mỗi lần).
-        if (now - (ESP.rootChk || 0) >= 500) {
-          ESP.rootChk = now;
-          if (!attached(ESP.root)) { win.addSubview_(ESP.root); raised = true; }
-        }
+        if (!attached(ESP.root)) { win.addSubview_(ESP.root); raised = true; }
         if (ESP.rootW !== st.sw || ESP.rootH !== st.sh) {
           ESP.rootW = st.sw; ESP.rootH = st.sh;
           try { ESP.root.setFrame_([0, 0, st.sw, st.sh]); } catch (e0) {}
@@ -2061,59 +1970,39 @@
         }
       }
       ESP.tickN = (ESP.tickN || 0) + 1;
+      // Đọc lại danh sách/toạ độ mỗi ~30 ms (33 Hz); HP đọc 10 Hz trong readTargets.
+      var heavy = !(now - (ESP.lastRead || 0) < 30);
+      if (heavy) { ESP.lastRead = now; }
+      var msg = null;
+      if (heavy) msg = readTargets(now);
 
-      // Đọc dữ liệu game (đã tối ưu: danh sách 1 memcpy, vị trí chia đều theo ngân sách).
-      readTargets(now);
-
-      // Ma trận camera MỚI mỗi khung → khung bám theo khi camera xoay. Ghi vào mảng dùng lại.
-      var V = ESP.V;
+      // Ma trận camera MỚI mỗi khung → khung bám theo khi camera xoay.
+      var V = ESP.V || [];
       var cam = ESP.camForTick || ESP.camPick;
       if (cam && ESP.mW2CM) {
-        var vb = rinv(ESP.mW2CM, cam, 0n);
-        if (vb) {
-          if (!V || V.length !== 16) V = ESP.V = new Array(16);
-          matOfInto(vb, V);
-        }
+        try {
+          var vb = rinv(ESP.mW2CM, cam, 0n);
+          var vv = matOf(vb);
+          if (vv.length === 16) { V = vv; ESP.V = vv; }
+        } catch (eM) {}
       }
       var P = ESP.P || [];
-      var haveMat = !!(V && V.length === 16 && P.length === 16);
+      var haveMat = V.length === 16 && P.length === 16;
       var drawn = drawTargets(now, V, P, haveMat);
 
-      // Đo chi phí thật của vòng ESP.
+      // Đo chi phí thật của vòng ESP (đưa vào log mỗi 1,5 s để theo dõi trên máy).
       var spent = Date.now() - t0;
       ESP.perfN = (ESP.perfN || 0) + 1;
       ESP.perfMs = (ESP.perfMs || 0) + spent;
       if (spent > (ESP.perfMax || 0)) ESP.perfMax = spent;
-
-      // Chỉ dựng chuỗi log khi thực sự tới nhịp (1,5 s) — trước đây mỗi khung đều ghép chuỗi.
-      if (now - (ESP.lastLog || 0) >= 1500) {
-        var info = ESP.infoBad;
-        if (!info) {
-          var wstr = "-";
-          if (ESP.targets && ESP.targets.length) {
-            wstr = ESP.infoWx.toFixed(1) + "," + ESP.infoWy.toFixed(1) + "," + ESP.infoWz.toFixed(1);
-          }
-          info = "n=" + ESP.infoN + " valid=" + ESP.infoValid + " upd=" + (ESP.infoUpd || 0) +
-                 " noTr=" + ESP.infoNoTr + " noPos=" + ESP.infoNoPos + " hp=" + ESP.infoHp +
-                 " w=" + wstr + " cam=" + (ESP.camForTick || 0);
-        }
-        var loggedIt = espSay(info + " mat=" + (haveMat ? "yes" : "no") + " drawn=" + drawn +
-                              " eco=" + (ESP.minGap || 0) + espPerfText());
-        if (loggedIt) {
-          // Tự điều chỉnh nhịp: đông player hoặc vòng vẽ > 1,3 ms/khung thì hạ 30 Hz;
-          // quá nặng > 2,6 ms thì 20 Hz; target rút xuống ít và vòng vẽ nhẹ (< 0,9 ms) thì trả lại 60 Hz.
-          var avg = ESP.perfN ? ESP.perfMs / ESP.perfN : 0;
-          var nNow = ESP.targets ? ESP.targets.length : 0;
-          var gap = ESP.minGap || 0;
-          if (nNow >= 10 || avg > 1.3) gap = 20;
-          if (avg > 2.6) gap = 40;
-          if (gap > 0 && nNow < 8 && avg < 0.9) gap = 0;
-          ESP.minGap = gap;
-          ESP.perfAt = Date.now(); ESP.perfN = 0; ESP.perfMs = 0; ESP.perfMax = 0;
-        }
+      if (heavy && msg) {
+        var loggedIt = espSay(msg + " mat=" + (haveMat ? "yes" : "no") + " drawn=" + drawn + espPerfText());
+        if (loggedIt) { ESP.perfAt = Date.now(); ESP.perfN = 0; ESP.perfMs = 0; ESP.perfMax = 0; }
       }
     } catch (e) { logOnce("esp", "DeltaFFVN: ESP tick: " + errText(e)); }
   }
+
+
 
   // ---------------- vị trí ----------------
   function placeButton() {
@@ -2324,6 +2213,7 @@
   function turnOn() {
     if (st.on) return;
     st.on = true;
+    try { var lp = pref("log"); if (lp !== undefined && lp !== null) LOG_ON = !!lp; } catch (eLp) {}
     st.feat = {};
     st.open = false;
     st.panel = null;

@@ -105,9 +105,8 @@ SpringBoard.
   `worldToCameraMatrix`/`projectionMatrix` (gọi qua `il2cpp_runtime_invoke`) rồi vẽ khung + thanh
   máu + bảng tên + khoảng cách bằng `UIView` (chạm xuyên qua, không chặn game). Vẽ theo nhịp khung
   Unity qua hook `UnityAppController.repaintDisplayLink` (timer 8 ms chỉ là dự phòng khi hook lỗi).
-  Từ 4.5: danh sách player đọc mỗi khung bằng 1 `memcpy` (an toàn GC), vị trí chia đều theo ngân
-  sách mỗi khung (~12–20 Hz/player), HP 2 Hz, camera 2 Hz, projection 2 Hz. Cần jinsb 2.4+ vì phải
-  có `__jinsb.tools` (C/F/mem) và `__memory`/`__address`.
+  Đọc lại danh sách + toạ độ mọi player mỗi ~30 ms, HP ~100 ms, camera ~500 ms (cách đọc trực tiếp
+  như 4.4). Cần jinsb 2.4+ vì phải có `__jinsb.tools` (C/F/mem) và `__memory`/`__address`.
   - Tab ESP có công tắc riêng cho từng phần: `ESP BOX`, `ESP Tên`, `ESP Số thứ tự`, `ESP Máu`,
     `ESP Khoảng cách`.
   - Bảng tên là hình chữ nhật nền đen trong suốt đặt trên khung: ô số thứ tự nền xanh ở đầu
@@ -116,26 +115,26 @@ SpringBoard.
   - **Tối ưu nóng máy (4.4):** tắt hết các phần ESP thì vòng vẽ thoát ngay, không gọi il2cpp; UIKit
     chỉ bị gọi khi hidden/frame/text thực sự đổi (cache `putView`, `setText_` không còn chạy mỗi
     khung); bỏ bóng đổ CALayer của khung (shadow offscreen GPU); HP đọc chậm hơn để giảm object hộp
-    mà `il2cpp_runtime_invoke` cấp phát trên heap game (giảm GC/lag). Log ESP mỗi 1,5 s có thêm
-    `tick=…hz cost=…ms max=…ms` để đo chi phí thật trên máy. Menu: dọn gesture + nội dung cũ khi
+    mà `il2cpp_runtime_invoke` cấp phát trên heap game (giảm GC/lag). Khi bật ghi log, log ESP mỗi
+    1,5 s có thêm `tick=…hz cost=…ms max=…ms exc=…` để đo chi phí thật trên máy. Menu: dọn gesture + nội dung cũ khi
     mở/đổi tab (trước đây mỗi lần mở/thao tác giữ lại view và closure trong bộ nhớ).
-  - **Chống crash + giảm lag (4.5):**
-    - Mọi lời gọi `il2cpp_runtime_invoke` đều truyền con trỏ `Il2CppException**` riêng (ô nhớ
-      `IL.exc`). Trước đây truyền `NULL`, nếu method game ném NullReferenceException (rất hay gặp
-      khi trận vừa kết thúc) thì IL2CPP sẽ abort cả app; giờ lỗi chỉ trả về 0, bỏ qua player đó và
-      đếm vào `exc=` trong log.
-    - Kiểm tra `m_CachedPtr` (0x10) của Transform/Camera trước khi gọi method (object đã huỷ thì
-      bỏ), đọc lại `CurrentGame`/`m_Match` mỗi khung và xoá sạch state khi trận đổi/kết thúc.
-    - Không cache con trỏ managed của Player/Transform/List; mọi invoke dùng phần tử lấy từ danh
-      sách vừa đọc trong cùng khung nên không gọi method trên object đã bị GC.
-    - Khung ESP dùng container + viền con + `autoresizingMask`: mỗi target mỗi khung chỉ còn 2
-      `setFrame` (container + thanh máu) thay vì 4; 16 khung dựng sẵn từ lúc bật để lúc 10–15
-      player xuất hiện không tạo view hàng loạt (gây spike 30 ms).
-    - Scheduler vị trí xoay vòng (ngân sách 2–8 player/khung, ~12–20 Hz/player) thay vì gọi hết
-      player mỗi lần đọc; tự hạ nhịp 30/20 Hz (`eco=20/40`) khi đông player hoặc vòng vẽ > 1,3 ms.
-    - Bỏ hầu hết cấp phát mỗi khung: cache frame bằng số (không tạo mảng), ma trận camera ghi vào
-      mảng dùng lại, state player tái dùng, không ghép chuỗi log mỗi khung (chỉ ghép mỗi 1,5 s).
-      Log thêm `upd=` (số player cập nhật trong khung), `eco=`, `exc=`.
+  - **4.6 (theo yêu cầu):** ESP quay lại cách đọc trực tiếp như 4.4 — mỗi lần đọc (~30 ms) lấy lại
+    danh sách và gọi `get_position` cho tất cả player, vẽ mỗi khung; bỏ scheduler chia ngân sách,
+    bỏ state cache theo player, bỏ `autoresizingMask`/prebuild và bỏ tự hạ 30/20 Hz của 4.5.
+  - **Chống crash theo crash log .ips (iOS 27.2.1):** hai vụ crash đều là `EXC_BREAKPOINT` tại
+    `CFEqual` ← `CA::Layer::setter` ← `-[CALayer setShadowColor:]` / `-[CAShapeLayer setStrokeColor:]`,
+    gọi từ JS (timer của TouchML/jinsb). Nguyên nhân: `UIColor.CGColor()` trả CGColorRef do UIColor
+    sở hữu; UIColor tạo tạm bằng `rgb(...)` bị JS GC thì CGColor treo, QuartzCore so sánh CFEqual
+    với con trỏ hỏng → trap. 4.6 cache lại **tất cả UIColor** trong `COLOR_CACHE` (và cache
+    `clearColor`) để CGColor sống suốt phiên; chỉnh màu không còn tạo UIColor tạm.
+  - **Giữ phần chống crash của 4.5:** mọi `il2cpp_runtime_invoke` truyền con trỏ
+    `Il2CppException**` riêng (ô `IL.exc`) → game ném NullReferenceException không còn abort app,
+    chỉ trả 0 và đếm `exc=`; kiểm tra `m_CachedPtr` (0x10) của Transform/Camera trước khi gọi;
+    game/match/list/camera mất thì xoá `ESP.targets` để không vẽ khung cũ; đổi trận thì bỏ cache
+    tên/HP theo con trỏ player.
+  - **Tắt ghi log mặc định:** `logd` không ghi gì khi `LOG_ON=false` nên không có dòng log nào,
+    không lưu bộ đệm (nút "Sao chép log" chỉ còn phần tiêu đề). Bật lại bằng công tắc **"Ghi log
+    chẩn đoán"** trong tab HỆ THỐNG, hoặc bật switch `log` trong cấu hình jinsb.
 - **Chẩn đoán il2cpp**: bật để ghi log API, `CurrentGame`, `m_Match`, danh sách người chơi; nút copy
   trong header lấy 200 dòng gần nhất từ bộ đệm log.
 

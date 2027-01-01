@@ -14,7 +14,7 @@ const assert = require("assert");
 
 // ------------------------------------------------------------------ trạng thái
 const rt = {
-  prefs: { size: 52, opacity: 92 },
+  prefs: { size: 52, opacity: 92, log: true },
   logs: [],
   hooks: [],
   timers: [],
@@ -447,7 +447,7 @@ runTimers(rt.now + 500);
 assert.ok(rt.logs.some(l => l.includes("ẩn (tắt hết thành phần)")), "tắt hết phần thì ESP ẩn");
 tapView(findByText(panel, "ESP BOX")._superview);
 runTimers(rt.now + 2000);
-assert.ok(rt.logs.some(l => l.includes("drawn=1") && l.includes("eco=")), "bật lại ESP BOX thì khung vẽ lại");
+assert.ok(rt.logs.some(l => l.includes("drawn=1")), "bật lại ESP BOX thì khung vẽ lại");
 assert.ok(findByText(panel, "ESP: thiếu image") || true, "chân menu có trạng thái");
 
 // --- trang bị/Hệ thống: chẩn đoán il2cpp
@@ -457,6 +457,12 @@ assert.ok(probeRow, "có hàng Chẩn đoán il2cpp");
 tapView(probeRow);
 assert.ok(rt.logs.some(l => l.includes("probe players=2")), "probe phải đọc được 2 player");
 assert.ok(rt.logs.some(l => l.includes("probe CurrentGame=")), "probe đọc CurrentGame");
+
+// --- tắt ghi log bằng công tắc trong menu: không được ghi thêm dòng nào
+tapView(findByText(panel, "Ghi log chẩn đoán")._superview);
+const logCount = rt.logs.length;
+runTimers(rt.now + 2000);
+assert.strictEqual(rt.logs.length, logCount, "tắt ghi log thì không ghi thêm dòng nào");
 
 // --- kéo nút: đổi vị trí
 const btnPan = findGesture(btn, "UIPanGestureRecognizer");

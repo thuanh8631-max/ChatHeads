@@ -400,6 +400,10 @@ assert.ok(rt.logs.some(l => l.includes("toggle snap=true")), "chạm lần nữa
 tapView(findByText(panel, "ESP")._superview);
 const espRow = findByText(panel, "ESP người chơi")._superview;
 assert.ok(espRow, "có hàng ESP người chơi");
+// Tab ESP có công tắc riêng cho từng phần.
+for (const part of ["ESP BOX", "ESP Tên", "ESP Số thứ tự", "ESP Máu", "ESP Khoảng cách"]) {
+  assert.ok(findByText(panel, part), "tab ESP có công tắc " + part);
+}
 tapView(espRow);
 assert.ok(rt.logs.some(l => l.includes("DeltaFFVN: toggle esp=true")), "log bật esp");
 assert.ok(rt.logs.some(l => l.includes("DeltaFFVN: ESP")), "ESP chạy (có thể báo lỗi hoặc on)");

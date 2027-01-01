@@ -103,9 +103,14 @@ SpringBoard.
   `HGLGCJPLLHH.ICECFHAFBJC()` ra `List<Player>`; mỗi `Player` lấy transform (0x58), tên
   (`OriginalNickName` 0x510), HP (`get_CurHP`), chiếu bằng `Camera.allCameras` +
   `worldToCameraMatrix`/`projectionMatrix` (gọi qua `il2cpp_runtime_invoke`) rồi vẽ khung + thanh
-  máu + tên + khoảng cách bằng `UIView` (chạm xuyên qua, không chặn game). Vẽ 8 ms/tick, đọc lại
+  máu + bảng tên + khoảng cách bằng `UIView` (chạm xuyên qua, không chặn game). Vẽ 8 ms/tick, đọc lại
   danh sách ~20 ms, hook `UnityAppController.repaintDisplayLink` để bám nhịp khung Unity. Cần jinsb
   2.4+ vì phải có `__jinsb.tools` (C/F/mem) và `__memory`/`__address`.
+  - Tab ESP có công tắc riêng cho từng phần: `ESP BOX`, `ESP Tên`, `ESP Số thứ tự`, `ESP Máu`,
+    `ESP Khoảng cách`.
+  - Bảng tên là hình chữ nhật nền đen trong suốt đặt trên khung: ô số thứ tự nền xanh ở đầu
+    (1, 2, 3…), tên người chơi chữ trắng căn giữa; khoảng cách (`m`) nằm dưới khung.
+  - Thanh máu bên trái; khung viền đỏ; mọi phần đều ẩn/hiện độc lập theo công tắc.
 - **Chẩn đoán il2cpp**: bật để ghi log API, `CurrentGame`, `m_Match`, danh sách người chơi; nút copy
   trong header lấy 200 dòng gần nhất từ bộ đệm log.
 

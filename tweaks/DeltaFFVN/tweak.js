@@ -17,7 +17,7 @@
 (function () {
   "use strict";
 
-  var VERSION = "4.2";
+  var VERSION = "4.3";
   var TAG = 0x444C5441;                 // "DLTA"
   var ACCENT = [1.0, 0.34, 0.18];       // ember cam đỏ
   // Các mục trong menu. Mỗi mục là một switch; `apply(on)` (tuỳ chọn) chạy khi bật/tắt.
@@ -188,7 +188,8 @@
   var HEAD_H = 54, FOOT_H = 30, RAIL_W = 136;
   var MENU = { tab: 0, tabs: ["ESP", "GIAO DIỆN", "HỆ THỐNG"], content: null, tabViews: [], rail: [], foot: null,
                switches: {}, w: 0, h: 0, indicator: null, prevTab: 0, railY: 0 };
-  var OPTS = { name: true, hp: true, size: null, opacity: null };
+  // Từng phần của ESP bật/tắt riêng trong tab ESP (khung, tên, số thứ tự, máu, khoảng cách).
+  var OPTS = { box: true, name: true, num: true, hp: true, dist: true, size: null, opacity: null };
 
   var C_INK = rgb(0.032, 0.036, 0.05, 0.965);
   var C_SURF = rgb(0.055, 0.064, 0.088, 0.92);
@@ -608,16 +609,24 @@
     if (tab === 0) {
       return [
         { title: "NHẬN DIỆN", items: [
-          { kind: "switch", title: "ESP người chơi", key: "esp", desc: "Khung + tên + khoảng cách",
+          { kind: "switch", title: "ESP người chơi", key: "esp", desc: "Bật/tắt toàn bộ ESP",
             get: function () { return featureOn("esp"); }, set: function (v) { setFeature("esp", v); } },
-          { kind: "switch", title: "Hiện tên", desc: "Tên trên khung",
+          { kind: "switch", title: "ESP BOX", desc: "Khung chữ nhật",
+            get: function () { return !!OPTS.box; }, set: function (v) { OPTS.box = v; } },
+          { kind: "switch", title: "ESP Tên", desc: "Bảng tên trên khung",
             get: function () { return !!OPTS.name; }, set: function (v) { OPTS.name = v; } },
-          { kind: "switch", title: "Hiện HP", desc: "Thanh máu cạnh khung",
-            get: function () { return !!OPTS.hp; }, set: function (v) { OPTS.hp = v; } }
+          { kind: "switch", title: "ESP Số thứ tự", desc: "Số nền xanh đầu tên",
+            get: function () { return !!OPTS.num; }, set: function (v) { OPTS.num = v; } }
+        ] },
+        { title: "THÀNH PHẦN", items: [
+          { kind: "switch", title: "ESP Máu", desc: "Thanh máu bên trái",
+            get: function () { return !!OPTS.hp; }, set: function (v) { OPTS.hp = v; } },
+          { kind: "switch", title: "ESP Khoảng cách", desc: "Cự ly dưới khung",
+            get: function () { return !!OPTS.dist; }, set: function (v) { OPTS.dist = v; } }
         ] },
         { title: "TRẠNG THÁI", items: [
-          { kind: "info", title: ESP.status || "ESP: tắt", desc: "Kênh dữ liệu il2cpp" },
-          { kind: "info", title: "Camera " + (ESP.camPick ? "đã bắt" : "chưa bắt"), desc: "allCameras → pixel lớn nhất" }
+          { kind: "info", title: ESP.status || "ESP: tắt",
+            desc: "Camera " + (ESP.camPick ? "đã bắt" : "chưa bắt") + " · allCameras" }
         ] }
       ];
     }
@@ -1463,8 +1472,10 @@
     ESP.targets = [];
   }
 
-  // Một khung ESP: viền đỏ, thanh máu bên trái, tên + khoảng cách phía trên.
+  // Một khung ESP: viền đỏ, thanh máu bên trái, bảng tên phía trên, khoảng cách phía dưới.
+  // Bảng tên là hình chữ nhật nền đen trong suốt: ô số thứ tự nền xanh ở đầu, tên chữ trắng.
   // Mỗi phần tử là một UIView con của khung; khung đặt tại [x, y, w, h] (gốc trên-trái).
+  var PLATE_H = 15;
   function buildBox() {
     var box = cls("UIView").alloc().initWithFrame_([0, 0, 0, 0]);
     if (!box) return null;
@@ -1498,20 +1509,41 @@
       box.addSubview_(hfill);
     }
 
-    // Tên phía trên, căn giữa, có bóng đổ cho dễ đọc trên nền sáng.
-    var name = makeLabel("", 11, rgb(1, 1, 1, 1), true, 1);
-    if (name) {
-      name.setFrame_([0, -16, 0, 14]);
+    // Bảng tên: nền đen trong suốt, viền hairline; số thứ tự bọc trong ô xanh; tên chữ trắng.
+    var plateV = cls("UIView").alloc().initWithFrame_([0, -19, 0, PLATE_H]);
+    if (plateV) {
+      plateV.setBackgroundColor_(rgb(0, 0, 0, 0.62));
+      plateV.setUserInteractionEnabled_(false);
+      plateV.layer().setCornerRadius_(2);
       try {
-        name.setShadowColor_(rgb(0, 0, 0, 1));
-        name.setShadowOffset_([0, 1]);
-      } catch (eL) {}
-      box.addSubview_(name);
+        plateV.layer().setBorderWidth_(0.5);
+        plateV.layer().setBorderColor_(rgb(1, 1, 1, 0.14).CGColor());
+      } catch (ePB) {}
+      box.addSubview_(plateV);
     }
-    // Khoảng cách, góc trên-phải, nhỏ và xám.
-    var dist = makeLabel("", 10, rgb(1, 1, 1, 0.85), false, 2);
+    var badge = cls("UIView").alloc().initWithFrame_([0, 0, 16, PLATE_H]);
+    if (badge) {
+      badge.setBackgroundColor_(rgb(0.26, 0.86, 0.45, 0.98));
+      badge.setUserInteractionEnabled_(false);
+      badge.layer().setCornerRadius_(2);
+      if (plateV) plateV.addSubview_(badge);
+    }
+    var num = makeLabel("1", 9, rgb(0.02, 0.08, 0.04, 1), true, 1);
+    if (num) {
+      num.setFrame_([0, 0, 16, PLATE_H]);
+      if (badge) badge.addSubview_(num);
+    }
+    // Tên: nền trong suốt vì đã có nền đen của bảng tên, căn giữa trong phần còn lại.
+    var name = makeLabel("", 10, rgb(1, 1, 1, 1), true, 1);
+    if (name) {
+      name.setFrame_([0, 0, 0, PLATE_H]);
+      name.setBackgroundColor_(clearColor());
+      if (plateV) plateV.addSubview_(name);
+    }
+    // Khoảng cách: nằm dưới khung, căn giữa, nhỏ và có bóng đổ.
+    var dist = makeLabel("", 10, rgb(1, 1, 1, 0.9), false, 1);
     if (dist) {
-      dist.setFrame_([0, -16, 0, 13]);
+      dist.setFrame_([-45, 0, 90, 13]);
       try {
         dist.setShadowColor_(rgb(0, 0, 0, 1));
         dist.setShadowOffset_([0, 1]);
@@ -1519,7 +1551,29 @@
       box.addSubview_(dist);
     }
     if (ESP.root) ESP.root.addSubview_(box);
-    return { view: box, name: name, dist: dist, hbg: hbg, hfill: hfill };
+    return { view: box, plate: plateV, badge: badge, num: num, name: name, dist: dist, hbg: hbg, hfill: hfill };
+  }
+
+  // Bề rộng tên cho bảng tên: ưu tiên sizeToFit của UILabel; nếu không có thì ước lượng theo ký tự.
+  function plateTextW(lbl, text, size) {
+    var w = 0;
+    try {
+      lbl.setText_(text);
+      lbl.setFrame_([0, 0, 0, 0]);
+      if (responds(lbl, "sizeToFit")) lbl.sizeToFit();
+      var f = lbl.frame();
+      if (f) w = Number(f[2]) || 0;
+    } catch (e) {}
+    if (!(w > 0)) {
+      w = 0;
+      for (var i = 0; i < text.length; i++) {
+        var c = text.charCodeAt(i);
+        w += (c >= 65 && c <= 90) ? 0.64 : (c === 32 ? 0.28 : 0.54);
+      }
+      w *= size;
+      if (!(w > 0)) w = size * 2;
+    }
+    return w;
   }
 
   function espBox(i) {
@@ -1729,29 +1783,68 @@
       if (!box) break;
       box.view.setFrame_([sx - wpt / 2, sy - hpt, wpt, hpt]);
       box.view.setHidden_(false);
-      if (box.name) {
-        if (box.lastName !== t.name) { box.lastName = t.name; box.name.setText_(t.name || "?"); }
-        box.name.setFrame_([-wpt * 0.5, -16, wpt * 2, 14]);
-        box.name.setHidden_(false);
+      // Từng phần theo công tắc riêng trong tab ESP.
+      if (box.lastBoxOn !== !!OPTS.box) {
+        box.lastBoxOn = !!OPTS.box;
+        try { box.view.layer().setBorderWidth_(OPTS.box ? 1.2 : 0); } catch (eB) {}
       }
+      // Bảng tên nền đen trong suốt: ô số xanh + tên, căn giữa phía trên khung.
+      if (box.plate) {
+        var showName = !!OPTS.name, showNum = !!OPTS.num;
+        var nameTxt = t.name || "?";
+        if (box.name) {
+          if (box.lastName !== nameTxt) {
+            box.lastName = nameTxt;
+            box.lastNameW = Math.ceil(plateTextW(box.name, nameTxt, 10)) + 8;
+          }
+          box.name.setText_(nameTxt);
+          box.name.setHidden_(!showName);
+        }
+        if (box.badge) box.badge.setHidden_(!showNum);
+        if (box.num) {
+          var idxTxt = String(drawn + 1);
+          if (box.lastIdx !== idxTxt) { box.lastIdx = idxTxt; box.num.setText_(idxTxt); }
+        }
+        var nameW = showName ? Math.max(20, box.lastNameW || 0) : 0;
+        var badgeW = showNum ? 16 : 0;
+        var plateW = nameW + badgeW;
+        if (plateW > 0) {
+          box.plate.setHidden_(false);
+          box.plate.setFrame_([-plateW / 2, -PLATE_H - 4, plateW, PLATE_H]);
+          if (box.badge) box.badge.setFrame_([0, 0, 16, PLATE_H]);
+          if (box.name) box.name.setFrame_([badgeW, 0, nameW, PLATE_H]);
+        } else {
+          box.plate.setHidden_(true);
+        }
+      }
+      // Khoảng cách: nằm dưới khung, căn giữa.
       if (box.dist) {
         var depth = outA[3];
         var dtxt = depth < 100 ? depth.toFixed(0) + "m" : "";
         if (box.lastDist !== dtxt) { box.lastDist = dtxt; box.dist.setText_(dtxt); }
-        box.dist.setFrame_([wpt * 0.5 - 40, -16, wpt * 0.5 + 40, 13]);
+        var showDist = !!OPTS.dist && dtxt !== "";
+        box.dist.setHidden_(!showDist);
+        if (showDist) box.dist.setFrame_([-45, hpt + 3, 90, 13]);
       }
       var frac = t.hp > 0 ? clamp(t.hp / t.maxhp, 0.04, 1) : 0;
-      if (box.hbg) box.hbg.setFrame_([-7, 0, 3, hpt]);
+      var showHP = !!OPTS.hp;
+      if (box.hbg) {
+        box.hbg.setHidden_(!showHP);
+        if (showHP) box.hbg.setFrame_([-7, 0, 3, hpt]);
+      }
       if (box.hfill) {
-        box.hfill.setFrame_([-7, hpt * (1 - frac), 3, Math.max(1, hpt * frac)]);
-        var band = frac > 0.5 ? 0 : frac > 0.25 ? 1 : 2;
-        if (box.lastBand !== band) {
-          box.lastBand = band;
-          try {
-            box.hfill.setBackgroundColor_(band === 0 ? rgb(0.35, 1.0, 0.45, 0.95)
-                                          : band === 1 ? rgb(1.0, 0.85, 0.25, 0.95)
-                                          : rgb(1.0, 0.28, 0.24, 0.95));
-          } catch (eF) {}
+        box.hfill.setHidden_(!showHP);
+        if (showHP) {
+          box.hfill.setFrame_([-7, hpt * (1 - frac), 3, Math.max(1, hpt * frac)]);
+          var band = frac > 0.5 ? 0 : frac > 0.25 ? 1 : 2;
+          if (box.lastBand !== band) {
+            box.lastBand = band;
+            try {
+              box.hfill.setBackgroundColor_(band === 0 ? rgb(0.35, 1.0, 0.45, 0.95)
+                                            : band === 1 ? rgb(1.0, 0.85, 0.25, 0.95)
+                                            : rgb(1.0, 0.28, 0.24, 0.95));
+            } catch (eF) {}
+          }
         }
       }
       drawn++;

@@ -17,7 +17,7 @@
 (function () {
   "use strict";
 
-  var VERSION = "2.9";
+  var VERSION = "3.0";
   var TAG = 0x444C5441;                 // "DLTA"
   var ACCENT = [1.0, 0.32, 0.16];       // cam đỏ
   var ROW_H = 44;
@@ -936,8 +936,6 @@
   function espStop() {
     ESP.on = false;
     setStatus("ESP: tắt");
-    try { if (ESP.link) ESP.link.invalidate(); } catch (eL) {}
-    ESP.link = null;
     if (ESP.timer) { try { ESP.timer(); } catch (e) {} ESP.timer = null; }
     if (ESP.root) { try { ESP.root.removeFromSuperview(); } catch (e2) {} }
     ESP.root = null;
@@ -1028,27 +1026,8 @@
     }
   }
 
-  // Vòng vẽ theo nhịp màn hình: dùng CADisplayLink (chạy đúng tần số quét của máy) nếu gọi
-  // được; không thì every(0.008). Mỗi khung: đọc ma trận camera mới rồi chiếu lại điểm thế giới.
-  var FRAME_ACTION = "setNeedsDisplay";
-  function displayLinkTarget() {
-    // Target của CADisplayLink phải là một object; mượn cửa sổ app (nó có setNeedsDisplay).
-    var win = st.win || mainWindow();
-    return win;
-  }
+  // Vòng vẽ: timer 8 ms (125 Hz) — đủ mượt mà không cần display link/hook màn hình.
   function startFrameLoop() {
-    try {
-      var DL = cls("CADisplayLink");
-      var win = displayLinkTarget();
-      if (DL && win && responds(DL, "displayLinkWithTarget:selector:")) {
-        var link = DL.displayLinkWithTarget_selector_(win, FRAME_ACTION);
-        if (link && responds(link, "addToRunLoop:forMode:")) {
-          link.addToRunLoop_forMode_(cls("NSRunLoop").mainRunLoop(), "NSRunLoopCommonModes");
-          ESP.link = link;
-          return function () { try { link.invalidate(); } catch (e) {} };
-        }
-      }
-    } catch (e) {}
     return every(0.008, espTick);
   }
 
@@ -1284,16 +1263,6 @@
   }
 
 
-
-  // CADisplayLink gọi [window setNeedsDisplay] mỗi khung; hook để vẽ ESP đúng nhịp màn hình
-  // (không phụ thuộc timer JS 8-16ms vốn bị lệch pha với nhịp game).
-  hook("UIWindow", "setNeedsDisplay", function (self, orig) {
-    var r = orig();
-    try {
-      if (ESP.on && ESP.link && self && (st.win ? self.isEqual_(st.win) : false)) espTick();
-    } catch (e) {}
-    return r;
-  });
 
   // ---------------- vị trí ----------------
   function placeButton() {

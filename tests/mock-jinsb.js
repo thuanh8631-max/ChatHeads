@@ -971,6 +971,20 @@ if (require.main === module) {
     assert.ok(/launcher open apps=/.test(logs), "đã mở lại danh sách");
   });
 
+  test("cửa sổ app xoay ngang xoay đúng chiều SpringBoard, không bị lộn ngược", () => {
+    load();
+    const sc = newScene("vn.com.vng.zingalo");
+    openApp("vn.com.vng.zingalo");
+    const fw = rt.windows.find(w => w._tag === 0x43484162);
+    rt.orientation = 3;
+    sc._settings._o = 3;
+    advance(700);
+    const root = fw.subviews[0];
+    assert.ok(root._transform[1] > 0.9, "root xoay +90 theo SpringBoard");
+    const f = fw._frame;
+    assert.ok(f[0] >= 0 && f[1] >= 0 && f[0] + f[2] <= 393 && f[1] + f[3] <= 852, "vẫn trong màn hình");
+  });
+
   test("cửa sổ chọn ứng dụng xoay ngang vẫn nằm trong màn hình và xoay đúng chiều", () => {
     load();
     const lw = openLauncher();

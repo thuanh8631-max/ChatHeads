@@ -1950,15 +1950,8 @@
   function floatWindowFrame(f) {
     var W = f.w, H = f.h + TITLE_H;
     if (!panelIsRotated(f)) return [f.ix, f.iy, W, H];
-    var co = f.contentOrientation || st.orientation;
-    var p1, p2;
-    if (f.launcher) {
-      p1 = toWindowPoint(f.ix, f.iy, false, st.sw, st.sh, st.orientation);
-      p2 = toWindowPoint(f.ix + W, f.iy + H, false, st.sw, st.sh, st.orientation);
-    } else {
-      p1 = contentToWindowPoint(f.ix, f.iy, co);
-      p2 = contentToWindowPoint(f.ix + W, f.iy + H, co);
-    }
+    var p1 = toWindowPoint(f.ix, f.iy, false, st.sw, st.sh, st.orientation);
+    var p2 = toWindowPoint(f.ix + W, f.iy + H, false, st.sw, st.sh, st.orientation);
     return [Math.min(p1[0], p2[0]), Math.min(p1[1], p2[1]),
             Math.abs(p2[0] - p1[0]), Math.abs(p2[1] - p1[1])];
   }
@@ -1968,8 +1961,7 @@
     var winW = W, winH = H, rot = [1, 0, 0, 1, 0, 0];
     if (panelIsRotated(f)) {
       winW = H; winH = W;
-      rot = f.launcher ? transformFor(st.orientation)
-                       : contentTransformFor(f.contentOrientation || st.orientation);
+      rot = transformFor(st.orientation);
     }
     f.winW = winW; f.winH = winH;
     try {
@@ -3421,7 +3413,7 @@
 
   // ---------------- bắt đầu ----------------
   try {
-    log("ChatHeads 1.8.5 on " + device.model + " (iOS " + device.system + ") floatPref=" + floatEnabled() +
+    log("ChatHeads 1.8.6 on " + device.model + " (iOS " + device.system + ") floatPref=" + floatEnabled() +
         " sceneManager=" + (sceneManager() ? "yes" : "none") +
         " hostContainer=" + (cls("_UISceneLayerHostContainerView") ? "yes" : "none") +
         " assertClass=" + (cls("RBSAssertion") ? "yes" : "none") +

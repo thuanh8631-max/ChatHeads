@@ -529,9 +529,12 @@
       ESP.root.setUserInteractionEnabled_(false);
       ESP.root.setTag_(TAG + 3);
       ESP.boxes = [];
+      ESP.lastLog = 0;
       ESP.on = true;
       ESP.timer = every(0.15, espTick);
-      log("DeltaFFVN: ESP on");
+      log("DeltaFFVN: ESP on fGame=" + ESP.fGame + " mList=" + ESP.mList + " mLocal=" + ESP.mLocal +
+          " mPos=" + ESP.mPos + " mCam=" + ESP.mCamMain + " mFov=" + ESP.mFov +
+          " mW2S=" + ESP.mW2S + " mHP=" + ESP.mHP);
       return true;
     } catch (e) { log("DeltaFFVN: ESP start: " + errText(e)); return false; }
   }
@@ -563,6 +566,14 @@
     return ESP.boxes[i];
   }
 
+  // In tóm tắt 1,5 giây/lần để biết ESP dừng ở đâu (game, match, danh sách, camera, số khung vẽ).
+  function espSay(what) {
+    var now = Date.now();
+    if (now - (ESP.lastLog || 0) < 1500) return;
+    ESP.lastLog = now;
+    log("DeltaFFVN: ESP " + what);
+  }
+
   function espHide(from) {
     for (var i = from; i < ESP.boxes.length; i++) {
       try { ESP.boxes[i].view.setHidden_(true); } catch (e) {}
@@ -584,17 +595,17 @@
       }
       C("il2cpp_field_static_get_value", ESP.fGame, il.A(il.scr));
       var game = il.dv.getBigUint64(il.scr, true);
-      if (!game) { espHide(0); return; }
+      if (!game) { espHide(0); espSay("game=0"); return; }
       var match = rd64(game + 0x90n);
-      if (!match) { espHide(0); return; }
+      if (!match) { espHide(0); espSay("match=0"); return; }
       var list = C("il2cpp_runtime_invoke", ESP.mList, match, 0n, 0n);
-      if (!list) { espHide(0); return; }
+      if (!list) { espHide(0); espSay("list=0"); return; }
       var items = rd64(list + 0x10n);
       var n = rd32(list + 0x18n);
-      if (!(n > 0)) { espHide(0); return; }
+      if (!(n > 0)) { espHide(0); espSay("n=0"); return; }
       if (n > 60) n = 60;
       var cam = C("il2cpp_runtime_invoke", ESP.mCamMain, 0n, 0n, 0n);
-      if (!cam) { espHide(0); return; }
+      if (!cam) { espHide(0); espSay("cam=0 n=" + n); return; }
       var fov = 60;
       if (ESP.mFov) {
         var fb = C("il2cpp_runtime_invoke", ESP.mFov, cam, 0n, 0n);
@@ -653,6 +664,7 @@
         drawn++;
       }
       espHide(drawn);
+      espSay("game=" + game + " match=" + match + " n=" + n + " cam=" + cam + " drawn=" + drawn);
     } catch (e) { logOnce("esp", "DeltaFFVN: ESP tick: " + errText(e)); }
   }
 

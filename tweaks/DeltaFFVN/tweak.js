@@ -2,7 +2,7 @@
 (function () {
   "use strict";
 
-  var VERSION = "4.28";
+  var VERSION = "4.29";
   var LOG_ON = false;                   // tắt ghi log (bật lại bằng công tắc trong tab HỆ THỐNG)
   var TAG = 0x444C5441;                 // "DLTA"
   var ACCENT = [1.0, 0.34, 0.18];       // ember cam đỏ
@@ -204,7 +204,7 @@
 
   var ROW = 40, SLIDER_ROW = 52, CHOICE_ROW = 28, COLOR_ROW = 194, COLOR_SW = 18, COLOR_GAP = 3, COLOR_COLS = 7, CARD_TITLE = 26, CARD_GAP = 10, COL_GAP = 12;
   var HEAD_H = 54, FOOT_H = 30, RAIL_W = 136;
-  var MENU = { tab: 0, tabs: ["ESP", "GIAO DIỆN", "MÀU", "AIMBOT", "HỆ THỐNG"], content: null, contentTab: -1,
+  var MENU = { tab: 0, tabs: ["ESP", "AIMBOT", "GIAO DIỆN", "MÀU", "HỆ THỐNG"], content: null, contentTab: -1,
                statusInfo: null, tabViews: [], rail: [], foot: null,
                switches: {}, w: 0, h: 0, indicator: null, prevTab: 0, railY: 0 };
   var OPTS = { box: true, name: true, num: true, hp: true, dist: true, line: false, count: true, bones: false, aimbot: false, aimPart: 0, aimFov: 100, fov: true, aimMode: 2, skipKnock: false, linePos: 0, boxColor: 0, lineColor: 1, boneColor: 0, distColor: 60, size: null, opacity: null };
@@ -804,7 +804,7 @@
         ]) }
       ];
     }
-    if (tab === 1) {
+    if (tab === 2) {
       return [
         { title: "NÚT NỔI", items: [
           { kind: "switch", title: "Bám mép khi thả", key: "snap", desc: "Bám mép trái/phải",
@@ -824,7 +824,7 @@
         ] }
       ];
     }
-    if (tab === 2) {
+    if (tab === 3) {
       return [
         { title: "MÀU ESP BOX", items: [
           { kind: "colors", palette: ESP_COLORS, rowTag: 0x434F4E00,
@@ -848,7 +848,7 @@
         ] }
       ];
     }
-    if (tab === 3) {
+    if (tab === 1) {
       return [
         { title: "AIMBOT", items: [
           { kind: "switch", title: "Bật AIMBOT", key: "aimbot", desc: "Tự bật ESP nếu đang tắt",
@@ -953,7 +953,7 @@
           ic.setBackgroundColor_(clearColor());
           ic.setUserInteractionEnabled_(false);
           item.addSubview_(ic);
-          iconLayer(ic, idx === 0 ? "eye" : idx === 1 ? "sliders" : idx === 2 ? "palette" : idx === 3 ? "crosshair" : "chip", rgb(0.62, 0.67, 0.78, 1));
+          iconLayer(ic, idx === 0 ? "eye" : idx === 1 ? "crosshair" : idx === 2 ? "sliders" : idx === 3 ? "palette" : "chip", rgb(0.62, 0.67, 0.78, 1));
         }
         var b = cls("UIView").alloc().initWithFrame_([8, 8, 3, 26]);
         if (b) { b.setBackgroundColor_(rgb(ACCENT[0], ACCENT[1], ACCENT[2], 1)); b.setUserInteractionEnabled_(false); item.addSubview_(b); }
@@ -1236,7 +1236,7 @@
       }
       var contentTop = c;
       var contentH = Math.max(ch, Math.max(hs[0], hs[1]) - CARD_GAP);
-      if (MENU.tab === 2) {
+      if (MENU.tab === 3) {
         var sv = cls("UIScrollView").alloc().initWithFrame_([RAIL_W + 14, HEAD_H + 10, cw, ch]);
         if (sv) {
           sv.setBackgroundColor_(clearColor());

@@ -89,7 +89,7 @@ SpringBoard.
   nhãn/trạng thái, nhấn ember cam đỏ.
   - Header: logo Δ vát phát sáng + wordmark `DELTA` / `CLIENT · FFVN`, chip phiên bản, nút icon
     nét `copy` (sao chép log) và `close` (đóng), kéo header để dời panel.
-  - **Rail dọc bên trái** (01 ESP · 02 GIAO DIỆN · 03 MÀU · 04 HỆ THỐNG) làm tab, vạch ember trượt theo tab.
+  - **Rail dọc bên trái** (01 ESP · 02 AIMBOT · 03 GIAO DIỆN · 04 MÀU · 05 HỆ THỐNG) làm tab, vạch ember trượt theo tab.
   - Nội dung **2 cột thẻ** (card vát góc, tiêu đề có gạch ember), hàng switch vát với knob vuông bo,
     hàng thanh trượt với nút kim cương, hàng hành động (Sao chép log) và hàng thông tin.
   - Animation: panel mở bằng fade + trượt + scale nhẹ, đóng nhanh hơn; thẻ hiện so le khi đổi tab;
@@ -246,6 +246,9 @@ SpringBoard.
     `__jinsb.tools/__memory` nên ESP báo thiếu tools dù jinsb vẫn là 2.4+. Đã bỏ các dòng comment
     để script còn 178.485 byte, chừa ~18 KB dưới giới hạn; package docs build ra cũng phải dưới
     196.608 byte. Cần cập nhật package 4.28 và inject lại.
+  - **4.29:** đổi thứ tự tab, đưa **AIMBOT** lên kế bên **ESP**: `01 ESP · 02 AIMBOT · 03 GIAO DIỆN ·
+    04 MÀU · 05 HỆ THỐNG`. Cập nhật icon rail (02 crosshair, 03 sliders, 04 palette), index
+    UIScrollView của tab MÀU (sang tab 04) và giữ nguyên nội dung các tab.
   - **4.24:** bỏ chế độ `BẮN+SCOPE` trong card BẬT FOV; còn 3 chế độ `KHI BẮN / KHI SCOPE /
     LUÔN LUÔN`. Chế độ `KHI BẮN` chỉ đọc `IsFiring`, `KHI SCOPE` chỉ đọc `get_IsSighting`.
   - **Tắt ghi log mặc định:** `logd` không ghi gì khi `LOG_ON=false` nên không có dòng log nào,

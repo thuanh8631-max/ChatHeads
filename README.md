@@ -104,9 +104,10 @@ SpringBoard.
   (`OriginalNickName` 0x510), HP (`get_CurHP`), chiếu bằng `Camera.allCameras` +
   `worldToCameraMatrix`/`projectionMatrix` (gọi qua `il2cpp_runtime_invoke`) rồi vẽ khung + thanh
   máu + bảng tên + khoảng cách bằng `UIView` (chạm xuyên qua, không chặn game). Vẽ theo nhịp khung
-  Unity qua hook `UnityAppController.repaintDisplayLink` (timer 8 ms chỉ là dự phòng khi hook lỗi),
-  đọc lại danh sách + toạ độ ~30 ms (33 Hz), HP ~100 ms (10 Hz). Cần jinsb 2.4+ vì phải có
-  `__jinsb.tools` (C/F/mem) và `__memory`/`__address`.
+  Unity qua hook `UnityAppController.repaintDisplayLink` (timer 8 ms chỉ là dự phòng khi hook lỗi).
+  Từ 4.5: danh sách player đọc mỗi khung bằng 1 `memcpy` (an toàn GC), vị trí chia đều theo ngân
+  sách mỗi khung (~12–20 Hz/player), HP 2 Hz, camera 2 Hz, projection 2 Hz. Cần jinsb 2.4+ vì phải
+  có `__jinsb.tools` (C/F/mem) và `__memory`/`__address`.
   - Tab ESP có công tắc riêng cho từng phần: `ESP BOX`, `ESP Tên`, `ESP Số thứ tự`, `ESP Máu`,
     `ESP Khoảng cách`.
   - Bảng tên là hình chữ nhật nền đen trong suốt đặt trên khung: ô số thứ tự nền xanh ở đầu
@@ -118,6 +119,23 @@ SpringBoard.
     mà `il2cpp_runtime_invoke` cấp phát trên heap game (giảm GC/lag). Log ESP mỗi 1,5 s có thêm
     `tick=…hz cost=…ms max=…ms` để đo chi phí thật trên máy. Menu: dọn gesture + nội dung cũ khi
     mở/đổi tab (trước đây mỗi lần mở/thao tác giữ lại view và closure trong bộ nhớ).
+  - **Chống crash + giảm lag (4.5):**
+    - Mọi lời gọi `il2cpp_runtime_invoke` đều truyền con trỏ `Il2CppException**` riêng (ô nhớ
+      `IL.exc`). Trước đây truyền `NULL`, nếu method game ném NullReferenceException (rất hay gặp
+      khi trận vừa kết thúc) thì IL2CPP sẽ abort cả app; giờ lỗi chỉ trả về 0, bỏ qua player đó và
+      đếm vào `exc=` trong log.
+    - Kiểm tra `m_CachedPtr` (0x10) của Transform/Camera trước khi gọi method (object đã huỷ thì
+      bỏ), đọc lại `CurrentGame`/`m_Match` mỗi khung và xoá sạch state khi trận đổi/kết thúc.
+    - Không cache con trỏ managed của Player/Transform/List; mọi invoke dùng phần tử lấy từ danh
+      sách vừa đọc trong cùng khung nên không gọi method trên object đã bị GC.
+    - Khung ESP dùng container + viền con + `autoresizingMask`: mỗi target mỗi khung chỉ còn 2
+      `setFrame` (container + thanh máu) thay vì 4; 16 khung dựng sẵn từ lúc bật để lúc 10–15
+      player xuất hiện không tạo view hàng loạt (gây spike 30 ms).
+    - Scheduler vị trí xoay vòng (ngân sách 2–8 player/khung, ~12–20 Hz/player) thay vì gọi hết
+      player mỗi lần đọc; tự hạ nhịp 30/20 Hz (`eco=20/40`) khi đông player hoặc vòng vẽ > 1,3 ms.
+    - Bỏ hầu hết cấp phát mỗi khung: cache frame bằng số (không tạo mảng), ma trận camera ghi vào
+      mảng dùng lại, state player tái dùng, không ghép chuỗi log mỗi khung (chỉ ghép mỗi 1,5 s).
+      Log thêm `upd=` (số player cập nhật trong khung), `eco=`, `exc=`.
 - **Chẩn đoán il2cpp**: bật để ghi log API, `CurrentGame`, `m_Match`, danh sách người chơi; nút copy
   trong header lấy 200 dòng gần nhất từ bộ đệm log.
 

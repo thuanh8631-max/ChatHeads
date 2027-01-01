@@ -19,7 +19,8 @@ const rt = {
   hooks: [],
   timers: [],
   now: 0,
-  hooksInstalled: 0
+  hooksInstalled: 0,
+  posThrows: false
 };
 
 function makeObj(clsName) {
@@ -242,7 +243,9 @@ function fakeC(name, ...args) {
 }
 // --- scene giả cho ESP: đủ "image" UnityEngine, camera game ở match+0xE0, 1 người chơi có transform.
 put64(0x10006100n + 0xE0n, 0x1000A000n);          // CameraControllerManager
+put64(0x1000A010n, 0x1000A100n);                  // camera.m_CachedPtr (camera còn sống)
 put64(0x10009000n + 0x58n, 0x1000B000n);          // player0.transform
+put64(0x1000B010n, 0x1000B100n);                  // transform.m_CachedPtr (transform còn sống)
 put64(0x1000B000n + 0x0n, 0xFFFFFF00n);           // (chỗ khác, không dùng)
 FVIEW.setFloat32(foff(0x1000C000n), 10, true);
 FVIEW.setFloat32(foff(0x1000C004n), 0, true);
@@ -258,8 +261,8 @@ put64(0x10009100n + 0x510n, 0n);
 let fakeBox = 0n;
 const fakeBoxes = new Map();
 function boxAt(addr, kind) {
-  if (kind === "f32") { FVIEW.setFloat32(foff(addr + 0x10n), 10, true); FVIEW.setFloat32(foff(addr + 0x14n), 300, true);
-    FVIEW.setFloat32(foff(addr + 0x18n), 20, true); }
+  if (kind === "f32") { FVIEW.setFloat32(foff(addr + 0x10n), 0, true); FVIEW.setFloat32(foff(addr + 0x14n), 0, true);
+    FVIEW.setFloat32(foff(addr + 0x18n), -20, true); }
   if (kind === "i32") { FVIEW.setInt32(foff(addr + 0x10n), 150, true); }
   return addr;
 }
@@ -283,12 +286,22 @@ const fakeTools2 = { C: function (name, ...args) {
       if (nm === fakeMem("GMHLCAIBAPK")) return 0x1000700An;
       if (nm === fakeMem("ICECFHAFBJC")) return 0x1000700Bn;
       if (nm === fakeMem("get_main")) return 0x1000700Cn;
+      if (nm === fakeMem("get_worldToCameraMatrix")) return 0x1000700En;
+      if (nm === fakeMem("get_projectionMatrix")) return 0x1000700Fn;
+      if (nm === fakeMem("get_allCameras")) return 0x10007010n;
+      if (nm === fakeMem("get_enabled")) return 0x10007011n;
+      if (nm === fakeMem("get_depth")) return 0x10007012n;
+      if (nm === fakeMem("get_transform")) return 0x10007013n;
+      if (nm === fakeMem("get_forward")) return 0x10007014n;
       return 0n;
     }
     case "il2cpp_runtime_invoke": {
       const fn = args[0], obj = args[1];
       if (fn === 0x10007001n) return 0x1000A000n;                   // camera
-      if (fn === 0x10007002n) { const a = 0x1000E000n + (obj & 0xFFn) * 0x100n; return boxAt(a, "f32"); }
+      if (fn === 0x10007002n) {
+        if (rt.posThrows) { if (args[3]) FVIEW.setBigUint64(foff(args[3]), 0xDEADBEEFn, true); return 0n; }
+        const a = 0x1000E000n + (obj & 0xFFn) * 0x100n; return boxAt(a, "f32");
+      }
       if (fn === 0x10007003n) { const a = 0x1000F000n; FVIEW.setFloat32(foff(a + 0x10n), 300, true);
         FVIEW.setFloat32(foff(a + 0x14n), 400, true); FVIEW.setFloat32(foff(a + 0x18n), 10, true); return a; }
       if (fn === 0x10007004n) { const a = 0x10010000n; FVIEW.setFloat32(foff(a + 0x10n), 60, true); return a; }
@@ -298,6 +311,12 @@ const fakeTools2 = { C: function (name, ...args) {
       if (fn === 0x10007009n) { const a = 0x10014000n; FVIEW.setInt32(foff(a + 0x10n), 1179, true); return a; }
       if (fn === 0x1000700Bn) return 0x10007000n;                   // list
       if (fn === 0x1000700Cn) return 0x1000A000n;                   // Camera.main
+      if (fn === 0x1000700En) { const a = 0x10015000n;              // worldToCameraMatrix = identity
+        for (let i = 0; i < 16; i++) FVIEW.setFloat32(foff(a + 0x10n + BigInt(i * 4)), i % 5 === 0 ? 1 : 0, true); return a; }
+      if (fn === 0x1000700Fn) { const a = 0x10016000n;              // projectionMatrix = identity
+        for (let i = 0; i < 16; i++) FVIEW.setFloat32(foff(a + 0x10n + BigInt(i * 4)), i % 5 === 0 ? 1 : 0, true); return a; }
+      if (fn === 0x10007010n) return 0n;                            // allCameras rỗng → fallback get_GameCamera
+      if (fn === 0x10007011n) { const a = 0x10017000n; FVIEW.setInt32(foff(a + 0x10n), 1, true); return a; }
       return 0n;
     }
     default: return fakeC(name, ...args);
@@ -342,6 +361,7 @@ function runTimers(until) {
 // ------------------------------------------------------------------ nạp tweak
 const code = fs.readFileSync(path.join(__dirname, "..", "tweaks", "DeltaFFVN", "tweak.js"), "utf8");
 const sandbox = { cls, hook, pref, onPrefs, onSwitch, log, every, after, whenGone, views, device, console,
+  Date: { now: () => rt.now },
   __jinsb: { tools: fakeTools }, __memory: FBUF, __address: FADDR };
 vm.createContext(sandbox);
 vm.runInContext(code, sandbox, { filename: "tweak.js" });
@@ -407,6 +427,27 @@ for (const part of ["ESP BOX", "ESP Tên", "ESP Số thứ tự", "ESP Máu", "E
 tapView(espRow);
 assert.ok(rt.logs.some(l => l.includes("DeltaFFVN: toggle esp=true")), "log bật esp");
 assert.ok(rt.logs.some(l => l.includes("DeltaFFVN: ESP")), "ESP chạy (có thể báo lỗi hoặc on)");
+// --- ESP chạy và vẽ được target trong mock (đủ camera/transform/ma trận giả)
+runTimers(rt.now + 2000);
+assert.ok(rt.logs.some(l => l.includes("DeltaFFVN: ESP n=") && l.includes("drawn=1")), "ESP vẽ được 1 target");
+assert.ok(!rt.logs.some(l => l.includes("ESP tick:")), "vòng ESP không lỗi runtime");
+// --- method game ném exception: rinv phải bắt qua con trỏ exc, không làm sập app
+rt.posThrows = true;
+runTimers(rt.now + 2000);
+assert.ok(rt.logs.some(l => l.includes("exc=") && !/exc=0(\s|$)/.test(l)), "exception của game được ghi nhận");
+rt.posThrows = false;
+runTimers(rt.now + 200);
+assert.ok(!rt.logs.some(l => l.includes("ESP tick:")), "vẫn không lỗi sau exception");
+
+// --- tắt hết thành phần ESP rồi bật lại một phần: state phải dựng lại, vẫn vẽ khung
+for (const part of ["ESP BOX", "ESP Tên", "ESP Số thứ tự", "ESP Máu", "ESP Khoảng cách"]) {
+  tapView(findByText(panel, part)._superview);
+}
+runTimers(rt.now + 500);
+assert.ok(rt.logs.some(l => l.includes("ẩn (tắt hết thành phần)")), "tắt hết phần thì ESP ẩn");
+tapView(findByText(panel, "ESP BOX")._superview);
+runTimers(rt.now + 2000);
+assert.ok(rt.logs.some(l => l.includes("drawn=1") && l.includes("eco=")), "bật lại ESP BOX thì khung vẽ lại");
 assert.ok(findByText(panel, "ESP: thiếu image") || true, "chân menu có trạng thái");
 
 // --- trang bị/Hệ thống: chẩn đoán il2cpp

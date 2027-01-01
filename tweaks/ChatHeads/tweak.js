@@ -1529,6 +1529,7 @@
   // container layer thô: chỉ view thật mới đưa được bàn phím (InputUI) tới đúng chỗ.
   function makeSceneView(scene, ref) {
     try {
+      if (pref("kbview") === false) { logOnce("kbOff", "ChatHeads: keyboard: scene view is off in settings"); return null; }
       var mgr = sbSceneManager(scene);
       if (!mgr) { logOnce("kbNoMgr", "ChatHeads: keyboard: no SBSceneManager"); return null; }
       logOnce("kbMgr", "ChatHeads: keyboard manager = " + className(mgr));

@@ -1271,6 +1271,17 @@ if (require.main === module) {
     }
   });
 
+  test("tắt 'Dùng view thật' thì lùi về container cũ", () => {
+    load();
+    setPrefs({ kbview: false });
+    newScene("vn.com.vng.zingalo", { layers: [new FBSceneLayer(1)] });
+    rt.sbSceneManager = new SBSceneManager();
+    for (const bb of bubbles()) gesture(bb, "tap", 3, 100, 100);
+    advance(60);
+    assert.ok(/view=container/.test(rt.logs.join("\n")), "lùi về container");
+    assert.ok(!rt.hooks.some(h => h.cls === "SBKeyboardFocusCoordinator"), "không gắn hook bàn phím");
+  });
+
   test("cửa sổ quay theo giao diện: không xoay thêm, cửa sổ nổi nằm ngang", () => {
     load();
     const sc = newScene("vn.com.vng.zingalo");

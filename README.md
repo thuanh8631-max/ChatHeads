@@ -190,7 +190,8 @@ tự ẩn (`whenGone`).
   lần toàn màn hình rồi quay lại, hoặc tắt/bật tweak.
 - **Cửa sổ nổi bị đen sau khi cập nhật 1.6:** 1.6 chuyển sang view scene thật của SpringBoard để có
   bàn phím; nếu view đó không vẽ, Log sẽ có `view=sceneVC` và `float layers N in scene`. Tắt mục
-  “cửa sổ nổi” để dùng cách mở app toàn màn hình, hoặc gửi Log để mình thêm đường lùi.
+  **“Dùng view thật của SpringBoard để bàn phím hoạt động”** để quay lại container cũ (bàn phím có
+  thể không lên), hoặc gửi Log để mình thêm đường lùi.
 - **Không kéo được góc / không xoay ngang đúng:** kiểm tra đã cài 1.6 và Respring+Inject; gửi Log các
   dòng `geometry … windowFollows=…`, `placed at …` và `keyboard … frame=…` để mình biết máy đang ở
   kiểu cửa sổ quay theo giao diện hay không.
@@ -224,10 +225,11 @@ node tests/mock-jinsb.js
 ```
 
 Bộ giả lập nhỏ mô phỏng API jinsb (`cls`, `hook`, `pref`, `every`, wrapper) và các lớp UIKit/
-SpringBoard tối thiểu; chạy 36 kiểm tra: tạo bong bóng, tap mở cửa sổ nổi/app, đánh thức app 0
+SpringBoard tối thiểu; chạy 37 kiểm tra: tạo bong bóng, tap mở cửa sổ nổi/app, đánh thức app 0
 layer (đưa ra trước → dựng cửa sổ → về Home), đánh thức bằng SIGCONT, `layers` là NSOrderedSet bọc
 (giống jinsb 2.4), lớp phủ chờ, scene vào container host, dùng view scene thật + gắn bàn phím, kéo
-góc đổi kích thước, xoay ngang (cả khi cửa sổ quay theo giao diện lẫn không), bàn phím hiện thì cửa sổ né, kéo + bám mép, kéo thanh tiêu đề, nút
+góc đổi kích thước, xoay ngang (cả khi cửa sổ quay theo giao diện lẫn không), tắt view thật thì lùi
+về container, bàn phím hiện thì cửa sổ né, kéo + bám mép, kéo thanh tiêu đề, nút
 đóng, khởi động app chờ scene, đổi cài đặt, app chưa cài, khoá/mở máy, huy hiệu, bật/tắt tweak,
 hook chuyển tiếp lời gọi lạ, animation. Nó **không** thay thế được việc thử trên máy thật (hành vi
 UIKit, vị trí cửa sổ, gesture thật, việc scene có vẽ trong cửa sổ hay không, bàn phím InputUI).

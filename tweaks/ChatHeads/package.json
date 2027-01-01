@@ -14,6 +14,7 @@
     { "key": "snap",      "title": "Thả ra thì bám mép màn hình", "kind": "switch", "default": true },
     { "key": "haptic",    "title": "Rung khi thả bong bóng",     "kind": "switch", "default": true },
     { "key": "float",     "title": "Chạm bong bóng thì mở cửa sổ nổi", "kind": "switch", "default": true },
+    { "key": "kbview",    "title": "Dùng view thật của SpringBoard để bàn phím hoạt động", "kind": "switch", "default": true },
     { "key": "floatSize", "title": "Bề ngang cửa sổ nổi (% màn hình)", "kind": "slider", "default": 82, "min": 55, "max": 100, "step": 5 },
     { "key": "size",      "title": "Kích thước bong bóng (pt)",  "kind": "slider", "default": 56, "min": 44, "max": 72, "step": 4 },
     { "key": "opacity",   "title": "Độ đậm (%)",                 "kind": "slider", "default": 100, "min": 30, "max": 100, "step": 5 },

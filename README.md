@@ -140,8 +140,11 @@ SpringBoard.
     `FrontEndGame`/`HotupdaterGame`, lúc đó offset 0x90 là field khác (`FrontEndGame.postEffect`),
     không phải `MatchGame.m_Match`; ESP đọc field đó làm con trỏ match rồi gọi `ICECFHAFBJC` trên
     object sai. 4.7 kiểm tra class runtime của CurrentGame bằng `il2cpp_class_is_assignable_from`
-    (so với `MatchGame`), và kiểm tra object ở 0x90 đúng class `HGLGCJPLLHH` trước khi gọi method.
-    Ở lobby ESP không đọc m_Match, chỉ ẩn.
+    (so với `MatchGame`). Ở lobby ESP không đọc m_Match, chỉ ẩn.
+  - **4.8:** bỏ phần so khớp **exact class** của object ở `m_Match` với `HGLGCJPLLHH` — training dùng
+    object/subclass khác nên bị false negative, log `match-cls` và ESP mất hẳn. Giờ chỉ kiểm tra
+    `CurrentGame` có phải `MatchGame` (điều kiện đủ để offset 0x90 là `m_Match`); `m_Match` null
+    hoặc game không phải MatchGame thì ẩn, còn lại gọi `ICECFHAFBJC` bình thường.
   - **Tắt ghi log mặc định:** `logd` không ghi gì khi `LOG_ON=false` nên không có dòng log nào,
     không lưu bộ đệm (nút "Sao chép log" chỉ còn phần tiêu đề). Bật lại bằng công tắc **"Ghi log
     chẩn đoán"** trong tab HỆ THỐNG, hoặc bật switch `log` trong cấu hình jinsb.

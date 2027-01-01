@@ -458,14 +458,6 @@ assert.strictEqual(rt.listCalls, listCallsBefore, "không gọi ICECFHAFBJC khi 
 FVIEW.setBigUint64(foff(0x10006000n), 0x10004600n, true);
 runTimers(rt.now + 2000);
 assert.ok(rt.logs.some(l => l.includes("DeltaFFVN: ESP n=") && l.includes("drawn=1")), "vào lại MatchGame thì ESP chạy");
-// --- object ở m_Match sai class: không được gọi mList trên nó
-FVIEW.setBigUint64(foff(0x10006100n), 0x10004800n, true);
-const listCallsBefore2 = rt.listCalls;
-runTimers(rt.now + 2000);
-assert.ok(rt.logs.some(l => l.includes("match-cls")), "phát hiện m_Match sai class");
-assert.strictEqual(rt.listCalls, listCallsBefore2, "không gọi ICECFHAFBJC khi m_Match sai class");
-FVIEW.setBigUint64(foff(0x10006100n), 0x10004100n, true);
-runTimers(rt.now + 2000);
 // --- method game ném exception: rinv phải bắt qua con trỏ exc, không làm sập app
 rt.posThrows = true;
 runTimers(rt.now + 2000);

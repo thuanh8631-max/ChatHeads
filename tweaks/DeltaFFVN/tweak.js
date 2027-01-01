@@ -17,7 +17,7 @@
 (function () {
   "use strict";
 
-  var VERSION = "4.7";
+  var VERSION = "4.8";
   var LOG_ON = false;                   // tắt ghi log (bật lại bằng công tắc trong tab HỆ THỐNG)
   var TAG = 0x444C5441;                 // "DLTA"
   var ACCENT = [1.0, 0.34, 0.18];       // ember cam đỏ
@@ -1358,7 +1358,7 @@
     fGame: 0n, mList: 0n, mPos: 0n, mPosE: 0n, mCamMain: 0n, mFov: 0n, mW2S: 0n, mHP: 0n, mMaxHP: 0n, mLocal: 0n,
     mGameCam: 0n, mPixW: 0n, mPixH: 0n,
     mAllCams: 0n, mEnabled: 0n, mDepth: 0n, mTr: 0n, mFwd: 0n, mW2CM: 0n, mProj: 0n, camInfo: "",
-    match: 0n, matchCls: 0n, mMatchGame: 0n, gameCls: 0n, gameIsMatch: false,
+    match: 0n, mMatchGame: 0n, gameCls: 0n, gameIsMatch: false,
     countView: null, countLbl: null, countText: "", countHidden: true,
     selfOk: false, selfWx: 0, selfWy: 0, selfWz: 0
   };
@@ -1492,7 +1492,6 @@
             " cam=" + ESP.mCamMain + " w2s=" + ESP.mW2S);
         return false;
       }
-      ESP.matchCls = mc;
       ESP.mMatchGame = mgc;
       ESP.gameCls = 0n; ESP.gameIsMatch = false;
       ESP.root = cls("UIView").alloc().initWithFrame_([0, 0, st.sw, st.sh]);
@@ -1815,8 +1814,6 @@
     if (!ESP.gameIsMatch) { ESP.targets = []; ESP.camPick = 0n; ESP.camAt = 0; return "not-match"; }
     var match = rd64(game + 0x90n);
     if (!match) { ESP.targets = []; return "match=0"; }
-    // Object ở 0x90 phải đúng class HGLGCJPLLHH trước khi gọi method của nó.
-    if (ESP.matchCls && rd64(match) !== ESP.matchCls) { ESP.targets = []; return "match-cls"; }
     // Đổi trận: bỏ cache tên/HP theo con trỏ player cũ (con trỏ có thể bị tái sử dụng).
     if (match !== ESP.match) {
       ESP.match = match;

@@ -16,13 +16,13 @@
   {
    "id": "com.tweakhay.deltaffvn",
    "name": "Delta FFVN",
-   "version": "4.7",
+   "version": "4.8",
    "author": "Trần Hữu Long",
-   "description": "Delta Client FFVN — menu nổi cho Free Fire VN: giao diện Delta Client, font Tektur nhúng, ESP bật/tắt từng phần (BOX, Tên, Số thứ tự, Máu, Khoảng cách, Line, Đếm địch). 4.7: thêm ESP Line (mặc định tắt) + bảng ĐỊCH top-center (mặc định bật); sửa crash EXC_BAD_ACCESS khi CurrentGame không phải MatchGame (lobby FrontEndGame); vẫn tắt log mặc định, cache UIColor/CGColor và chống crash il2cpp.",
+   "description": "Delta Client FFVN — menu nổi cho Free Fire VN: giao diện Delta Client, font Tektur nhúng, ESP bật/tắt từng phần (BOX, Tên, Số thứ tự, Máu, Khoảng cách, Line, Đếm địch). 4.8: sửa ESP mất trong training do so khớp exact class m_Match quá chặt — chỉ kiểm tra CurrentGame là MatchGame; 4.7 thêm ESP Line (mặc định tắt) + bảng ĐỊCH top-center (mặc định bật); vẫn tắt log mặc định, cache UIColor/CGColor và chống crash il2cpp.",
    "section": "Free Fire",
    "app": "com.garena.ffvn",
-   "file": "packages/com.tweakhay.deltaffvn-4.7.json",
-   "sha256": "01a8356ac64a512cdf3934bee1d4501bd8b2861b832901e29f08c4af42eb5c34",
+   "file": "packages/com.tweakhay.deltaffvn-4.8.json",
+   "sha256": "ab67dfa368fd9269077da5b5cb622a3dc9e5564208a79ff8e0c4b5fb4adc7e3c",
    "icon": "icons/com.tweakhay.deltaffvn.png"
   }
  ],

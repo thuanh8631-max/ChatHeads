@@ -1615,6 +1615,27 @@
   function bubbleTransform() {
     return st.windowFollows ? [1, 0, 0, 1, 0, 0] : transformFor(st.orientation);
   }
+  function supportedOrientationMask(scene) {
+    try {
+      var cs = call(scene, "clientSettings");
+      if (cs && responds(cs, "supportedInterfaceOrientations")) {
+        return Number(call(cs, "supportedInterfaceOrientations")) || 0;
+      }
+    } catch (e) {}
+    return 0;
+  }
+  function supportedOrientationFor(scene, o) {
+    var mask = supportedOrientationMask(scene);
+    if (mask) {
+      if (mask & (1 << o)) return o;
+      if (st.orientation >= 1 && st.orientation <= 4 && (mask & (1 << st.orientation))) return st.orientation;
+      if (mask & (1 << 1)) return 1;
+      if (mask & (1 << 2)) return 2;
+      if (mask & (1 << 3)) return 3;
+      if (mask & (1 << 4)) return 4;
+    }
+    return o;
+  }
   function contentOrientationFor(scene) {
     var o = 0;
     // Ưu tiên settings.interfaceOrientation (hướng scene thật sự đang dùng); clientSettings có
@@ -1630,7 +1651,7 @@
       } catch (e1) {}
     }
     if (!(o >= 1 && o <= 4)) o = st.orientation;
-    return o;
+    return supportedOrientationFor(scene, o);
   }
   // Báo cho scene của app trong cửa sổ nổi xoay theo hướng hiện tại (nếu app hỗ trợ). Scene
   // đang ở nền không tự nhận hướng mới như khi nó ở trước.
@@ -1997,6 +2018,20 @@
     if (o === 3) return [dy, -dx];
     if (o === 4) return [-dy, dx];
     return [dx, dy];
+  }
+  // Toạ độ chạm tuyệt đối trong hệ toạ độ màn hình, không phụ thuộc cửa sổ đang di chuyển.
+  function gestureScreenPoint(f, g) {
+    try {
+      var loc = call(g, "locationInView:", f.win);
+      if (!loc) return null;
+      if (responds(f.win, "convertPoint:toWindow:")) {
+        var p = call(f.win, "convertPoint:toWindow:", [loc[0], loc[1]], null);
+        if (p) return [p[0], p[1]];
+      }
+      var wf = f.win.frame();
+      if (wf) return [wf[0] + loc[0], wf[1] + loc[1]];
+    } catch (e) {}
+    return null;
   }
   function panelSpaceSize(f) {
     return panelIsRotated(f) ? interfaceSize() : [st.sw, st.sh];
@@ -2408,10 +2443,9 @@
     var state = 0;
     try { state = Number(g.state()); } catch (e) {}
     try {
-      var loc = call(g, "locationInView:", f.win);
-      var wf = f.win.frame();
-      if (!loc || !wf) return;
-      var ax = wf[0] + loc[0], ay = wf[1] + loc[1];
+      var sp = gestureScreenPoint(f, g);
+      if (!sp) return;
+      var ax = sp[0], ay = sp[1];
       if (state === 1) {
         st.floatDrag = { key: f.key, ix: f.ix, iy: f.iy, sx: ax, sy: ay };
       } else if (state === 2) {
@@ -2436,10 +2470,9 @@
     var state = 0;
     try { state = Number(g.state()); } catch (e) {}
     try {
-      var loc = call(g, "locationInView:", f.win);
-      var wf = f.win.frame();
-      if (!loc || !wf) return;
-      var ax = wf[0] + loc[0], ay = wf[1] + loc[1];
+      var sp = gestureScreenPoint(f, g);
+      if (!sp) return;
+      var ax = sp[0], ay = sp[1];
       if (state === 1) {
         st.floatResize = { key: f.key, w: f.w, h: f.h, sx: ax, sy: ay };
       } else if (state === 2) {
@@ -2799,7 +2832,8 @@
       if (!f) { log("ChatHeads: could not build the floating window - opening " + b.def.name + " full screen"); openApp(b); return; }
       log("ChatHeads: floating window built for " + b.def.name + " host=" + (f.container ? "yes" : "no") +
           " view=" + (f.usingSceneView ? "sceneVC" : "container") +
-          " size=" + f.w + "x" + f.h + " content=" + f.contentOrientation + " layers=" + layersOf(f.scene));
+          " size=" + f.w + "x" + f.h + " content=" + f.contentOrientation +
+          " mask=" + supportedOrientationMask(f.scene) + " layers=" + layersOf(f.scene));
     } else {
       // Dùng lại: cập nhật scene + kích thước (giữ kích thước người dùng đã kéo).
       f.scene = scene;
@@ -3557,7 +3591,7 @@
 
   // ---------------- bắt đầu ----------------
   try {
-    log("ChatHeads 1.8.10 on " + device.model + " (iOS " + device.system + ") floatPref=" + floatEnabled() +
+    log("ChatHeads 1.8.11 on " + device.model + " (iOS " + device.system + ") floatPref=" + floatEnabled() +
         " sceneManager=" + (sceneManager() ? "yes" : "none") +
         " hostContainer=" + (cls("_UISceneLayerHostContainerView") ? "yes" : "none") +
         " assertClass=" + (cls("RBSAssertion") ? "yes" : "none") +

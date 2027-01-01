@@ -167,6 +167,7 @@ class UIView extends NSObject {
   tag() { return this._tag; }
   ["setFrame:"]() { this._frame = arguments[0]; this._center = [arguments[0][0] + arguments[0][2] / 2, arguments[0][1] + arguments[0][3] / 2]; }
   frame() { return this._frame; }
+  ["convertPoint:toWindow:"]() { const p = arguments[0], f = this._frame; return [f[0] + p[0], f[1] + p[1]]; }
   ["setCenter:"]() { this._center = arguments[0]; this._frame = [arguments[0][0] - this._frame[2] / 2, arguments[0][1] - this._frame[3] / 2, this._frame[2], this._frame[3]]; }
   center() { return this._center; }
   ["setHidden:"]() { this._hidden = !!arguments[0]; }
@@ -348,8 +349,9 @@ class FBScene extends NSObject {
   ["componentForExtension:ofClass:"]() { return wrap(this._component || (this._component = new MockDeferringComponent())); }
 }
 class FBSceneClientSettings extends NSObject {
-  constructor() { super("FBSceneClientSettings"); this._o = 1; }
+  constructor() { super("FBSceneClientSettings"); this._o = 1; this._mask = 0; }
   interfaceOrientation() { return this._o; }
+  supportedInterfaceOrientations() { return this._mask; }
 }
 class FBSceneSettings extends NSObject {
   constructor(scene) { super("FBSceneSettings"); this._scene = scene; this._foreground = false; this._frame = scene._frame; this._o = 1; }
@@ -1574,6 +1576,47 @@ if (require.main === module) {
     advance(1500);
     const laterCx = fw._frame[0] + fw._frame[2] / 2;
     assert.ok(Math.abs(laterCx - movedCx) < 3, "không bị giật về chỗ cũ");
+  });
+
+  test("app chỉ hỗ trợ dọc thì cửa sổ theo tỉ lệ dọc dù máy đang ngang", () => {
+    load();
+    const sc = newScene("vn.com.vng.zingalo");
+    sc._clientSettings._mask = 2; // chỉ portrait
+    openApp("vn.com.vng.zingalo");
+    rt.orientation = 3;
+    rt.windowLandscape = true;
+    rt.sceneOrientation = 3;
+    sc._settings._o = 3;
+    advance(700);
+    const fw = rt.windows.find(w => w._tag === 0x43484162);
+    assert.ok(fw._frame[2] < fw._frame[3] - 40, "cửa sổ dọc theo app");
+  });
+
+  test("kéo vật lý xuống-trái trong cửa sổ xoay ngang đi đúng hướng", () => {
+    load();
+    const sc = newScene("vn.com.vng.zingalo");
+    openApp("vn.com.vng.zingalo");
+    rt.orientation = 3;
+    rt.windowLandscape = false;
+    rt.sceneOrientation = 1;
+    sc._settings._o = 3;
+    advance(700);
+    const fw = rt.windows.find(w => w._tag === 0x43484162);
+    const head = headOf(fw);
+    const pan = head._gestures.find(g => g._cls === "UIPanGestureRecognizer");
+    const h = rt.hooks.find(h => h.cls === "UIWindow" && h.sel === "addGestureRecognizer:");
+    const loc0 = [20, 20];
+    const fire = (state, dx, dy) => { pan._state = state; pan._loc = [loc0[0] + dx, loc0[1] + dy]; h.fn(wrap(fw), () => {}, wrap(pan)); };
+    const b = fw._frame.slice();
+    // Vật lý: kéo xuống-trái → trong scene dọc tương ứng kéo lên-trái (delta -60,-60).
+    fire(1, 0, 0);
+    fire(2, -60, -60);
+    fire(3, -60, -60);
+    const a = fw._frame.slice();
+    const before = [b[1] + b[3] / 2, 393 - (b[0] + b[2] / 2)];
+    const after = [a[1] + a[3] / 2, 393 - (a[0] + a[2] / 2)];
+    assert.ok(after[0] < before[0] - 40, "cửa sổ đi sang trái");
+    assert.ok(after[1] > before[1] + 40, "cửa sổ đi xuống, không bị ngược");
   });
 
   test("bong bóng có animation khi dựng và khi chạm", () => {

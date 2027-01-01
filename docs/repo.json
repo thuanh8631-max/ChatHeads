@@ -5,24 +5,24 @@
   {
    "id": "com.tweakhay.chatheads",
    "name": "ChatHeads",
-   "version": "1.8.18",
+   "version": "1.8.19",
    "author": "Trần Hữu Long",
    "description": "Một bong bóng Ứng dụng nổi trên mọi app. Chạm bong bóng để mở cửa sổ nổi liệt kê tất cả app trong máy; chọn app nào thì app đó mở trong cửa sổ nổi dạng chat head (bo tròn 4 góc, kéo góc đổi kích thước, xoay ngang, gõ được bằng bàn phím thật và tự né bàn phím).",
    "section": "Floating Windows",
-   "file": "packages/com.tweakhay.chatheads-1.8.18.json",
-   "sha256": "f885813c52c8d3f17cac3f3e4ee62703c2fb01ed8130d6206078df7adabb107d",
+   "file": "packages/com.tweakhay.chatheads-1.8.19.json",
+   "sha256": "75ecf8d998a280685dc454c7c1e9e73f31038dd7255e98af2cb4e884e05788da",
    "icon": "icons/com.tweakhay.chatheads.png"
   },
   {
    "id": "com.tweakhay.deltaffvn",
    "name": "Delta FFVN",
-   "version": "1.0",
+   "version": "1.1",
    "author": "Trần Hữu Long",
-   "description": "Menu nổi Delta FFVN cho Free Fire VN: nút Δ kéo được, bảng menu tối kiểu mod menu với các switch. Tính năng game sẽ được thêm sau.",
+   "description": "Menu nổi Delta FFVN cho Free Fire VN: nút Δ kéo được, bảng menu tối kiểu mod menu, và hàng Chẩn đoán il2cpp (log API il2cpp, GameFacade, danh sách người chơi — nền cho ESP).",
    "section": "Free Fire",
    "app": "com.garena.ffvn",
-   "file": "packages/com.tweakhay.deltaffvn-1.0.json",
-   "sha256": "b76d217eaf14512215c645471c3186256750c4205cb61a1e0b766c22c4d4f6b6",
+   "file": "packages/com.tweakhay.deltaffvn-1.1.json",
+   "sha256": "53dd8715add749a3dbeed80a6ec1f9915ddd3be27fb5d973df30b34bd279884a",
    "icon": "icons/com.tweakhay.deltaffvn.png"
   }
  ],

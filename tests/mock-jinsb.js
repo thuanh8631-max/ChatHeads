@@ -292,6 +292,7 @@ class UIGestureRecognizer extends NSObject {
   ["locationInView:"]() { return this._loc; }
   ["translationInView:"]() { return this._trans || [0, 0]; }
   ["setEnabled:"]() { this._enabled = !!arguments[0]; }
+  ["requireGestureRecognizerToFail:"]() {}
   isEqual(o) { return this === raw(o); }
   ["isEqual:"]() { return this === raw(arguments[0]); }
 }
@@ -623,7 +624,7 @@ function cls(name) {
     case "UIApplication": case "UIColor": case "UIImage": case "UIFont": case "UIView": case "UIWindow":
     case "NSData": case "NSMutableString":
     case "UILabel": case "UIImageView": case "UITextField": case "UIImpactFeedbackGenerator": case "NSURL":
-    case "UIPanGestureRecognizer": case "UITapGestureRecognizer":
+    case "UIPanGestureRecognizer": case "UITapGestureRecognizer": case "UILongPressGestureRecognizer":
     case "LSApplicationProxy": case "SBIconController": case "SBApplicationController":
     case "SBLockScreenManager":
     case "FBScene": case "FBSceneLayerManager": case "UIMutableApplicationSceneSettings":
@@ -662,6 +663,7 @@ function clsProxy(name) {
     "NSURL": { ["URLWithString:"]: (s) => new NSURL(s) },
     "UIPanGestureRecognizer": { alloc: () => wrap(new UIGestureRecognizer("UIPanGestureRecognizer")) },
     "UITapGestureRecognizer": { alloc: () => wrap(new UIGestureRecognizer("UITapGestureRecognizer")) },
+    "UILongPressGestureRecognizer": { alloc: () => wrap(new UIGestureRecognizer("UILongPressGestureRecognizer")) },
     "LSApplicationProxy": { ["applicationProxyForIdentifier:"]: (b) => (rt.notInstalled.includes(b) ? null : new LSApplicationProxy()) },
     "SBIconController": { sharedInstance: () => new SBIconController() },
     "SBApplicationController": { sharedInstance: () => new SBApplicationController() },
@@ -885,7 +887,7 @@ if (require.main === module) {
     assert.ok(lw, "có cửa sổ chọn ứng dụng");
     const root = panelOf(lw);
     const scroll = root.subviews.find(v => v._cls === "UIScrollView");
-    assert.strictEqual(scroll.subviews.length, rt.apps.length, "liệt kê đủ app");
+    assert.strictEqual(scroll.subviews.filter(v => v._tag >= 1000 && v._tag < 2000).length, rt.apps.length, "liệt kê đủ app");
     assert.strictEqual(rt.launched, null, "chưa mở app nào");
   });
 
@@ -958,8 +960,9 @@ if (require.main === module) {
     const lw = openLauncher();
     const root = panelOf(lw);
     const scroll = root.subviews.find(v => v._cls === "UIScrollView");
-    assert.strictEqual(scroll.subviews.length, rt.apps.length);
-    const names = scroll.subviews.map(cell => {
+    const allCells = scroll.subviews.filter(v => v._tag >= 1000 && v._tag < 2000);
+    assert.strictEqual(allCells.length, rt.apps.length);
+    const names = allCells.map(cell => {
       const lab = cell.subviews.find(v => v._cls === "UILabel");
       return lab && lab._text;
     });
@@ -1721,6 +1724,52 @@ if (require.main === module) {
     assert.strictEqual(scroll.subviews.filter(v => v._tag >= 1000 && !v._hidden).length, 0, "không còn app khớp");
     const noRes = panel.subviews.find(v => v._cls === "UILabel" && /Không tìm thấy/.test(v._text || ""));
     assert.ok(noRes && !noRes._hidden, "hiện thông báo không tìm thấy");
+  });
+
+  test("mở app thì xuất hiện mục Gần đây trong cửa sổ chọn app", () => {
+    load();
+    openLauncher();
+    pickApp("vn.com.vng.zingalo");
+    advance(100);
+    const b = bubbles()[0];
+    gesture(b, "tap", 3, b._frame[0] + 26, b._frame[1] + 26);
+    advance(80);
+    const lw = launcherWindow();
+    const panel = panelOf(lw);
+    const scroll = panel.subviews.find(v => v._cls === "UIScrollView");
+    const headers = scroll.subviews.filter(v => v._cls === "UILabel" && v._text === "Gần đây");
+    assert.strictEqual(headers.length, 1, "có mục Gần đây");
+    assert.ok(!headers[0]._hidden, "mục Gần đây hiện");
+    const recent = scroll.subviews.filter(v => v._tag >= 3000 && v._tag < 4000);
+    assert.strictEqual(recent.length, 1, "có 1 app gần đây");
+    const lab = recent[0].subviews.find(v => v._cls === "UILabel");
+    assert.ok(lab && /Zalo/.test(lab._text), "app gần đây là Zalo");
+  });
+
+  test("nhấn giữ app để ghim vào mục Yêu thích", () => {
+    load();
+    const lw = openLauncher();
+    const panel = panelOf(lw);
+    const scroll = panel.subviews.find(v => v._cls === "UIScrollView");
+    const zaloCell = scroll.subviews.find(v => v._tag >= 1000 && v._tag < 2000 &&
+      v.subviews.some(s => s._cls === "UILabel" && s._text === "Zalo"));
+    assert.ok(zaloCell, "có cell Zalo");
+    const lp = zaloCell._gestures.find(g => g._cls === "UILongPressGestureRecognizer");
+    assert.ok(lp, "cell có nhấn giữ");
+    const h = rt.hooks.find(h => h.cls === "UIWindow" && h.sel === "addGestureRecognizer:");
+    lp._state = 1;
+    h.fn(wrap(lw), () => {}, wrap(lp));
+    advance(150);
+    const lw2 = launcherWindow();
+    const panel2 = panelOf(lw2);
+    const scroll2 = panel2.subviews.find(v => v._cls === "UIScrollView");
+    const headers = scroll2.subviews.filter(v => v._cls === "UILabel" && v._text === "Yêu thích");
+    assert.strictEqual(headers.length, 1, "có mục Yêu thích");
+    assert.ok(!headers[0]._hidden, "mục Yêu thích hiện");
+    const fav = scroll2.subviews.filter(v => v._tag >= 2000 && v._tag < 3000);
+    assert.strictEqual(fav.length, 1, "có 1 app yêu thích");
+    const lab = fav[0].subviews.find(v => v._cls === "UILabel");
+    assert.ok(lab && /Zalo/.test(lab._text), "Zalo được ghim");
   });
 
   test("bong bóng có animation khi dựng và khi chạm", () => {

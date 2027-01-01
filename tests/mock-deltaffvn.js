@@ -157,6 +157,68 @@ rt.screen = { bounds: () => [0, 0, 393, 852] };
 
 const device = { model: "iPhone18,1", system: "27.0", width: 393, height: 852, scale: 3, duo: false };
 
+
+// ------------------------------------------------------------------ il2cpp giả
+// Vùng nhớ chung của "resident engine" + vài hàm il2cpp_* giả để chạy probe().
+const MEMSZ = 4 * 1024 * 1024;
+const FBUF = new ArrayBuffer(MEMSZ);
+const FVIEW = new DataView(FBUF);
+const FADDR = 0x10000000n;
+const foff = a => Number(a - FADDR);
+const putStr = (a, t) => { const o = foff(a); for (let i = 0; i < t.length; i++) FVIEW.setUint8(o + i, t.charCodeAt(i)); FVIEW.setUint8(o + t.length, 0); };
+const put64 = (a, v) => FVIEW.setBigUint64(foff(a), v, true);
+const put32 = (a, v) => FVIEW.setUint32(foff(a), v, true);
+
+putStr(0x10000010n, "mscorlib.dll");
+putStr(0x10000040n, "");
+putStr(0x10000050n, "Assembly-CSharp.dll");
+putStr(0x10000080n, "GameFacade");
+putStr(0x100000A0n, "CurrentGame");
+putStr(0x100000C0n, "HGLGCJPLLHH");
+putStr(0x100000E0n, "ICECFHAFBJC");
+put64(0x10001000n, 0x10002000n);       // assemblies[0]
+put64(0x10001008n, 0x10002010n);       // assemblies[1]
+putStr(0x10003000n, "mscorlib.dll");   // image 0 name
+putStr(0x10003100n, "Assembly-CSharp.dll"); // image 1 name
+put64(0x10006000n + 0x90n, 0x10006100n);  // game.m_Match
+put64(0x10007000n + 0x10n, 0x10008000n);  // list._items
+put32(0x10007000n + 0x18n, 2);            // list._size
+put64(0x10008000n + 0x20n, 0x10009000n);  // items[0]
+put64(0x10008000n + 0x28n, 0x10009100n);  // items[1]
+
+const interned = new Map();
+let internAt = 0x10000200n;
+function fakeMem(text) {
+  if (interned.has(text)) return interned.get(text);
+  const a = internAt; internAt += BigInt(text.length + 1);
+  putStr(a, text); interned.set(text, a); return a;
+}
+function fakeC(name, ...args) {
+  switch (name) {
+    case "memcpy": {
+      const dst = foff(args[0]), src = foff(args[1]), n = Number(args[2]);
+      new Uint8Array(FBUF).copyWithin(dst, src, src + n);
+      return args[0];
+    }
+    case "il2cpp_domain_get": return 0x1000n;
+    case "il2cpp_thread_attach": return 0n;
+    case "il2cpp_domain_get_assemblies": put64(args[1], 2n); return 0x10001000n;
+    case "il2cpp_assembly_get_image": return args[0] === 0x10002000n ? 0x10003000n : 0x10003100n;
+    case "il2cpp_image_get_name": return args[0] === 0x10003000n ? 0x10000010n : 0x10000050n;
+    case "il2cpp_class_from_name":
+      if (args[2] === fakeMem("GameFacade")) return 0x10004000n;
+      if (args[2] === fakeMem("HGLGCJPLLHH")) return 0x10004100n;
+      return 0n;
+    case "il2cpp_class_get_field_from_name": return 0x10005000n;
+    case "il2cpp_field_get_offset": return 0n;
+    case "il2cpp_field_static_get_value": put64(args[1], 0x10006000n); return 0n;
+    case "il2cpp_class_get_method_from_name": return 0x10005100n;
+    case "il2cpp_runtime_invoke": return 0x10007000n;
+    default: return 0n;
+  }
+}
+const fakeTools = { C: fakeC, F: () => 0n, mem: fakeMem };
+
 // ------------------------------------------------------------------ API jinsb
 function hook(clsName, sel, fn) {
   rt.hooks.push({ cls: clsName, sel, fn });
@@ -193,7 +255,8 @@ function runTimers(until) {
 
 // ------------------------------------------------------------------ nạp tweak
 const code = fs.readFileSync(path.join(__dirname, "..", "tweaks", "DeltaFFVN", "tweak.js"), "utf8");
-const sandbox = { cls, hook, pref, onPrefs, onSwitch, log, every, after, whenGone, views, device, console };
+const sandbox = { cls, hook, pref, onPrefs, onSwitch, log, every, after, whenGone, views, device, console,
+  __jinsb: { tools: fakeTools }, __memory: FBUF, __address: FADDR };
 vm.createContext(sandbox);
 vm.runInContext(code, sandbox, { filename: "tweak.js" });
 
@@ -226,7 +289,7 @@ assert.ok(panel, "bảng menu phải được thêm vào cửa sổ sau khi ch�
 // Hàng là view con của panel, có gesture tap và track/knob
 const rows = panel._children.filter(v => v._gestures && v._gestures.length === 1 &&
   v._gestures[0]._cls === "UITapGestureRecognizer" && v._children.length === 3);
-assert.ok(rows.length === 3, "có 3 hàng tính năng, thấy " + rows.length);
+assert.ok(rows.length === 4, "có 4 hàng tính năng, thấy " + rows.length);
 const snapRow = rows[0];
 const knob = snapRow._children[2]._children[0];
 const before = knob._frame[0];
@@ -263,6 +326,22 @@ assert.strictEqual(rt.win._children.length, 0, "tắt tweak thì gỡ hết view
 rt.onSwitch(true);
 runTimers(rt.now + 100);
 assert.strictEqual(rt.win._children.length, 1, "bật lại tweak thì nút trở lại");
+
+// --- probe il2cpp: mở bảng, bật hàng "Chẩn đoán il2cpp"
+const btn2 = rt.win._children.find(v => v._children.length === 2 && v._gestures.length === 2);
+assert.ok(btn2, "bật lại thì có nút mới");
+fire(findGesture(btn2, "UITapGestureRecognizer"), 3, [10, 10]);
+runTimers(rt.now + 100);
+const panel2 = rt.win._children.find(v => v._children.length > 3);
+assert.ok(panel2, "bảng mở lại được");
+const rows2 = panel2._children.filter(v => v._gestures && v._gestures.length === 1 &&
+  v._gestures[0]._cls === "UITapGestureRecognizer" && v._children.length === 3);
+assert.strictEqual(rows2.length, 4, "bảng có 4 hàng");
+fire(rows2[3]._gestures[0], 3, [20, 20]);
+runTimers(rt.now + 100);
+assert.ok(rt.logs.some(l => l.includes("probe players=2")), "probe phải đọc được 2 player");
+assert.ok(rt.logs.some(l => l.includes("probe CurrentGame=18087936") || l.includes("probe CurrentGame=")), "probe đọc CurrentGame");
+fire(rows2[3]._gestures[0], 3, [20, 20]);
 
 console.log("OK — " + rt.logs.length + " dòng log, " + rt.hooksInstalled + " hook.");
 console.log(rt.logs.join("\n"));

@@ -31,7 +31,9 @@
   var FEATURES = [
     { key: "snap",   title: "Bám mép khi thả", desc: "Thả nút thì nút bám mép trái/phải", def: true },
     { key: "haptic", title: "Rung khi chạm",   desc: "Rung nhẹ mỗi lần bấm", def: true },
-    { key: "lock",   title: "Khóa nút Δ",      desc: "Không kéo được nút", def: false }
+    { key: "lock",   title: "Khóa nút Δ",      desc: "Không kéo được nút", def: false },
+    { key: "probe",  title: "Chẩn đoán il2cpp", desc: "Ghi log API il2cpp, GameFacade và danh sách người chơi", def: false,
+      apply: function (on) { if (on) probe(); } }
   ];
 
   var st = {
@@ -335,6 +337,100 @@
       if (!st.hapticGen) st.hapticGen = G.alloc().initWithStyle_(1);   // Medium
       if (st.hapticGen) st.hapticGen.impactOccurred();
     } catch (e) {}
+  }
+
+  // ---------------- il2cpp (nền cho ESP) ----------------
+  // Free Fire VN là Unity IL2CPP: logic game nằm trong C#, không có selector Objective-C để hook.
+  // jinsb 2.4+ ("resident") cho script gọi C qua __jinsb.tools (C/F/mem) và có vùng nhớ chung
+  // __memory + địa chỉ của nó __address. Nhờ vậy đọc/ghi bộ nhớ game bằng memcpy vào một ô nháp
+  // ở cuối __memory, rồi gọi API il2cpp (dlsym các hàm il2cpp_* mà UnityFramework xuất ra).
+  var IL = null;
+
+  function toolsOf() {
+    try { if (typeof __jinsb !== "undefined" && __jinsb && __jinsb.tools) return __jinsb.tools; } catch (e) {}
+    return null;
+  }
+
+  function initIl() {
+    if (IL) return IL;
+    var t = toolsOf();
+    if (!t || typeof t.C !== "function") return null;
+    var mem = null, base = null;
+    try { mem = __memory; base = __address; } catch (e) {}
+    if (!mem || base === undefined) return null;
+    var size = mem.byteLength - 0x4000;            // trang cuối là sổ ghi lời gọi của jinsb
+    IL = {
+      t: t, C: t.C, dv: new DataView(mem), u8: new Uint8Array(mem),
+      base: base, scr: size - 0x8000,              // 32 KB nháp ở cuối vùng nhớ
+      A: function (off) { return base + BigInt(off); }
+    };
+    return IL;
+  }
+
+  // Đọc bộ nhớ game: memcpy vào ô nháp rồi đọc bằng DataView (mọi số là BigInt).
+  function rd64(p) { IL.C("memcpy", IL.A(IL.scr), p, 8n); return IL.dv.getBigUint64(IL.scr, true); }
+  function rd32(p) { IL.C("memcpy", IL.A(IL.scr), p, 4n); return IL.dv.getUint32(IL.scr, true); }
+  function rdF32(p) { IL.C("memcpy", IL.A(IL.scr), p, 4n); return IL.dv.getFloat32(IL.scr, true); }
+  function rdCStr(p, max) {
+    if (!p) return "";
+    var n = max || 64;
+    IL.C("memcpy", IL.A(IL.scr), p, BigInt(n));
+    var s = "", u = IL.u8;
+    for (var i = 0; i < n; i++) { var b = u[IL.scr + i]; if (!b) break; s += String.fromCharCode(b); }
+    return s;
+  }
+
+  // Thăm dò: in ra log những gì cần cho ESP (có API il2cpp không, GameFacade, danh sách player).
+  function probe() {
+    try {
+      var il = initIl();
+      if (!il) { log("DeltaFFVN: probe — không có __jinsb.tools/__memory (cần jinsb 2.4+ resident engine)"); return; }
+      var C = il.C, mem = il.t.mem;
+      var dom = C("il2cpp_domain_get");
+      C("il2cpp_thread_attach", dom);
+      log("DeltaFFVN: probe domain=" + dom);
+      var arr = C("il2cpp_domain_get_assemblies", dom, il.A(il.scr));
+      var count = Number(il.dv.getBigUint64(il.scr, true));
+      log("DeltaFFVN: probe assemblies=" + count);
+      var image = 0n;
+      for (var i = 0; i < count; i++) {
+        var asm = rd64(arr + BigInt(i) * 8n);
+        var img = C("il2cpp_assembly_get_image", asm);
+        var nm = rdCStr(C("il2cpp_image_get_name", img), 80);
+        if (i < 4) log("  img " + i + " " + nm);
+        if (nm === "Assembly-CSharp.dll") image = img;
+      }
+      log("DeltaFFVN: probe image=" + image);
+      if (!image) return;
+      var gf = C("il2cpp_class_from_name", image, mem("COW"), mem("GameFacade"));
+      log("DeltaFFVN: probe GameFacade=" + gf);
+      if (!gf) return;
+      var f = C("il2cpp_class_get_field_from_name", gf, mem("CurrentGame"));
+      log("DeltaFFVN: probe field=" + f + " off=" + (f ? C("il2cpp_field_get_offset", f) : "-"));
+      if (!f) return;
+      C("il2cpp_field_static_get_value", f, il.A(il.scr));
+      var game = il.dv.getBigUint64(il.scr, true);
+      log("DeltaFFVN: probe CurrentGame=" + game);
+      if (!game) return;
+      var match = rd64(game + 0x90n);
+      log("DeltaFFVN: probe m_Match=" + match);
+      if (!match) return;
+      var mc = C("il2cpp_class_from_name", image, mem("COW.GamePlay"), mem("HGLGCJPLLHH"));
+      log("DeltaFFVN: probe HGLGCJPLLHH=" + mc);
+      if (!mc) return;
+      var m = C("il2cpp_class_get_method_from_name", mc, mem("ICECFHAFBJC"), 0n);
+      log("DeltaFFVN: probe method=" + m);
+      if (!m) return;
+      var list = C("il2cpp_runtime_invoke", m, match, 0n, 0n);
+      log("DeltaFFVN: probe list=" + list);
+      if (!list) return;
+      var items = rd64(list + 0x10n);
+      var size = rd32(list + 0x18n);
+      log("DeltaFFVN: probe players=" + size + " items=" + items);
+      for (var j = 0; j < Math.min(size, 8); j++) {
+        log("  player " + j + " = " + rd64(items + 0x20n + BigInt(j) * 8n));
+      }
+    } catch (e) { log("DeltaFFVN: probe error " + errText(e)); }
   }
 
   // ---------------- vị trí ----------------

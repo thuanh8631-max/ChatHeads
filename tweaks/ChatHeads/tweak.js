@@ -239,7 +239,10 @@
     floatResize: null,         // { key, w, h } lúc bắt đầu kéo góc
     kbHooksDone: false,        // đã cài hook giành bàn phím chưa
     launcher: null,            // cửa sổ chọn ứng dụng đang mở
-    launcherWin: null          // cửa sổ chọn ứng dụng dùng lại
+    launcherWin: null,         // cửa sổ chọn ứng dụng dùng lại
+    favorites: [],             // bundle ID ứng dụng đã ghim
+    recent: [],                // bundle ID ứng dụng mở gần đây
+    listsLoaded: false
   };
   var logged = {};
 
@@ -2551,7 +2554,25 @@
       if (!f || !g) return false;
       if (f.gestures.pan && g.isEqual_(f.gestures.pan)) { floatPanEvent(f, g); return true; }
       if (f.gestures.resize && g.isEqual_(f.gestures.resize)) { floatResizeEvent(f, g); return true; }
+      if (f.launcher && f.longs) {
+        for (var li = 0; li < f.longs.length; li++) {
+          var lp = f.longs[li];
+          if (lp.g && g.isEqual_(lp.g)) {
+            var sLP = 0; try { sLP = Number(g.state()); } catch (eLP) {}
+            if (sLP === 1) {
+              f.longAt = Date.now();
+              try { haptic(); } catch (eH) {}
+              toggleFavorite(lp.bundle);
+              after(0.05, function () {
+                try { if (st.launcher) { closeLauncher(); openLauncher(); } } catch (eL2) {}
+              });
+            }
+            return true;
+          }
+        }
+      }
       if (f.launcher && f.taps) {
+        if (f.longAt && Date.now() - f.longAt < 700) return true;
         for (var ti = 0; ti < f.taps.length; ti++) {
           var tp = f.taps[ti];
           if (tp.g && g.isEqual_(tp.g)) {
@@ -3137,16 +3158,15 @@
       title: title, close: close, resize: resize, holder: scroll, container: null,
       scene: null, ref: [w, h], hosts: [], w: w, h: h,
       ix: Math.round((isz2[0] - w) / 2), iy: Math.round((isz2[1] - h - TITLE_H) / 2),
-      contentOrientation: st.orientation, gestures: {}, cells: [], taps: [],
+      contentOrientation: st.orientation, gestures: {}, cells: [], taps: [], longs: [], sections: [], longAt: 0,
       searchWrap: searchWrap, search: search, searchIcon: searchIcon, searchH: searchH,
       searchText: "", searchTimer: null, noResult: null, prevKey: null,
       placeholder: null, winW: w, winH: h + TITLE_H
     };
 
-    for (var i = 0; i < apps.length; i++) {
-      var app = apps[i];
+    function addAppCell(app, section, tag) {
       var cell = call(cls("UIView").alloc(), "initWithFrame:", [0, 0, 72, 96]);
-      cell.setTag_(1000 + i);
+      cell.setTag_(tag);
       cell.setBackgroundColor_(clearColor());
       cell.setUserInteractionEnabled_(true);
       var iv = call(cls("UIImageView").alloc(), "initWithFrame:", [0, 4, 48, 48]);
@@ -3168,12 +3188,57 @@
       if (responds(lab, "setLineBreakMode:")) call(lab, "setLineBreakMode:", 4);
       cell.addSubview_(lab);
       var tap = cls("UITapGestureRecognizer").alloc().initWithTarget_action_(win, GESTURE_ACTION);
+      var lp = null;
+      var LP = cls("UILongPressGestureRecognizer");
+      if (LP) { try { lp = LP.alloc().initWithTarget_action_(win, GESTURE_ACTION); } catch (eLP) {} }
       if (tap) {
         cell.addGestureRecognizer_(tap);
         f.taps.push({ g: tap, bundle: app.bundle, name: app.name });
+        if (lp && responds(tap, "requireGestureRecognizerToFail:")) {
+          try { tap.requireGestureRecognizerToFail_(lp); } catch (eRF) {}
+        }
+      }
+      if (lp) {
+        cell.addGestureRecognizer_(lp);
+        f.longs.push({ g: lp, bundle: app.bundle, name: app.name });
       }
       scroll.addSubview_(cell);
-      f.cells.push({ view: cell, icon: iv, label: lab, bundle: app.bundle, name: app.name, match: true });
+      var obj = { view: cell, icon: iv, label: lab, bundle: app.bundle, name: app.name,
+                  section: section, match: true, tag: tag };
+      f.cells.push(obj);
+      return obj;
+    }
+
+    var byBundle = {};
+    for (var bi = 0; bi < apps.length; bi++) byBundle[apps[bi].bundle] = apps[bi];
+    loadAppLists();
+    var favApps = [], recApps = [];
+    for (var fi = 0; fi < st.favorites.length; fi++) {
+      var fa = byBundle[st.favorites[fi]];
+      if (fa) favApps.push(fa);
+    }
+    for (var ri = 0; ri < st.recent.length; ri++) {
+      var ra = byBundle[st.recent[ri]];
+      if (ra && st.favorites.indexOf(ra.bundle) < 0) recApps.push(ra);
+    }
+    var sections = [];
+    if (favApps.length) sections.push({ key: "favorites", title: "Yêu thích", apps: favApps, tagBase: 2000 });
+    if (recApps.length) sections.push({ key: "recent", title: "Gần đây", apps: recApps, tagBase: 3000 });
+    sections.push({ key: "all", title: "Tất cả ứng dụng", apps: apps, tagBase: 1000 });
+    for (var si = 0; si < sections.length; si++) {
+      var sec = sections[si];
+      var header = call(cls("UILabel").alloc(), "initWithFrame:", [0, 0, w, 24]);
+      header.setText_(sec.title);
+      header.setTextColor_(rgb(0.45, 0.47, 0.52, 1));
+      try { header.setFont_(cls("UIFont").boldSystemFontOfSize_(12)); } catch (eHD) {}
+      header.setHidden_(true);
+      scroll.addSubview_(header);
+      sec.header = header;
+      sec.cells = [];
+      for (var ai = 0; ai < sec.apps.length; ai++) {
+        sec.cells.push(addAppCell(sec.apps[ai], sec.key, sec.tagBase + ai));
+      }
+      f.sections.push(sec);
     }
 
     var noRes = call(cls("UILabel").alloc(), "initWithFrame:", [12, 40, w - 24, 40]);
@@ -3200,50 +3265,144 @@
   }
 
   function layoutLauncherGrid(f) {
-    if (!f || !f.launcher || !f.holder || !f.cells) return;
-    var pad = 12, gap = 8, cellH = 96, targetW = 72;
+    if (!f || !f.launcher || !f.holder || !f.sections) return;
+    var pad = 12, gap = 8, cellH = 96, targetW = 72, headerH = 24;
     var cols = Math.max(3, Math.min(6, Math.floor((f.w - pad * 2 + gap) / (targetW + gap))));
     var cw = Math.floor((f.w - pad * 2 - gap * (cols - 1)) / cols);
     if (cw < 52) {
       cols = Math.max(2, cols - 1);
       cw = Math.floor((f.w - pad * 2 - gap * (cols - 1)) / cols);
     }
-    var visible = 0;
-    for (var i = 0; i < f.cells.length; i++) {
-      var cell = f.cells[i];
-      if (cell.match === false) continue;
-      var r = Math.floor(visible / cols), c = visible % cols;
-      var x = pad + c * (cw + gap), y = pad + r * (cellH + gap);
-      cell.view.setFrame_([x, y, cw, cellH]);
-      var isz = Math.min(48, cw - 10);
-      cell.icon.setFrame_([Math.round((cw - isz) / 2), 4, isz, isz]);
-      try { cell.icon.layer().setCornerRadius_(Math.round(isz * 0.24)); } catch (e0) {}
-      cell.label.setFrame_([0, 4 + isz + 6, cw, cellH - isz - 12]);
-      visible++;
+    var searching = !!(f.searchText && normSearch(f.searchText).trim());
+    var y = pad, totalVisible = 0;
+    for (var si = 0; si < f.sections.length; si++) {
+      var sec = f.sections[si];
+      var vis = [];
+      for (var ci = 0; ci < sec.cells.length; ci++) {
+        var cell = sec.cells[ci];
+        var show = searching ? (sec.key === "all" && cell.match !== false) : (cell.match !== false);
+        try { cell.view.setHidden_(!show); } catch (e0) {}
+        if (show) vis.push(cell);
+      }
+      if (!vis.length) {
+        try { sec.header.setHidden_(true); } catch (eH0) {}
+        continue;
+      }
+      if (searching) {
+        try { sec.header.setHidden_(true); } catch (eH1) {}
+      } else {
+        try { sec.header.setHidden_(false); sec.header.setFrame_([pad, y, Math.max(0, f.w - pad * 2), headerH]); } catch (eH2) {}
+        y += headerH;
+      }
+      for (var vi = 0; vi < vis.length; vi++) {
+        var vc = vis[vi];
+        var r = Math.floor(vi / cols), c = vi % cols;
+        var x = pad + c * (cw + gap), yy = y + r * (cellH + gap);
+        vc.view.setFrame_([x, yy, cw, cellH]);
+        var isz = Math.min(48, cw - 10);
+        vc.icon.setFrame_([Math.round((cw - isz) / 2), 4, isz, isz]);
+        try { vc.icon.layer().setCornerRadius_(Math.round(isz * 0.24)); } catch (e0) {}
+        vc.label.setFrame_([0, 4 + isz + 6, cw, cellH - isz - 12]);
+      }
+      var rows = Math.ceil(vis.length / cols);
+      y += rows * (cellH + gap);
+      totalVisible += vis.length;
     }
-    var rows = Math.ceil(visible / cols);
-    var contentH = pad * 2 + rows * (cellH + gap) - gap;
-    if (rows === 0) contentH = pad * 2;
+    var contentH = (totalVisible === 0) ? pad * 2 : y + pad - gap;
     var scrollH = Math.max(0, f.h - (f.searchH || 0));
     if (responds(f.holder, "setContentSize:")) call(f.holder, "setContentSize:", [f.w, Math.max(scrollH, contentH)]);
+    if (f.noResult) { try { f.noResult.setHidden_(!(searching && totalVisible === 0)); } catch (eNR) {} }
   }
-
   function normSearch(s) {
     try { return String(s).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase(); }
     catch (e) { return String(s).toLowerCase(); }
   }
+  var appStore = null;
+  function appDefaults() {
+    if (appStore) return appStore;
+    try {
+      var D = cls("NSUserDefaults");
+      if (!D) return null;
+      var d = null;
+      try { d = D.alloc().initWithSuiteName_("com.tweakhay.chatheads"); } catch (e0) {}
+      if (!d) { try { d = call(D, "standardUserDefaults"); } catch (e1) {} }
+      appStore = d;
+    } catch (e2) {}
+    return appStore;
+  }
+  function storeRead(key) {
+    try {
+      var d = appDefaults();
+      if (d && responds(d, "stringForKey:")) {
+        var v = call(d, "stringForKey:", key);
+        return v ? String(v) : "";
+      }
+    } catch (e) {}
+    return "";
+  }
+  function storeWrite(key, value) {
+    try {
+      var d = appDefaults();
+      if (d && responds(d, "setObject:forKey:")) {
+        call(d, "setObject:forKey:", String(value), key);
+        if (responds(d, "synchronize")) call(d, "synchronize");
+      }
+    } catch (e) {}
+  }
+  function parseAppList(s) {
+    var out = [], parts = String(s || "").split(",");
+    for (var i = 0; i < parts.length; i++) {
+      var v = parts[i].trim();
+      if (v && out.indexOf(v) < 0) out.push(v);
+    }
+    return out;
+  }
+  function loadAppLists() {
+    if (st.listsLoaded) return;
+    st.listsLoaded = true;
+    st.favorites = parseAppList(storeRead("favorites"));
+    st.recent = parseAppList(storeRead("recent"));
+  }
+  function saveAppLists() {
+    storeWrite("favorites", (st.favorites || []).join(","));
+    storeWrite("recent", (st.recent || []).join(","));
+  }
+  function rememberRecent(bundle) {
+    if (!bundle) return;
+    loadAppLists();
+    var i = st.recent.indexOf(bundle);
+    if (i >= 0) st.recent.splice(i, 1);
+    st.recent.unshift(bundle);
+    if (st.recent.length > 6) st.recent.length = 6;
+    saveAppLists();
+  }
+  function toggleFavorite(bundle) {
+    if (!bundle) return;
+    loadAppLists();
+    var i = st.favorites.indexOf(bundle);
+    if (i >= 0) { st.favorites.splice(i, 1); log("ChatHeads: favorite removed " + bundle); }
+    else { st.favorites.unshift(bundle); log("ChatHeads: favorite added " + bundle); }
+    saveAppLists();
+  }
+
   function filterLauncher(f, query) {
     if (!f || !f.launcher) return;
     var q = normSearch(query || "").trim();
+    var searching = q.length > 0;
     var n = 0;
     for (var i = 0; i < f.cells.length; i++) {
       var cell = f.cells[i];
-      var hit = !q || normSearch(cell.name).indexOf(q) >= 0 || normSearch(cell.bundle).indexOf(q) >= 0;
+      var hit;
+      if (searching) {
+        hit = cell.section === "all" && (normSearch(cell.name).indexOf(q) >= 0 || normSearch(cell.bundle).indexOf(q) >= 0);
+      } else {
+        hit = true;
+      }
       cell.match = hit;
       try { cell.view.setHidden_(!hit); } catch (e0) {}
       if (hit) n++;
     }
-    if (f.noResult) { try { f.noResult.setHidden_(n > 0); } catch (e1) {} }
+    if (f.noResult) { try { f.noResult.setHidden_(!(searching && n === 0)); } catch (e1) {} }
     layoutLauncherGrid(f);
   }
   function pollLauncherSearch(f) {
@@ -3314,10 +3473,13 @@
     try { if (f.root) f.root.removeFromSuperview(); } catch (e2) {}
     f.cells = [];
     f.taps = [];
+    f.longs = [];
+    f.sections = [];
   }
 
   function openAppFloat(bundle, name) {
     if (!bundle) return;
+    rememberRecent(bundle);
     var def = { key: bundle, name: name || bundle, bundle: bundle,
                 color: [0.20, 0.45, 0.95], symbol: "app.fill", url: "" };
     var b = { key: bundle, def: def };
@@ -3735,7 +3897,7 @@
 
   // ---------------- bắt đầu ----------------
   try {
-    log("ChatHeads 1.8.18 on " + device.model + " (iOS " + device.system + ") floatPref=" + floatEnabled() +
+    log("ChatHeads 1.8.19 on " + device.model + " (iOS " + device.system + ") floatPref=" + floatEnabled() +
         " sceneManager=" + (sceneManager() ? "yes" : "none") +
         " hostContainer=" + (cls("_UISceneLayerHostContainerView") ? "yes" : "none") +
         " assertClass=" + (cls("RBSAssertion") ? "yes" : "none") +

@@ -1990,6 +1990,14 @@
     var co = (f && f.contentOrientation) || st.orientation;
     return (co >= 3) && !st.winLandscape;      // nội dung ngang trong cửa sổ dọc
   }
+  function screenDeltaToPanel(f, dx, dy) {
+    if (!panelIsRotated(f)) return [dx, dy];
+    var o = st.orientation;
+    if (o === 2) return [-dx, -dy];
+    if (o === 3) return [dy, -dx];
+    if (o === 4) return [-dy, dx];
+    return [dx, dy];
+  }
   function panelSpaceSize(f) {
     return panelIsRotated(f) ? interfaceSize() : [st.sw, st.sh];
   }
@@ -2425,26 +2433,31 @@
     var state = 0;
     try { state = Number(g.state()); } catch (e) {}
     try {
-      var tr = call(g, "translationInView:", f.root);
-      if (!tr) return;
+      var loc = call(g, "locationInView:", f.win);
+      var wf = f.win.frame();
+      if (!loc || !wf) return;
+      var ax = wf[0] + loc[0], ay = wf[1] + loc[1];
       if (state === 1) {
-        st.floatResize = { key: f.key, w: f.w, h: f.h };
+        st.floatResize = { key: f.key, w: f.w, h: f.h, sx: ax, sy: ay };
       } else if (state === 2) {
         var d = st.floatResize;
         if (!d || d.key !== f.key) return;
+        var sd = screenDeltaToPanel(f, ax - d.sx, ay - d.sy);
+        var dx = sd[0], dy = sd[1];
         var isz = interfaceSize();
         var maxW = Math.max(120, isz[0] - 16);
         var maxH = Math.max(80, isz[1] - 16 - TITLE_H);
-        var nw = d.w + tr[0], nh = d.h + tr[1];
+        var nw = d.w + dx, nh = d.h + dy;
         if (f.launcher) {
           nw = clamp(nw, 140, maxW);
           nh = clamp(nh, 100, maxH);
         } else {
           var aspect = contentAspectFor(f);
           if (aspect > 0) {
-            var relW = Math.abs(nw - d.w) / Math.max(1, d.w);
-            var relH = Math.abs(nh - d.h) / Math.max(1, d.h);
-            if (relW >= relH) nh = nw / aspect; else nw = nh * aspect;
+            // Kéo góc theo tỉ lệ: lấy hệ số phóng từ cả hai trục để không bị giật khi đổi trục trội.
+            var scale = ((d.w + dx) / Math.max(1, d.w) + (d.h + dy) / Math.max(1, d.h)) / 2;
+            if (!(scale > 0.05)) scale = 0.05;
+            var nw = d.w * scale, nh = d.h * scale;
             var minW = 140, minH = 100;
             if (nw < minW) { nw = Math.min(minW, maxW); nh = nw / aspect; }
             if (nh < minH) { nh = Math.min(minH, maxH); nw = nh * aspect; }
@@ -3339,7 +3352,7 @@
               }
               layoutFloat(st.float);
             }
-            if (!st.float.kbSaved && st.float.scene) {
+            if (!st.floatResize && !st.float.kbSaved && st.float.scene) {
               var curAspect = st.float.w / st.float.h;
               var wantAspect = contentAspectFor(st.float);
               if (wantAspect > 0 && Math.abs(curAspect - wantAspect) > 0.06) {
@@ -3533,7 +3546,7 @@
 
   // ---------------- bắt đầu ----------------
   try {
-    log("ChatHeads 1.8.8 on " + device.model + " (iOS " + device.system + ") floatPref=" + floatEnabled() +
+    log("ChatHeads 1.8.9 on " + device.model + " (iOS " + device.system + ") floatPref=" + floatEnabled() +
         " sceneManager=" + (sceneManager() ? "yes" : "none") +
         " hostContainer=" + (cls("_UISceneLayerHostContainerView") ? "yes" : "none") +
         " assertClass=" + (cls("RBSAssertion") ? "yes" : "none") +

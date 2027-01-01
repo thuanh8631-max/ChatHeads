@@ -1365,7 +1365,8 @@ if (require.main === module) {
     const g = resize._gestures.find(x => x._cls === "UIPanGestureRecognizer");
     const h = rt.hooks.find(h => h.cls === "UIWindow" && h.sel === "addGestureRecognizer:");
     const before = fw._frame.slice();
-    const fire = (state, dx, dy) => { g._state = state; g._trans = [dx, dy]; h.fn(wrap(fw), () => {}, wrap(g)); };
+    const loc0 = [fw._frame[2] - 20, fw._frame[3] - 20];
+    const fire = (state, dx, dy) => { g._state = state; g._loc = [loc0[0] + dx, loc0[1] + dy]; h.fn(wrap(fw), () => {}, wrap(g)); };
     fire(1, 0, 0);
     fire(2, 40, 60);
     fire(3, 40, 60);
@@ -1539,7 +1540,8 @@ if (require.main === module) {
     const resize = panViews.find(v => v._frame[1] > 50);
     const g = resize._gestures.find(x => x._cls === "UIPanGestureRecognizer");
     const h = rt.hooks.find(h => h.cls === "UIWindow" && h.sel === "addGestureRecognizer:");
-    const fire = (state, dx, dy) => { g._state = state; g._trans = [dx, dy]; h.fn(wrap(fw), () => {}, wrap(g)); };
+    const loc0 = [fw._frame[2] - 20, fw._frame[3] - 20];
+    const fire = (state, dx, dy) => { g._state = state; g._loc = [loc0[0] + dx, loc0[1] + dy]; h.fn(wrap(fw), () => {}, wrap(g)); };
     fire(1, 0, 0);
     fire(2, 40, 0);
     fire(3, 40, 0);

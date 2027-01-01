@@ -26,7 +26,8 @@ const rt = {
   firing: false,
   sighting: false,
   knocked: false,
-  knockTime: 0
+  knockTime: 0,
+  pose: 0
 };
 
 function makeObj(clsName) {
@@ -347,6 +348,7 @@ const fakeTools2 = { C: function (name, ...args) {
       if (nm === fakeMem("ForceUpdateRotation")) return 0x1000701Cn;
       if (nm === fakeMem("get_IsKnockDownFromPRI")) return 0x1000701Dn;
       if (nm === fakeMem("CalKnockDownRemainingTime")) return 0x1000701En;
+      if (nm === fakeMem("GetPhysXPose")) return 0x1000701Fn;
       const bIdx = BONE_METHOD_ADDRS.indexOf(nm);
       if (bIdx >= 0) return 0x10007200n + BigInt(bIdx);
       return 0n;
@@ -400,6 +402,11 @@ const fakeTools2 = { C: function (name, ...args) {
       if (fn === 0x1000701En) {                                     // CalKnockDownRemainingTime
         const a = 0x1001C030n;
         FVIEW.setInt32(foff(a + 0x10n), rt.knockTime, true);
+        return a;
+      }
+      if (fn === 0x1000701Fn) {                                     // GetPhysXPose
+        const a = 0x1001C040n;
+        FVIEW.setInt32(foff(a + 0x10n), rt.pose, true);
         return a;
       }
       if (fn === 0x10007001n) return 0x1000A000n;                   // camera
@@ -702,6 +709,15 @@ assert.strictEqual(rt.aimCalls, aimBeforeTime, "CalKnockDownRemainingTime > 0 b�
 rt.knockTime = 0;
 runTimers(rt.now + 500);
 assert.ok(rt.aimCalls > aimBeforeTime, "hết timer knock thì aimbot aim lại");
+// PhysXPose = 8 (EPHYSXPOSE_KNOCKDOWN) phải bỏ qua.
+rt.pose = 8;
+runTimers(rt.now + 200);
+const aimBeforePose = rt.aimCalls;
+runTimers(rt.now + 500);
+assert.strictEqual(rt.aimCalls, aimBeforePose, "GetPhysXPose=8 bỏ qua aim");
+rt.pose = 0;
+runTimers(rt.now + 500);
+assert.ok(rt.aimCalls > aimBeforePose, "pose thường thì aimbot aim lại");
 tapView(findByText(panel, "Bật AIMBOT")._superview);
 runTimers(rt.now + 100);
 

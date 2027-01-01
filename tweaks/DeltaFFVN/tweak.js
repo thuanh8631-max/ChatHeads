@@ -17,7 +17,7 @@
 (function () {
   "use strict";
 
-  var VERSION = "4.24";
+  var VERSION = "4.25";
   var LOG_ON = false;                   // tắt ghi log (bật lại bằng công tắc trong tab HỆ THỐNG)
   var TAG = 0x444C5441;                 // "DLTA"
   var ACCENT = [1.0, 0.34, 0.18];       // ember cam đỏ
@@ -1682,7 +1682,7 @@
     mBones: null, mHeadTF: 0n, mParent: 0n, boneReady: false, boneLayer: null, boneHidden: true,
     local: 0n, aimOrigin: null, aimTeam: -1,
     mSetAim: 0n, mLookRot: 0n, mTeam: 0n, mAimStart: 0n,
-    mIsFire: 0n, mIsSight: 0n, mForceRot: 0n, mIsKnock: 0n, mKnockTime: 0n,
+    mIsFire: 0n, mIsSight: 0n, mForceRot: 0n, mIsKnock: 0n, mKnockTime: 0n, mPose: 0n,
     fovView: null, fovLayer: null, fovHidden: true, fovRadius: -1
   };
 
@@ -1840,6 +1840,7 @@
       ESP.mForceRot = C("il2cpp_class_get_method_from_name", pc, mem("ForceUpdateRotation"), 0n);
       ESP.mIsKnock = C("il2cpp_class_get_method_from_name", pc, mem("get_IsKnockDownFromPRI"), 0n);
       ESP.mKnockTime = C("il2cpp_class_get_method_from_name", pc, mem("CalKnockDownRemainingTime"), 0n);
+      ESP.mPose = C("il2cpp_class_get_method_from_name", pc, mem("GetPhysXPose"), 0n);
       var qc = findClass(core, ["", "UnityEngine"], "Quaternion");
       if (!qc) qc = findClass(cs, ["", "UnityEngine"], "Quaternion");
       ESP.mLookRot = qc ? C("il2cpp_class_get_method_from_name", qc, mem("LookRotation"), 2n) : 0n;
@@ -1892,6 +1893,7 @@
           " aimStart=" + (ESP.mAimStart ? "yes" : "no") + " fire=" + (ESP.mIsFire ? "yes" : "no") +
           " scope=" + (ESP.mIsSight ? "yes" : "no") + " forceRot=" + (ESP.mForceRot ? "yes" : "no") +
           " knock=" + (ESP.mIsKnock ? "yes" : "no") + " knockTime=" + (ESP.mKnockTime ? "yes" : "no") +
+          " pose=" + (ESP.mPose ? "yes" : "no") +
           (bmiss.length ? " boneMiss=" + bmiss.join(",") : "") +
           " frameHook=" + (framed ? "yes" : "no"));
       return true;
@@ -2516,8 +2518,16 @@
     return (p && rd64(p + 0x10n)) ? p : 0n;
   }
 
-  function targetIsKnocked(pl) {
-    // Kiểm tra state trực tiếp trên Player trước: PRI flag có thể false với player khác.
+  function targetIsKnocked(pl, hp) {
+    // GetPhysXPose(): 8 = EPHYSXPOSE_KNOCKDOWN. Đây là pose hiện tại của Player.
+    var poseOk = false;
+    if (ESP.mPose) {
+      try {
+        var pb = rinv(ESP.mPose, pl, 0n);
+        if (pb) { poseOk = true; if (boxI32(pb) === 8) return true; }
+      } catch (eKnPose) {}
+    }
+    // Dự phòng: các field knock trực tiếp trên Player + PRI + timer.
     try {
       IL.C("memcpy", IL.A(IL.scr), pl + 0x13C8n, 2n);
       if (IL.u8[IL.scr] !== 0 || IL.u8[IL.scr + 1] !== 0) return true;
@@ -2532,6 +2542,8 @@
       var tb = rinv(ESP.mKnockTime, pl, 0n);
       if (tb && boxI32(tb) > 0) return true;
     }
+    // Chỉ dùng heuristic HP < 200 khi không đọc được PhysXPose.
+    if (!poseOk && hp > 0 && hp < 200) return true;
     return false;
   }
 
@@ -2727,7 +2739,7 @@
       var bones = (OPTS.bones && ESP.boneReady) ? readBones(pl) : null;
       var aimW = null;
       if (OPTS.aimbot) {
-        var skipKnock = !!(OPTS.skipKnock && targetIsKnocked(pl));
+        var skipKnock = !!(OPTS.skipKnock && targetIsKnocked(pl, hp));
         if (!skipKnock) {
           var part = OPTS.aimPart || 0;
           // Ngực lấy bone neck (spine cũ hơi thấp); nếu neck null thì fallback spine.

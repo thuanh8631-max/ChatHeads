@@ -16,13 +16,13 @@
   {
    "id": "com.tweakhay.deltaffvn",
    "name": "Delta FFVN",
-   "version": "4.24",
+   "version": "4.25",
    "author": "Trần Hữu Long",
-   "description": "Delta Client FFVN — menu nổi cho Free Fire VN: giao diện Delta Client, font Tektur nhúng, ESP bật/tắt từng phần (BOX, Tên, Số thứ tự, Máu, Khoảng cách, Line, Đếm địch). 4.24: bỏ chế độ BẮN+SCOPE, card BẬT FOV còn 3 chế độ bắn/scope/always; 4.23 nhận diện knock bằng field Player + timer; 4.19: aimbot lead/ForceUpdateRotation, card BẬT FOV, vòng FOV; 4.18 tab AIMBOT; 4.17 thêm bảng màu Xương/Khoảng cách; 4.16 ESP Xương vẽ mỗi khung 60Hz + đầu co đúng khi xa; 4.15 ESP Xương tay/chân 2 đoạn; 4.14 ESP Xương kiểu người que; 4.13 thêm ESP Xương (12 bone Player, 1 CAShapeLayer/path, mặc định tắt); 4.12 giữ lại nội dung tab khi đóng/mở menu — hết tụt FPS do mở/đóng nhiều lần; 4.11: tab MÀU 63 màu (7×9), lưới CALayer + 1 gesture/bảng, bỏ shadow panel; 4.10 thêm tab MÀU; 4.9 ESP Line có select vị trí TRÊN/GIỮA/DƯỚI (mặc định TRÊN); 4.8 sửa ESP mất trong training do so khớp exact class m_Match quá chặt; 4.7 thêm ESP Line (mặc định tắt) + bảng ĐỊCH top-center (mặc định bật); vẫn tắt log mặc định, cache UIColor/CGColor và chống crash il2cpp.",
+   "description": "4.25: nhận diện địch knock bằng GetPhysXPose()==8 (EPHYSXPOSE_KNOCKDOWN), fallback field/PRI/timer, HP<200 chỉ khi pose không đọc được; Delta Client FFVN — menu nổi cho Free Fire VN: giao diện Delta Client, font Tektur nhúng, ESP bật/tắt từng phần (BOX, Tên, Số thứ tự, Máu, Khoảng cách, Line, Đếm địch). 4.24: bỏ chế độ BẮN+SCOPE, card BẬT FOV còn 3 chế độ bắn/scope/always; 4.23 nhận diện knock bằng field Player + timer; 4.19: aimbot lead/ForceUpdateRotation, card BẬT FOV, vòng FOV; 4.18 tab AIMBOT; 4.17 thêm bảng màu Xương/Khoảng cách; 4.16 ESP Xương vẽ mỗi khung 60Hz + đầu co đúng khi xa; 4.15 ESP Xương tay/chân 2 đoạn; 4.14 ESP Xương kiểu người que; 4.13 thêm ESP Xương (12 bone Player, 1 CAShapeLayer/path, mặc định tắt); 4.12 giữ lại nội dung tab khi đóng/mở menu — hết tụt FPS do mở/đóng nhiều lần; 4.11: tab MÀU 63 màu (7×9), lưới CALayer + 1 gesture/bảng, bỏ shadow panel; 4.10 thêm tab MÀU; 4.9 ESP Line có select vị trí TRÊN/GIỮA/DƯỚI (mặc định TRÊN); 4.8 sửa ESP mất trong training do so khớp exact class m_Match quá chặt; 4.7 thêm ESP Line (mặc định tắt) + bảng ĐỊCH top-center (mặc định bật); vẫn tắt log mặc định, cache UIColor/CGColor và chống crash il2cpp.",
    "section": "Free Fire",
    "app": "com.garena.ffvn",
-   "file": "packages/com.tweakhay.deltaffvn-4.24.json",
-   "sha256": "319a39b7ed9dcea5dbc0d54a090c9d3b73c69bc45775df6de1e1b07425ef51e9",
+   "file": "packages/com.tweakhay.deltaffvn-4.25.json",
+   "sha256": "28a245fcaedd1d7e3782bf1cdef88fcbc96787e814335f03d9d7109b3e4d5b20",
    "icon": "icons/com.tweakhay.deltaffvn.png"
   }
  ],

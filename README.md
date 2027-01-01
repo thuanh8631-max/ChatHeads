@@ -222,6 +222,11 @@ SpringBoard.
     `IsKnockedDownBleed` (`0x13C8`), `IsKnockDownBleedingFromGS` (`0x13C9`), `IsFrozenKnockDown`
     (`0xE8`), và `CalKnockDownRemainingTime() > 0`; có một trong các điều kiện đó là bỏ aim.
     Log ESP thêm `knockTime=yes/no`.
+  - **4.25:** nhận diện knock bằng `GetPhysXPose() == 8` (`EPHYSXPOSE_KNOCKDOWN`) — pose hiện tại
+    của Player; đây là tín hiệu chính. Vẫn giữ các field `IsKnockedDownBleed`/`IsFrozenKnockDown`,
+    `get_IsKnockDownFromPRI` và `CalKnockDownRemainingTime` làm dự phòng. Nếu `GetPhysXPose` không
+    đọc được thì mới fallback heuristic `HP > 0 && HP < 200`; không dùng HP khi pose đọc được để
+    tránh bỏ qua địch thường đang bị bắn dưới 200 máu. Log ESP thêm `pose=yes/no`.
   - **4.24:** bỏ chế độ `BẮN+SCOPE` trong card BẬT FOV; còn 3 chế độ `KHI BẮN / KHI SCOPE /
     LUÔN LUÔN`. Chế độ `KHI BẮN` chỉ đọc `IsFiring`, `KHI SCOPE` chỉ đọc `get_IsSighting`.
   - **Tắt ghi log mặc định:** `logd` không ghi gì khi `LOG_ON=false` nên không có dòng log nào,

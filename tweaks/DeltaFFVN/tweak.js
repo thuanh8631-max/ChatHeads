@@ -371,10 +371,12 @@
     try { mem = __memory; base = __address; } catch (e) {}
     if (!mem || base === undefined) return null;
     var size = mem.byteLength - 0x4000;            // trang cuối là sổ ghi lời gọi của jinsb
+    // __address của jinsb là một số (double), không phải BigInt: đổi một lần rồi cộng bằng BigInt.
+    var B = (typeof base === "bigint") ? base : BigInt(Math.round(Number(base)));
     IL = {
       t: t, C: t.C, dv: new DataView(mem), u8: new Uint8Array(mem),
-      base: base, scr: size - 0x8000,              // 32 KB nháp ở cuối vùng nhớ
-      A: function (off) { return base + BigInt(off); }
+      base: B, scr: size - 0x8000,                 // 32 KB nháp ở cuối vùng nhớ
+      A: function (off) { return B + BigInt(off); }
     };
     return IL;
   }

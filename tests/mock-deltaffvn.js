@@ -287,6 +287,8 @@ function fakeC(name, ...args) {
 put64(0x10006100n + 0xE0n, 0x1000A000n);          // CameraControllerManager
 put64(0x1000A010n, 0x1000A100n);                  // camera.m_CachedPtr (camera còn sống)
 put64(0x1000A210n, 0x1000A300n);                  // camera.transform.m_CachedPtr
+put64(0x10009000n + 0x10n, 0x1000B900n);          // player0.m_CachedPtr
+put64(0x1000E800n + 0x10n, 0x1000E900n);          // local.m_CachedPtr
 put64(0x10009000n + 0x58n, 0x1000B000n);          // player0.transform
 put64(0x1000B010n, 0x1000B100n);                  // transform.m_CachedPtr (transform còn sống)
 put64(0x1000B000n + 0x0n, 0xFFFFFF00n);           // (chỗ khác, không dùng)
@@ -343,7 +345,7 @@ const fakeTools2 = { C: function (name, ...args) {
       if (nm === fakeMem("SetAimRotation")) return 0x10007016n;
       if (nm === fakeMem("get_AimStartPostion")) return 0x10007018n;
       if (nm === fakeMem("LookRotation")) return 0x10007019n;
-      if (nm === fakeMem("get_IsFiringFromPRI")) return 0x1000701An;
+      if (nm === fakeMem("IsFiring")) return 0x1000701An;
       if (nm === fakeMem("get_IsSighting")) return 0x1000701Bn;
       if (nm === fakeMem("ForceUpdateRotation")) return 0x1000701Cn;
       if (nm === fakeMem("get_IsKnockDownFromPRI")) return 0x1000701Dn;
@@ -383,7 +385,7 @@ const fakeTools2 = { C: function (name, ...args) {
         FVIEW.setFloat32(foff(a + 0x1Cn), 1, true);
         return a;
       }
-      if (fn === 0x1000701An) {                                     // get_IsFiringFromPRI
+      if (fn === 0x1000701An) {                                     // IsFiring
         const a = 0x1001C000n;
         FVIEW.setUint8(foff(a + 0x10n), rt.firing ? 1 : 0);
         return a;
@@ -718,6 +720,15 @@ assert.strictEqual(rt.aimCalls, aimBeforePose, "GetPhysXPose=8 bỏ qua aim");
 rt.pose = 0;
 runTimers(rt.now + 500);
 assert.ok(rt.aimCalls > aimBeforePose, "pose thường thì aimbot aim lại");
+// Local Player bị huỷ (m_CachedPtr = 0) thì aimTick phải dừng, không gọi aim lên object cũ.
+FVIEW.setBigUint64(foff(0x1000E810n), 0n, true);
+runTimers(rt.now + 200);
+const aimBeforeDeadLocal = rt.aimCalls;
+runTimers(rt.now + 500);
+assert.strictEqual(rt.aimCalls, aimBeforeDeadLocal, "local.m_CachedPtr=0 thì không aim");
+FVIEW.setBigUint64(foff(0x1000E810n), 0x1000E900n, true);
+runTimers(rt.now + 500);
+assert.ok(rt.aimCalls > aimBeforeDeadLocal, "local còn sống thì aim lại");
 tapView(findByText(panel, "Bật AIMBOT")._superview);
 runTimers(rt.now + 100);
 

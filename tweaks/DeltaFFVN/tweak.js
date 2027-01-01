@@ -17,7 +17,7 @@
 (function () {
   "use strict";
 
-  var VERSION = "4.26";
+  var VERSION = "4.27";
   var LOG_ON = false;                   // tắt ghi log (bật lại bằng công tắc trong tab HỆ THỐNG)
   var TAG = 0x444C5441;                 // "DLTA"
   var ACCENT = [1.0, 0.34, 0.18];       // ember cam đỏ
@@ -1683,6 +1683,7 @@
     local: 0n, aimOrigin: null, aimTeam: -1,
     mSetAim: 0n, mLookRot: 0n, mTeam: 0n, mAimStart: 0n,
     mIsFire: 0n, mIsSight: 0n, mForceRot: 0n, mIsKnock: 0n, mKnockTime: 0n, mPose: 0n,
+    localFire: false, localSight: false, curGame: 0n, matchAt: 0, localReadyAt: 0,
     fovView: null, fovLayer: null, fovHidden: true, fovRadius: -1
   };
 
@@ -1835,8 +1836,8 @@
       ESP.mSetAim = C("il2cpp_class_get_method_from_name", pc, mem("SetAimRotation"), 2n);
       ESP.mTeam = C("il2cpp_class_get_method_from_name", pc, mem("get_TeamIndex"), 0n);
       ESP.mAimStart = C("il2cpp_class_get_method_from_name", pc, mem("get_AimStartPostion"), 0n);
-      // IsFiring() gọi GetWeaponOnHand() → crash khi không có weapon hợp lệ; đọc PRI state thay thế.
-      ESP.mIsFire = C("il2cpp_class_get_method_from_name", pc, mem("get_IsFiringFromPRI"), 0n);
+      // IsFiring() là nguồn firing chuẩn; chỉ gọi ở readTargets sau khi match/local đã hợp lệ + grace.
+      ESP.mIsFire = C("il2cpp_class_get_method_from_name", pc, mem("IsFiring"), 0n);
       ESP.mIsSight = C("il2cpp_class_get_method_from_name", pc, mem("get_IsSighting"), 0n);
       ESP.mForceRot = C("il2cpp_class_get_method_from_name", pc, mem("ForceUpdateRotation"), 0n);
       ESP.mIsKnock = C("il2cpp_class_get_method_from_name", pc, mem("get_IsKnockDownFromPRI"), 0n);
@@ -1853,7 +1854,8 @@
         return false;
       }
       ESP.mMatchGame = mgc;
-      ESP.gameCls = 0n; ESP.gameIsMatch = false;
+      ESP.gameCls = 0n; ESP.gameIsMatch = false; ESP.match = 0n;
+      ESP.curGame = 0n; ESP.localFire = false; ESP.localSight = false; ESP.matchAt = 0; ESP.localReadyAt = 0;
       ESP.root = cls("UIView").alloc().initWithFrame_([0, 0, st.sw, st.sh]);
       if (!ESP.root) return false;
       ESP.root.setBackgroundColor_(clearColor());
@@ -1910,6 +1912,7 @@
     ESP.countView = null; ESP.countLbl = null; ESP.countText = ""; ESP.countHidden = true;
     ESP.boneLayer = null; ESP.boneHidden = true; ESP.mBones = null; ESP.boneReady = false;
     ESP.local = 0n; ESP.aimOrigin = null; ESP.aimTeam = -1;
+    ESP.localFire = false; ESP.localSight = false; ESP.curGame = 0n; ESP.match = 0n; ESP.matchAt = 0; ESP.localReadyAt = 0;
     ESP.fovView = null; ESP.fovLayer = null; ESP.fovHidden = true; ESP.fovRadius = -1;
     ESP.boxes = [];
     ESP.targets = [];
@@ -2412,16 +2415,24 @@
   // cộng velocity lead giống ESP box/skeleton, rồi quay aim local về phía bone đã chọn.
   function aimTick(now, V, P, haveMat, cam) {
     if (!OPTS.aimbot || !ESP.local || !ESP.mSetAim || !haveMat) return;
+    if (!ESP.gameIsMatch || !ESP.match) return;
+    // Guard mỗi khung: game/match/local phải còn đúng; tránh SetAim/IsFiring trên object của trận cũ.
+    try {
+      var ilg = IL;
+      ilg.C("il2cpp_field_static_get_value", ESP.fGame, ilg.A(ilg.scr));
+      var cg = ilg.dv.getBigUint64(ilg.scr, true);
+      if (!cg || cg !== ESP.curGame) return;
+      var cm = rd64(cg + 0x90n);
+      if (!cm || cm !== ESP.match) return;
+      if (!rd64(ESP.local + 0x10n)) return;
+    } catch (eAimGuard) { return; }
     var mode = OPTS.aimMode === undefined ? 2 : (OPTS.aimMode | 0);
     if (mode < 0 || mode > 2) mode = 2;
+    // Firing/scope đọc ở nhịp readTargets (sau khi match/local hợp lệ) và cache lại.
     if (mode === 0) {
-      if (!ESP.mIsFire) return;
-      var fb = rinv(ESP.mIsFire, ESP.local, 0n);
-      if (!boxBool(fb)) return;
+      if (!ESP.localFire) return;
     } else if (mode === 1) {
-      if (!ESP.mIsSight) return;
-      var sb = rinv(ESP.mIsSight, ESP.local, 0n);
-      if (!boxBool(sb)) return;
+      if (!ESP.localSight) return;
     }
     var tg = ESP.targets || [];
     if (!tg.length) return;
@@ -2607,9 +2618,17 @@
   function readTargets(now) {
     var il = IL, C = il.C;
     ESP.camForTick = 0n;   // chỉ dùng camera vừa xác nhận trong lần đọc này
+    ESP.localFire = false; ESP.localSight = false;
     C("il2cpp_field_static_get_value", ESP.fGame, il.A(il.scr));
     var game = il.dv.getBigUint64(il.scr, true);
-    if (!game) { ESP.targets = []; ESP.camPick = 0n; ESP.camAt = 0; return "game=0"; }
+    ESP.curGame = game;
+    if (!game) {
+      ESP.targets = []; ESP.camPick = 0n; ESP.camAt = 0;
+      ESP.gameIsMatch = false; ESP.gameCls = 0n; ESP.match = 0n; ESP.matchAt = 0;
+      ESP.local = 0n; ESP.aimOrigin = null; ESP.localReadyAt = 0;
+      ESP.localFire = false; ESP.localSight = false;
+      return "game=0";
+    }
     // CurrentGame là BaseGame: ở lobby nó là FrontEndGame (0x90 = postEffect), không phải
     // MatchGame (0x90 = m_Match). Không kiểm tra class thì sẽ đọc postEffect làm m_Match rồi
     // gọi ICECFHAFBJC trên object sai → crash trong Unity (EXC_BAD_ACCESS).
@@ -2623,22 +2642,48 @@
         ESP.gameIsMatch = !!(ma || mb2);
       }
     }
-    if (!ESP.gameIsMatch) { ESP.targets = []; ESP.camPick = 0n; ESP.camAt = 0; return "not-match"; }
+    if (!ESP.gameIsMatch) {
+      ESP.targets = []; ESP.camPick = 0n; ESP.camAt = 0;
+      ESP.match = 0n; ESP.matchAt = 0;
+      ESP.local = 0n; ESP.aimOrigin = null; ESP.localReadyAt = 0;
+      ESP.localFire = false; ESP.localSight = false;
+      return "not-match";
+    }
     var match = rd64(game + 0x90n);
-    if (!match) { ESP.targets = []; return "match=0"; }
+    if (!match) {
+      ESP.targets = []; ESP.match = 0n; ESP.matchAt = 0;
+      ESP.local = 0n; ESP.aimOrigin = null; ESP.localReadyAt = 0;
+      ESP.localFire = false; ESP.localSight = false;
+      return "match=0";
+    }
     // Đổi trận: bỏ cache tên/HP theo con trỏ player cũ (con trỏ có thể bị tái sử dụng).
     if (match !== ESP.match) {
       ESP.match = match;
+      ESP.matchAt = now;
       ESP.names = {};
       ESP.maxhps = {};
       ESP.camPick = 0n; ESP.camAt = 0;
+      ESP.local = 0n; ESP.aimOrigin = null; ESP.localReadyAt = 0;
+      ESP.localFire = false; ESP.localSight = false;
     }
     var list = rinv(ESP.mList, match, 0n);
-    if (!list) { ESP.targets = []; return "list=0"; }
+    if (!list) {
+      ESP.targets = []; ESP.local = 0n; ESP.aimOrigin = null; ESP.localReadyAt = 0;
+      ESP.localFire = false; ESP.localSight = false;
+      return "list=0";
+    }
     var items = rd64(list + 0x10n);
     var n = rd32(list + 0x18n);
-    if (!(n > 0)) { ESP.targets = []; return "n=0"; }
-    if (!items) { ESP.targets = []; return "items=0"; }
+    if (!(n > 0)) {
+      ESP.targets = []; ESP.local = 0n; ESP.aimOrigin = null; ESP.localReadyAt = 0;
+      ESP.localFire = false; ESP.localSight = false;
+      return "n=0";
+    }
+    if (!items) {
+      ESP.targets = []; ESP.local = 0n; ESP.aimOrigin = null; ESP.localReadyAt = 0;
+      ESP.localFire = false; ESP.localSight = false;
+      return "items=0";
+    }
     if (n > 60) n = 60;
 
     // Camera: dò lại tối đa 2 lần/giây (allCameras + diện tích pixel khá tốn).
@@ -2661,11 +2706,20 @@
       var cm = rinv(ESP.mCamMain, 0n, 0n);
       if (cm && rd64(cm + 0x10n)) { cam = cm; ESP.camPick = cm; }
     }
-    if (!cam) { ESP.targets = []; return "cam=0"; }
+    if (!cam) {
+      ESP.targets = []; ESP.local = 0n; ESP.aimOrigin = null; ESP.localReadyAt = 0;
+      ESP.localFire = false; ESP.localSight = false;
+      return "cam=0";
+    }
 
     var local = 0n;
     if (ESP.mLocal) { var lb = rinv(ESP.mLocal, match, 0n); if (lb) local = lb; }
+    var prevLocal = ESP.local;
+    if (local !== prevLocal) ESP.localReadyAt = local ? (now + 500) : 0;
     ESP.local = local;
+    if (!local) {
+      ESP.localReadyAt = 0; ESP.localFire = false; ESP.localSight = false;
+    }
     ESP.aimOrigin = null; ESP.aimTeam = -1;
     if (OPTS.aimbot && local) {
       var origin = null;
@@ -2683,6 +2737,23 @@
         if (lpb) { var lwp = boxVec3(lpb); origin = [lwp[0], lwp[1] + 1.55, lwp[2]]; }
       }
       ESP.aimOrigin = origin;
+    }
+    // Chỉ đọc firing/scope sau khi match/local đã ổn định (tránh dùng weapon stale lúc đổi trận).
+    if (OPTS.aimbot && local && rd64(local + 0x10n) &&
+        now >= (ESP.matchAt || 0) + 1000 && now >= (ESP.localReadyAt || 0)) {
+      var localSafe = true;
+      if (ESP.mHP) {
+        var lhpb = rinv(ESP.mHP, local, 0n);
+        if (lhpb && boxI32(lhpb) <= 0) localSafe = false;
+      }
+      var fireMode = OPTS.aimMode === undefined ? 2 : (OPTS.aimMode | 0);
+      if (localSafe && fireMode === 0 && ESP.mIsFire) {
+        var lfb = rinv(ESP.mIsFire, local, 0n);
+        if (lfb) ESP.localFire = boxBool(lfb);
+      } else if (localSafe && fireMode === 1 && ESP.mIsSight) {
+        var lsb = rinv(ESP.mIsSight, local, 0n);
+        if (lsb) ESP.localSight = boxBool(lsb);
+      }
     }
     // Projection đổi rất ít: đọc ở đây, dùng cho cả 2 khung.
     if (ESP.mProj) {

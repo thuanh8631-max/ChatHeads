@@ -232,6 +232,14 @@ SpringBoard.
     đổi vũ khí, chết/knock...) sẽ dereference con trỏ xấu `0xffffffff001acb04` → SIGSEGV ở main
     thread. Đổi sang đọc `get_IsFiringFromPRI()` (state từ PRI, không đụng weapon). `KHI SCOPE` vẫn
     dùng `get_IsSighting()`. Không còn gọi `IsFiring()` ở bất kỳ đâu.
+  - **4.27:** `get_IsFiringFromPRI` trả false nên `KHI BẮN` không chạy; quay lại `IsFiring()` nhưng
+    chỉ gọi ở nhịp đọc target 33 Hz sau khi đã xác nhận đang trong trận và `local` mới, kèm grace
+    1 giây sau khi đổi match / 500 ms sau khi local đổi, kiểm tra `m_CachedPtr` và HP local. Khi
+    rời trận (`not-match`/game=0/match=0) xoá `ESP.local`, `localFire/localSight`, `match`; mỗi
+    khung `aimTick` kiểm tra lại `GameFacade.CurrentGame` + match + local còn sống trước khi
+    `SetAimRotation`. Nguyên nhân crash cũ: `IsFiring()` bị gọi 60 Hz trên local/weapon của trận
+    cũ vì `readTargets` không xoá `ESP.local` khi rời trận và `aimTick` không kiểm tra match; vào
+    trận mới local/weapon chưa khởi tạo xong cũng bị gọi. Log vẫn có `fire=yes/no`.
   - **4.24:** bỏ chế độ `BẮN+SCOPE` trong card BẬT FOV; còn 3 chế độ `KHI BẮN / KHI SCOPE /
     LUÔN LUÔN`. Chế độ `KHI BẮN` chỉ đọc `IsFiring`, `KHI SCOPE` chỉ đọc `get_IsSighting`.
   - **Tắt ghi log mặc định:** `logd` không ghi gì khi `LOG_ON=false` nên không có dòng log nào,

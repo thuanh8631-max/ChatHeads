@@ -17,7 +17,7 @@
 (function () {
   "use strict";
 
-  var VERSION = "2.2";
+  var VERSION = "2.3";
   var TAG = 0x444C5441;                 // "DLTA"
   var ACCENT = [1.0, 0.32, 0.16];       // cam đỏ
   var ROW_H = 44;
@@ -1000,7 +1000,7 @@
       var tanHalf = Math.tan(fov * Math.PI / 360);
       if (!(tanHalf > 0.05)) tanHalf = 0.5;
       var drawn = 0, cNoTr = 0, cNoPos = 0, cNoSb = 0, cSz = 0, cOff = 0, cSmall = 0, cHp = 0;
-      var first = "";
+      var firstW = "", firstS = "";
       for (var i = 0; i < n; i++) {
         var pl = rd64(items + 0x20n + BigInt(i) * 8n);
         if (!pl) continue;
@@ -1014,7 +1014,7 @@
           if (!pb) { cNoPos++; continue; }
         }
         var wx = boxF32(pb), wy = boxF32(pb, 4), wz = boxF32(pb, 8);
-        if (!first) first = "w=" + wx.toFixed(1) + "," + wy.toFixed(1) + "," + wz.toFixed(1);
+        if (!firstW) firstW = wx.toFixed(1) + "," + wy.toFixed(1) + "," + wz.toFixed(1);
         il.dv.setFloat32(il.scr + 0x100, wx, true);
         il.dv.setFloat32(il.scr + 0x104, wy, true);
         il.dv.setFloat32(il.scr + 0x108, wz, true);
@@ -1024,8 +1024,7 @@
         var sb = C("il2cpp_runtime_invoke", ESP.mW2S, cam, il.A(il.scr + 0x140), 0n);
         if (!sb) { cNoSb++; continue; }
         var sx = boxF32(sb), sy = boxF32(sb, 4), sz = boxF32(sb, 8);
-        if (!first) first = "w=" + wx.toFixed(1) + "," + wy.toFixed(1) + "," + wz.toFixed(1) +
-                             " s=" + sx.toFixed(1) + "," + sy.toFixed(1) + "," + sz.toFixed(2);
+        if (!firstS) firstS = sx.toFixed(1) + "," + sy.toFixed(1) + "," + sz.toFixed(2);
         if (!(sz > 0.05)) { cSz++; continue; }
         var x = sx / scale;
         var y = st.sh - sy / scale;
@@ -1075,8 +1074,9 @@
       espHide(drawn);
       espSay("n=" + n + " drawn=" + drawn + " noTr=" + cNoTr + " noPos=" + cNoPos + " noSb=" + cNoSb +
              " sz=" + cSz + " off=" + cOff + " small=" + cSmall + " hp=" + cHp +
-             (first ? " first " + first : "") + " scale=" + scale + " fov=" + fov.toFixed(0) +
-             " local=" + (local ? "yes" : "no") + " cam=" + cam + " pix=" + pixW + "x" + pixH +
+             " w=" + (firstW || "-") + " s=" + (firstS || "-") +
+             " scale=" + scale + " fov=" + fov.toFixed(0) + " local=" + (local ? "yes" : "no") +
+             " cam=" + cam + " pix=" + pixW + "x" + pixH +
              " ccm=" + (ESP.mGameCam ? "yes" : "no"));
     } catch (e) { logOnce("esp", "DeltaFFVN: ESP tick: " + errText(e)); }
   }

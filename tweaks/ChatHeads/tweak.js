@@ -1926,7 +1926,9 @@
     if (contentLandscape === refLandscape) { nW = ref[0]; nH = ref[1]; }
     else { nW = ref[1]; nH = ref[0]; }
     var baseW = nW, baseH = nH;
-    var autoAngle = (co >= 3) ? (angleFor(st.orientation) - angleFor(co)) : 0;
+    var autoAngle = 0;
+    if (co >= 3) autoAngle = angleFor(st.orientation) - angleFor(co);
+    else if (co === 2) autoAngle = Math.PI;
     var angle = autoAngle + ((f.manualRotation || 0) % 360) * Math.PI / 180;
     var c = Math.cos(angle), s = Math.sin(angle);
     var boxW = Math.abs(c) > 0.5 ? baseW : baseH;
@@ -1949,15 +1951,19 @@
   function contentBaseSize(f) {
     var co = contentOrientationFor(f.scene);
     var ref = f.ref;
-    var contentLandscape = co >= 3, refLandscape = ref[0] > ref[1];
-    var nW, nH;
-    if (contentLandscape === refLandscape) { nW = ref[0]; nH = ref[1]; }
-    else { nW = ref[1]; nH = ref[0]; }
-    return [nW, nH];
+    var refLandscape = ref[0] > ref[1];
+    var wantLandscape;
+    if (co >= 3) wantLandscape = st.orientation >= 3;   // app ngang: khung theo hướng thiết bị
+    else wantLandscape = false;                          // app dọc: khung dọc
+    return (refLandscape === wantLandscape) ? [ref[0], ref[1]] : [ref[1], ref[0]];
   }
   function contentAspectFor(f) {
     var bs = contentBaseSize(f);
-    var odd = (((f.manualRotation || 0) % 180) === 90);
+    var auto = 0;
+    if (f.contentOrientation >= 3) auto = angleFor(st.orientation) - angleFor(f.contentOrientation);
+    else if (f.contentOrientation === 2) auto = Math.PI;
+    var total = auto + ((f.manualRotation || 0) % 360) * Math.PI / 180;
+    var odd = Math.abs(Math.cos(total)) < 0.5;
     return odd ? bs[1] / bs[0] : bs[0] / bs[1];
   }
   // Đặt lại kích thước cửa sổ theo đúng tỉ lệ nội dung app (giữ diện tích cũ) để không còn khoảng
@@ -2010,7 +2016,9 @@
   }
   function panelIsRotated(f) {
     var co = (f && f.contentOrientation) || st.orientation;
-    return (co >= 3) && !st.winLandscape;      // nội dung ngang trong cửa sổ dọc
+    // Chỉ xoay root khi scene cửa sổ bị xoay so với thiết bị. Nếu thiết bị cũng dọc mà app
+    // tự ép nội dung ngang, root/header vẫn đứng yên và chỉ nội dung app được bù góc.
+    return (co >= 3) && !st.winLandscape && !st.windowFollows;
   }
   function screenDeltaToPanel(f, dx, dy) {
     if (!panelIsRotated(f)) return [dx, dy];
@@ -2410,7 +2418,7 @@
     f.lastOrientation = st.orientation;
     f.lastApplyTick = st.ticks;
     layoutFloat(f);
-    clampFloat(f);
+    fitFloatToContent(f);
     return f;
   }
 
@@ -3635,7 +3643,7 @@
 
   // ---------------- bắt đầu ----------------
   try {
-    log("ChatHeads 1.8.14 on " + device.model + " (iOS " + device.system + ") floatPref=" + floatEnabled() +
+    log("ChatHeads 1.8.15 on " + device.model + " (iOS " + device.system + ") floatPref=" + floatEnabled() +
         " sceneManager=" + (sceneManager() ? "yes" : "none") +
         " hostContainer=" + (cls("_UISceneLayerHostContainerView") ? "yes" : "none") +
         " assertClass=" + (cls("RBSAssertion") ? "yes" : "none") +

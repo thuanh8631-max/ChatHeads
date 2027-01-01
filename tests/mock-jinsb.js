@@ -1656,10 +1656,29 @@ if (require.main === module) {
     const fw = rt.windows.find(w => w._tag === 0x43484162);
     const holder = panelOf(fw).subviews[1];
     const cont = holder.subviews.find(v => v._cls === "_UISceneLayerHostContainerView");
+    assert.ok(fw._frame[2] > fw._frame[3] - 40, "cửa sổ vẫn ngang, không bị co thành dải dọc");
     assert.ok(Math.abs(cont._transform[0]) < 1e-6 && cont._transform[1] < 0, "nội dung xoay -90 khi game landscapeLeft");
     sc._settings._o = 4;
     advance(700);
     assert.ok(Math.abs(cont._transform[0]) < 1e-6 && cont._transform[1] > 0, "nội dung xoay +90 khi game landscapeRight");
+  });
+
+  test("game đổi landscapeLeft/Right trên máy ngang: nội dung bù 180, cửa sổ vẫn đúng", () => {
+    load();
+    const sc = newScene("vn.com.vng.zingalo");
+    openApp("vn.com.vng.zingalo");
+    rt.orientation = 3;
+    rt.windowLandscape = false;
+    rt.sceneOrientation = 1;
+    sc._settings._o = 3;
+    advance(700);
+    const fw = rt.windows.find(w => w._tag === 0x43484162);
+    const holder = panelOf(fw).subviews[1];
+    const cont = holder.subviews.find(v => v._cls === "_UISceneLayerHostContainerView");
+    assert.ok(cont._transform[0] > 0, "landscapeLeft: nội dung không xoay thêm");
+    sc._settings._o = 4;
+    advance(700);
+    assert.ok(cont._transform[0] < 0, "landscapeRight: nội dung bù 180°");
   });
 
   test("bong bóng có animation khi dựng và khi chạm", () => {

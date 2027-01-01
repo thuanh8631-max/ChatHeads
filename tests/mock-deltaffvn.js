@@ -437,6 +437,16 @@ fire(btnTap, 3, [10, 10]);
 runTimers(rt.now + 400);
 assert.strictEqual(rt.win._children.includes(panel), false, "bảng phải đóng khi chạm nút lần nữa");
 
+// --- mở/đóng lặp lại: nội dung cũ phải được tháo, panel không chồng thêm view (chống rò bộ nhớ)
+fire(btnTap, 3, [10, 10]); runTimers(rt.now + 100);
+const panelKids = panel._children.length;
+for (let i = 0; i < 5; i++) {
+  fire(btnTap, 3, [10, 10]); runTimers(rt.now + 100);
+  fire(btnTap, 3, [10, 10]); runTimers(rt.now + 400);
+}
+fire(btnTap, 3, [10, 10]); runTimers(rt.now + 100);
+assert.strictEqual(panel._children.length, panelKids, "mở/đóng nhiều lần không chồng thêm view vào panel");
+
 // --- nút sao chép log trong thanh trên (icon vẽ bằng CAShapeLayer, không còn chữ "⧉")
 const header = panel._children.find(v => v._frame[3] === 54);
 assert.ok(header, "có header");

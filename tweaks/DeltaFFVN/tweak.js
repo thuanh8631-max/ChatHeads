@@ -17,7 +17,7 @@
 (function () {
   "use strict";
 
-  var VERSION = "4.3";
+  var VERSION = "4.4";
   var TAG = 0x444C5441;                 // "DLTA"
   var ACCENT = [1.0, 0.34, 0.18];       // ember cam đỏ
   // Các mục trong menu. Mỗi mục là một switch; `apply(on)` (tuỳ chọn) chạy khi bật/tắt.
@@ -956,52 +956,66 @@
   function buildContent(slideDir) {
     var p = st.panel;
     if (!p) return;
-    var cw = p.w - RAIL_W - 28;
-    var ch = p.h - HEAD_H - FOOT_H - 20;
-    var c = cls("UIView").alloc().initWithFrame_([RAIL_W + 14, HEAD_H + 10, cw, ch]);
-    if (!c) return;
-    c.setBackgroundColor_(clearColor());
-    c.setUserInteractionEnabled_(true);
-    MENU.switches = {};
-    var cards = menuItems(MENU.tab);
-    // Chia 2 cột theo chiều cao ước tính (tham lam), mỗi cột xếp dọc.
-    var cols = [[], []], hs = [0, 0];
-    for (var i = 0; i < cards.length; i++) {
-      var ci = hs[0] <= hs[1] ? 0 : 1;
-      cols[ci].push(cards[i]);
-      hs[ci] += cardHeight(cards[i].items) + CARD_GAP;
-    }
-    var colW = Math.floor((cw - COL_GAP) / 2);
-    var views = [];
-    for (var k = 0; k < 2; k++) {
-      var y = 0;
-      for (var j = 0; j < cols[k].length; j++) {
-        var cv = drawCard(c, k * (colW + COL_GAP), y, colW, cols[k][j]);
-        if (cv) views.push(cv);
-        y += cardHeight(cols[k][j].items) + CARD_GAP;
-      }
-    }
-    p.view.addSubview_(c);
-    MENU.content = c;
-    // Chuyển tab: nội dung trượt nhẹ + thẻ hiện so le.
+    MENU.buildingContent = true;   // gesture tạo trong đây là của nội dung, sẽ dọn khi đổi tab/đóng
     try {
-      if (slideDir) caAnim(c, "transform.translation.x", slideDir, 0, 0.22, "easeOut", "delta.content");
-      for (var q = 0; q < views.length; q++) {
-        (function (view, idx) {
-          try { view.setAlpha_(0); } catch (eA) {}
-          after(0.03 + idx * 0.045, guard("menu.reveal", function () {
-            try { view.setAlpha_(1); } catch (eB) {}
-            fadeSlide(view, 0, 8, 0.26);
-          }));
-        })(views[q], q);
+      var cw = p.w - RAIL_W - 28;
+      var ch = p.h - HEAD_H - FOOT_H - 20;
+      var c = cls("UIView").alloc().initWithFrame_([RAIL_W + 14, HEAD_H + 10, cw, ch]);
+      if (!c) return;
+      c.setBackgroundColor_(clearColor());
+      c.setUserInteractionEnabled_(true);
+      MENU.switches = {};
+      var cards = menuItems(MENU.tab);
+      // Chia 2 cột theo chiều cao ước tính (tham lam), mỗi cột xếp dọc.
+      var cols = [[], []], hs = [0, 0];
+      for (var i = 0; i < cards.length; i++) {
+        var ci = hs[0] <= hs[1] ? 0 : 1;
+        cols[ci].push(cards[i]);
+        hs[ci] += cardHeight(cards[i].items) + CARD_GAP;
       }
-    } catch (eR) {}
-    MENU.slideDir = slideDir || 0;
+      var colW = Math.floor((cw - COL_GAP) / 2);
+      var views = [];
+      for (var k = 0; k < 2; k++) {
+        var y = 0;
+        for (var j = 0; j < cols[k].length; j++) {
+          var cv = drawCard(c, k * (colW + COL_GAP), y, colW, cols[k][j]);
+          if (cv) views.push(cv);
+          y += cardHeight(cols[k][j].items) + CARD_GAP;
+        }
+      }
+      p.view.addSubview_(c);
+      MENU.content = c;
+      // Chuyển tab: nội dung trượt nhẹ + thẻ hiện so le.
+      try {
+        if (slideDir) caAnim(c, "transform.translation.x", slideDir, 0, 0.22, "easeOut", "delta.content");
+        for (var q = 0; q < views.length; q++) {
+          (function (view, idx) {
+            try { view.setAlpha_(0); } catch (eA) {}
+            after(0.03 + idx * 0.045, guard("menu.reveal", function () {
+              try { view.setAlpha_(1); } catch (eB) {}
+              fadeSlide(view, 0, 8, 0.26);
+            }));
+          })(views[q], q);
+        }
+      } catch (eR) {}
+      MENU.slideDir = slideDir || 0;
+    } finally {
+      MENU.buildingContent = false;
+    }
+  }
+
+  // Xoá các gesture của nội dung cũ (view đã tháo) để không giữ view/closure trong bộ nhớ.
+  function purgeContentGestures() {
+    for (var id in st.gestures) {
+      var rec = st.gestures[id];
+      if (rec && rec.tmp) delete st.gestures[id];
+    }
   }
 
   function refreshContent(slideDir) {
     if (!st.panel) return;
     if (MENU.content) { try { MENU.content.removeFromSuperview(); } catch (e) {} MENU.content = null; }
+    purgeContentGestures();
     buildContent(slideDir);
   }
 
@@ -1451,6 +1465,9 @@
       ESP.maxhps = {};
       ESP.camPick = 0n;
       ESP.camAt = 0;
+      ESP.anyOff = false;
+      ESP.rootW = 0; ESP.rootH = 0;
+      ESP.perfAt = Date.now(); ESP.perfN = 0; ESP.perfMs = 0; ESP.perfMax = 0;
       ESP.on = true;
       var framed = installFrameHook();
       ESP.timer = framed ? null : startFrameLoop();
@@ -1486,12 +1503,8 @@
     lay.setBorderWidth_(1.2);
     lay.setBorderColor_(rgb(1, 0.24, 0.22, 0.95).CGColor());
     lay.setMasksToBounds_(false);
-    try {
-      lay.setShadowColor_(rgb(0, 0, 0, 1).CGColor());
-      lay.setShadowOpacity_(0.55);
-      lay.setShadowRadius_(2);
-      lay.setShadowOffset_([0, 0]);
-    } catch (eS) {}
+    // Không đặt bóng đổ (shadow) cho khung: shadow đổi theo frame mỗi khung buộc GPU vẽ lại
+    // offscreen liên tục, là một nguồn nóng máy/tụt FPS khi ESP chạy 60 Hz.
 
     // Thanh máu bên trái: nền tối, phần máu màu xanh lá -> đỏ khi thấp.
     var hbg = cls("UIView").alloc().initWithFrame_([-7, 0, 3, 0]);
@@ -1588,15 +1601,29 @@
   // In tóm tắt 1,5 giây/lần để biết ESP dừng ở đâu (game, match, danh sách, camera, số khung vẽ).
   function espSay(what) {
     var now = Date.now();
-    if (now - (ESP.lastLog || 0) < 1500) return;
+    if (now - (ESP.lastLog || 0) < 1500) return false;
     ESP.lastLog = now;
     logd("DeltaFFVN: ESP " + what);
     setStatus("ESP " + what);
+    return true;
+  }
+
+  // Tóm tắt chi phí vòng ESP (Hz, ms/khung, max) để đo trên máy thật, không cần Instruments.
+  function espPerfText() {
+    var n = ESP.perfN || 0, ms = ESP.perfMs || 0;
+    var secs = Math.max(0.05, (Date.now() - (ESP.perfAt || 0)) / 1000);
+    return " tick=" + (n / secs).toFixed(0) + "hz cost=" + (n ? (ms / n).toFixed(2) : "0") +
+           "ms max=" + (ESP.perfMax || 0) + "ms";
   }
 
   function espHide(from) {
     for (var i = from; i < ESP.boxes.length; i++) {
-      try { ESP.boxes[i].view.setHidden_(true); } catch (e) {}
+      var b = ESP.boxes[i];
+      if (!b || !b.view) continue;
+      if (b.h_box !== true) {
+        b.h_box = true;   // đồng bộ cache với putView để lần vẽ lại không bị kẹt hidden
+        try { b.view.setHidden_(true); } catch (e) {}
+      }
     }
   }
 
@@ -1725,14 +1752,17 @@
       var wp = boxVec3(pb);
       var wx = wp[0], wy = wp[1], wz = wp[2];
       if (!firstW) firstW = wx.toFixed(1) + "," + wy.toFixed(1) + "," + wz.toFixed(1);
-      var hp = 0, hpOk = false;
-      if (ESP.mHP) {
-        var hb = C("il2cpp_runtime_invoke", ESP.mHP, pl, 0n, 0n);
-        if (hb) { hp = boxI32(hb); hpOk = true; }
-      }
-      if (hpOk && hp <= 0) { cHp++; continue; }
       var pk = String(pl);
       var prevT = old[pk];
+      // HP đọc chậm hơn vị trí (10 Hz là đủ để thanh máu nhảy đúng nhịp bị bắn): mỗi lần gọi
+      // il2cpp_runtime_invoke đều cấp phát object hộp trên heap game → giảm hẳn rác GC.
+      var hp = prevT && prevT.hpOk ? prevT.hp : 0, hpOk = !!(prevT && prevT.hpOk);
+      var hpAt = prevT ? (prevT.hpAt || 0) : 0;
+      if (ESP.mHP && (!hpOk || now - hpAt >= 100)) {
+        var hb = C("il2cpp_runtime_invoke", ESP.mHP, pl, 0n, 0n);
+        if (hb) { hp = boxI32(hb); hpOk = true; hpAt = now; }
+      }
+      if (hpOk && hp <= 0) { cHp++; continue; }
       var vx = 0, vy = 0, vz = 0;
       if (prevT) {
         var dt = Math.max(0.008, (now - prevT.t) / 1000);
@@ -1746,12 +1776,26 @@
         }
       }
       next.push({ pl: pk, wx: wx, wy: wy, wz: wz, vx: vx, vy: vy, vz: vz, t: now,
-                  hp: hp, hpOk: hpOk, maxhp: playerMaxHP(pl), name: playerName(pl) });
+                  hp: hp, hpOk: hpOk, hpAt: hpAt, maxhp: playerMaxHP(pl), name: playerName(pl) });
     }
     ESP.targets = next;
     ESP.camForTick = cam;
     return "n=" + n + " valid=" + next.length + " noTr=" + cNoTr + " noPos=" + cNoPos + " hp=" + cHp +
            " w=" + (firstW || "-") + " cam=" + cam;
+  }
+
+  // Gán hidden/frame có cache: UIKit chỉ bị gọi khi giá trị thực sự đổi.
+  // Khi ESP chạy 60 Hz, phần lớn view (bảng tên, ô số, thanh máu) đứng yên nên bỏ được
+  // hàng nghìn lời gọi ObjC/giây, giảm CPU và nhiệt.
+  function putView(view, box, key, hidden, x, y, w, h) {
+    if (!view) return;
+    var hk = "h_" + key, fk = "f_" + key;
+    if (box[hk] !== !!hidden) { box[hk] = !!hidden; try { view.setHidden_(!!hidden); } catch (eH) {} }
+    if (hidden) return;
+    var f = box[fk];
+    if (f && f[0] === x && f[1] === y && f[2] === w && f[3] === h) return;
+    box[fk] = [x, y, w, h];
+    try { view.setFrame_([x, y, w, h]); } catch (eF) {}
   }
 
   // Vẽ khung: chiếu lại world pos mỗi khung bằng ma trận camera MỚI (vừa đọc trong espTick).
@@ -1761,6 +1805,8 @@
     var outA = [0, 0, 0, 0], outB = [0, 0, 0, 0];
     var drawn = 0;
     var hs = st.sh, ws = st.sw;
+    var showBox = !!OPTS.box, showName = !!OPTS.name, showNum = !!OPTS.num;
+    var showHP = !!OPTS.hp, showDist = !!OPTS.dist;
     for (var i = 0; i < tg.length; i++) {
       var t = tg[i];
       if (!t) continue;
@@ -1781,70 +1827,55 @@
       var wpt = Math.max(6, hpt * 0.42);
       var box = espBox(drawn);
       if (!box) break;
-      box.view.setFrame_([sx - wpt / 2, sy - hpt, wpt, hpt]);
-      box.view.setHidden_(false);
-      // Từng phần theo công tắc riêng trong tab ESP.
-      if (box.lastBoxOn !== !!OPTS.box) {
-        box.lastBoxOn = !!OPTS.box;
-        try { box.view.layer().setBorderWidth_(OPTS.box ? 1.2 : 0); } catch (eB) {}
+      putView(box.view, box, "box", false, sx - wpt / 2, sy - hpt, wpt, hpt);
+      // Viền khung theo công tắc ESP BOX (chỉ đổi layer khi trạng thái đổi).
+      if (box.lastBoxOn !== showBox) {
+        box.lastBoxOn = showBox;
+        try { box.view.layer().setBorderWidth_(showBox ? 1.2 : 0); } catch (eB) {}
       }
       // Bảng tên nền đen trong suốt: ô số xanh + tên, căn giữa phía trên khung.
+      // Chữ chỉ set lại khi đổi tên (setText_ mỗi khung làm UILabel layout lại liên tục).
       if (box.plate) {
-        var showName = !!OPTS.name, showNum = !!OPTS.num;
         var nameTxt = t.name || "?";
-        if (box.name) {
-          if (box.lastName !== nameTxt) {
-            box.lastName = nameTxt;
-            box.lastNameW = Math.ceil(plateTextW(box.name, nameTxt, 10)) + 8;
-          }
-          box.name.setText_(nameTxt);
-          box.name.setHidden_(!showName);
+        if (box.name && box.lastName !== nameTxt) {
+          box.lastName = nameTxt;
+          box.lastNameW = Math.ceil(plateTextW(box.name, nameTxt, 10)) + 8;
+          box.f_name = null;   // plateTextW vừa đổi frame label, buộc putView đặt lại
         }
-        if (box.badge) box.badge.setHidden_(!showNum);
         if (box.num) {
-          var idxTxt = String(drawn + 1);
-          if (box.lastIdx !== idxTxt) { box.lastIdx = idxTxt; box.num.setText_(idxTxt); }
+          var idx = drawn + 1;
+          if (box.lastIdx !== idx) { box.lastIdx = idx; try { box.num.setText_(String(idx)); } catch (eN) {} }
         }
         var nameW = showName ? Math.max(20, box.lastNameW || 0) : 0;
         var badgeW = showNum ? 16 : 0;
         var plateW = nameW + badgeW;
-        if (plateW > 0) {
-          box.plate.setHidden_(false);
-          box.plate.setFrame_([-plateW / 2, -PLATE_H - 4, plateW, PLATE_H]);
-          if (box.badge) box.badge.setFrame_([0, 0, 16, PLATE_H]);
-          if (box.name) box.name.setFrame_([badgeW, 0, nameW, PLATE_H]);
-        } else {
-          box.plate.setHidden_(true);
-        }
+        putView(box.plate, box, "plate", plateW <= 0, -plateW / 2, -PLATE_H - 4, plateW, PLATE_H);
+        putView(box.badge, box, "badge", !showNum, 0, 0, 16, PLATE_H);
+        putView(box.name, box, "name", !showName, badgeW, 0, nameW, PLATE_H);
       }
-      // Khoảng cách: nằm dưới khung, căn giữa.
+      // Khoảng cách: nằm dưới khung, căn giữa; text chỉ đổi khi số mét đổi.
       if (box.dist) {
         var depth = outA[3];
-        var dtxt = depth < 100 ? depth.toFixed(0) + "m" : "";
-        if (box.lastDist !== dtxt) { box.lastDist = dtxt; box.dist.setText_(dtxt); }
-        var showDist = !!OPTS.dist && dtxt !== "";
-        box.dist.setHidden_(!showDist);
-        if (showDist) box.dist.setFrame_([-45, hpt + 3, 90, 13]);
+        var dm = depth < 100 ? Math.round(depth) : -1;
+        if (box.lastDistM !== dm) {
+          box.lastDistM = dm;
+          try { box.dist.setText_(dm < 0 ? "" : dm + "m"); } catch (eT) {}
+        }
+        putView(box.dist, box, "dist", !showDist || dm < 0, -45, hpt + 3, 90, 13);
       }
+      // Thanh máu bên trái.
       var frac = t.hp > 0 ? clamp(t.hp / t.maxhp, 0.04, 1) : 0;
-      var showHP = !!OPTS.hp;
-      if (box.hbg) {
-        box.hbg.setHidden_(!showHP);
-        if (showHP) box.hbg.setFrame_([-7, 0, 3, hpt]);
-      }
-      if (box.hfill) {
-        box.hfill.setHidden_(!showHP);
-        if (showHP) {
-          box.hfill.setFrame_([-7, hpt * (1 - frac), 3, Math.max(1, hpt * frac)]);
-          var band = frac > 0.5 ? 0 : frac > 0.25 ? 1 : 2;
-          if (box.lastBand !== band) {
-            box.lastBand = band;
-            try {
-              box.hfill.setBackgroundColor_(band === 0 ? rgb(0.35, 1.0, 0.45, 0.95)
-                                            : band === 1 ? rgb(1.0, 0.85, 0.25, 0.95)
-                                            : rgb(1.0, 0.28, 0.24, 0.95));
-            } catch (eF) {}
-          }
+      putView(box.hbg, box, "hbg", !showHP, -7, 0, 3, hpt);
+      putView(box.hfill, box, "hfill", !showHP, -7, hpt * (1 - frac), 3, Math.max(1, hpt * frac));
+      if (showHP) {
+        var band = frac > 0.5 ? 0 : frac > 0.25 ? 1 : 2;
+        if (box.lastBand !== band) {
+          box.lastBand = band;
+          try {
+            box.hfill.setBackgroundColor_(band === 0 ? rgb(0.35, 1.0, 0.45, 0.95)
+                                          : band === 1 ? rgb(1.0, 0.85, 0.25, 0.95)
+                                          : rgb(1.0, 0.28, 0.24, 0.95));
+          } catch (eF) {}
         }
       }
       drawn++;
@@ -1854,24 +1885,42 @@
   }
 
   // 60 Hz: mỗi khung đọc lại worldToCameraMatrix (1 lời gọi) rồi tự chiếu lại mọi người chơi.
-  // Danh sách người chơi + toạ độ thế giới đọc 30 Hz (mỗi 2 khung); projection cache 30 Hz.
+  // Danh sách + toạ độ thế giới đọc 30 Hz; HP 10 Hz; tắt hết thành phần thì vòng vẽ thoát ngay.
   function espTick() {
     if (!ESP.on) return;
+    var t0 = Date.now();
     try {
-      var now = Date.now();
+      var now = t0;
       var il = IL;
       if (!il) return;
+      // Tắt hết thành phần: không gọi il2cpp, không cập nhật UIKit.
+      if (!(OPTS.box || OPTS.name || OPTS.num || OPTS.hp || OPTS.dist)) {
+        if (ESP.anyOff !== true) {
+          ESP.anyOff = true;
+          ESP.targets = [];
+          espHide(0);
+          espSay("ẩn (tắt hết thành phần)");
+        }
+        return;
+      }
+      if (ESP.anyOff) { ESP.anyOff = false; ESP.lastRead = 0; }
       var C = il.C;
       var win = st.win || mainWindow();
       if (win && ESP.root) {
-        if (!attached(ESP.root)) win.addSubview_(ESP.root);
-        try { ESP.root.setFrame_([0, 0, st.sw, st.sh]); } catch (e0) {}
-        if (st.btn && attached(st.btn.view)) { try { win.bringSubviewToFront_(st.btn.view); } catch (eB) {} }
-        if (st.open && st.panel && attached(st.panel.view)) { try { win.bringSubviewToFront_(st.panel.view); } catch (eP) {} }
+        var raised = false;
+        if (!attached(ESP.root)) { win.addSubview_(ESP.root); raised = true; }
+        if (ESP.rootW !== st.sw || ESP.rootH !== st.sh) {
+          ESP.rootW = st.sw; ESP.rootH = st.sh;
+          try { ESP.root.setFrame_([0, 0, st.sw, st.sh]); } catch (e0) {}
+        }
+        if (raised) {   // chỉ nâng z-order khi mới gắn lại, tránh 2 lời gọi ObjC mỗi khung
+          if (st.btn && attached(st.btn.view)) { try { win.bringSubviewToFront_(st.btn.view); } catch (eB) {} }
+          if (st.open && st.panel && attached(st.panel.view)) { try { win.bringSubviewToFront_(st.panel.view); } catch (eP) {} }
+        }
       }
       ESP.tickN = (ESP.tickN || 0) + 1;
-      // Đọc lại danh sách/HP/toạ độ thế giới mỗi ~33 ms (30 Hz); chiếu vẫn chạy mỗi khung.
-      var heavy = !(now - (ESP.lastRead || 0) < 20);
+      // Đọc lại danh sách/toạ độ mỗi ~30 ms (33 Hz); HP đọc 10 Hz trong readTargets.
+      var heavy = !(now - (ESP.lastRead || 0) < 30);
       if (heavy) { ESP.lastRead = now; }
       var msg = null;
       if (heavy) msg = readTargets(now);
@@ -1889,7 +1938,16 @@
       var P = ESP.P || [];
       var haveMat = V.length === 16 && P.length === 16;
       var drawn = drawTargets(now, V, P, haveMat);
-      if (heavy && msg) espSay(msg + " mat=" + (haveMat ? "yes" : "no") + " drawn=" + drawn);
+
+      // Đo chi phí thật của vòng ESP (đưa vào log mỗi 1,5 s để theo dõi trên máy).
+      var spent = Date.now() - t0;
+      ESP.perfN = (ESP.perfN || 0) + 1;
+      ESP.perfMs = (ESP.perfMs || 0) + spent;
+      if (spent > (ESP.perfMax || 0)) ESP.perfMax = spent;
+      if (heavy && msg) {
+        var loggedIt = espSay(msg + " mat=" + (haveMat ? "yes" : "no") + " drawn=" + drawn + espPerfText());
+        if (loggedIt) { ESP.perfAt = Date.now(); ESP.perfN = 0; ESP.perfMs = 0; ESP.perfMax = 0; }
+      }
     } catch (e) { logOnce("esp", "DeltaFFVN: ESP tick: " + errText(e)); }
   }
 
@@ -1950,6 +2008,9 @@
     if (!st.panel) return;
     st.open = true;
     win.addSubview_(st.panel.view);
+    // Mở lại panel: tháo nội dung cũ (nếu có) trước khi dựng mới, tránh chồng view + rò bộ nhớ.
+    if (MENU.content) { try { MENU.content.removeFromSuperview(); } catch (eC) {} MENU.content = null; }
+    purgeContentGestures();
     buildContent(0);
     if (MENU.foot) {
       try { MENU.foot.setText_(ESP.status || (featureOn("esp") ? "ESP: đang chạy" : "ESP: tắt")); } catch (eF) {}
@@ -1983,7 +2044,8 @@
     try { g = G.alloc().initWithTarget_action_(win, "addGestureRecognizer:"); } catch (e) { g = null; }
     if (!g) return null;
     var id = "g" + (++gid);
-    st.gestures[id] = { g: g, h: handler };
+    // tmp: gesture của hàng/thẻ trong nội dung — xoá được khi đổi tab/đóng để giải phóng view.
+    st.gestures[id] = { g: g, h: handler, tmp: MENU.buildingContent === true };
     st.attaching = true;
     try { if (responds(view, "addGestureRecognizer:")) view.addGestureRecognizer_(g); } catch (e2) {}
     st.attaching = false;
@@ -2067,6 +2129,7 @@
   // ---------------- vòng làm mới ----------------
   function relayout() {
     if (st.panel) { closePanel(); st.panel = null; }
+    purgeContentGestures();
     placeButton();
   }
 
@@ -2129,6 +2192,7 @@
     st.btn = null;
     st.panel = null;
     st.drag = null;
+    st.gestures = {};   // view đã tháo hết: bỏ luôn registry gesture để không giữ view/closure
     if (st.timer) { try { st.timer(); } catch (e2) {} st.timer = null; }
   }
 
@@ -2139,6 +2203,7 @@
       refreshButton();
       if (st.panel) {
         var w = MENU.w, h = MENU.h;
+        purgeContentGestures();
         if (MENU.content) { try { MENU.content.removeFromSuperview(); } catch (eC) {} MENU.content = null; }
         if (st.panel.view) { try { st.panel.view.removeFromSuperview(); } catch (eP) {} }
         st.panel = null;

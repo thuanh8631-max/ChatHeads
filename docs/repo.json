@@ -5,12 +5,12 @@
   {
    "id": "com.tweakhay.chatheads",
    "name": "ChatHeads",
-   "version": "1.8.19",
+   "version": "1.8.20",
    "author": "Trần Hữu Long",
    "description": "Một bong bóng Ứng dụng nổi trên mọi app. Chạm bong bóng để mở cửa sổ nổi liệt kê tất cả app trong máy; chọn app nào thì app đó mở trong cửa sổ nổi dạng chat head (bo tròn 4 góc, kéo góc đổi kích thước, xoay ngang, gõ được bằng bàn phím thật và tự né bàn phím).",
    "section": "Floating Windows",
-   "file": "packages/com.tweakhay.chatheads-1.8.19.json",
-   "sha256": "75ecf8d998a280685dc454c7c1e9e73f31038dd7255e98af2cb4e884e05788da",
+   "file": "packages/com.tweakhay.chatheads-1.8.20.json",
+   "sha256": "af45945dfcefa8093f082db1b8e45bd3d22daaddeddb603bd0c1fb28ae1767a9",
    "icon": "icons/com.tweakhay.chatheads.png"
   }
  ],

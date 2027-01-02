@@ -242,7 +242,10 @@
     launcherWin: null,         // cửa sổ chọn ứng dụng dùng lại
     favorites: [],             // bundle ID ứng dụng đã ghim
     recent: [],                // bundle ID ứng dụng mở gần đây
-    listsLoaded: false
+    listsLoaded: false,
+    lang: "vi",                // ngôn ngữ giao diện tweak: "vi" | "en"
+    langLoaded: false,
+    langChosen: false
   };
   var logged = {};
 
@@ -2101,6 +2104,7 @@
     } catch (e0) {}
     layoutFloatContent(f);
     if (f.launcher) layoutLauncherGrid(f);
+    if (f.launcher && f.langPop) layoutLanguagePopup(f);
     if (f.placeholder) { try { f.placeholder.setFrame_([0, 0, f.w, f.h]); } catch (e1) {} }
     placeFloat(f);
   }
@@ -2554,6 +2558,21 @@
       if (!f || !g) return false;
       if (f.gestures.pan && g.isEqual_(f.gestures.pan)) { floatPanEvent(f, g); return true; }
       if (f.gestures.resize && g.isEqual_(f.gestures.resize)) { floatResizeEvent(f, g); return true; }
+      if (f.launcher && f.langBtns) {
+        for (var lbi = 0; lbi < f.langBtns.length; lbi++) {
+          var lb = f.langBtns[lbi];
+          if (lb.g && g.isEqual_(lb.g)) {
+            var sLB = 0; try { sLB = Number(g.state()); } catch (eLB) {}
+            if (sLB === 3) {
+              var chosen = lb.lang, ff = f;
+              after(0.02, function () {
+                try { chooseLanguage(ff, chosen); } catch (eLB2) {}
+              });
+            }
+            return true;
+          }
+        }
+      }
       if (f.launcher && f.longs) {
         for (var li = 0; li < f.longs.length; li++) {
           var lp = f.longs[li];
@@ -2835,7 +2854,7 @@
       try { title.setFont_(cls("UIFont").boldSystemFontOfSize_(16)); } catch (e1) {}
       ph.addSubview_(title);
       var sub = call(cls("UILabel").alloc(), "initWithFrame:", [0, Math.max(10, Math.round(f.h * 0.42) + 14), f.w, 22]);
-      sub.setText_("đang mở…");
+      sub.setText_(tr("opening"));
       sub.setTextAlignment_(1);
       sub.setTextColor_(rgb(0.55, 0.58, 0.65, 1));
       try { sub.setFont_(cls("UIFont").boldSystemFontOfSize_(12)); } catch (e2) {}
@@ -3057,7 +3076,7 @@
 
     var tx = 12 + iszT + 8;
     var title = call(cls("UILabel").alloc(), "initWithFrame:", [tx, 0, Math.max(0, w - tx - TITLE_H), TITLE_H]);
-    title.setText_("Ứng dụng");
+    title.setText_(tr("apps"));
     title.setTextColor_(rgb(0.08, 0.09, 0.12, 1));
     try { title.setFont_(cls("UIFont").boldSystemFontOfSize_(15)); } catch (e4) {}
     head.addSubview_(title);
@@ -3114,7 +3133,7 @@
     var search = call(cls("UITextField").alloc(), "initWithFrame:", [38, 0, w - 24 - 48, 40]);
     search.setBackgroundColor_(clearColor());
     try { search.setBorderStyle_(0); } catch (eSB) {}
-    search.setPlaceholder_("Tìm ứng dụng...");
+    search.setPlaceholder_(tr("searchPlaceholder"));
     search.setTextColor_(rgb(0.08, 0.09, 0.12, 1));
     try { search.setFont_(cls("UIFont").systemFontOfSize_(15)); } catch (eSF) {}
     if (responds(search, "setClearButtonMode:")) call(search, "setClearButtonMode:", 1);
@@ -3159,6 +3178,7 @@
       scene: null, ref: [w, h], hosts: [], w: w, h: h,
       ix: Math.round((isz2[0] - w) / 2), iy: Math.round((isz2[1] - h - TITLE_H) / 2),
       contentOrientation: st.orientation, gestures: {}, cells: [], taps: [], longs: [], sections: [], longAt: 0,
+      langPop: null, langBtns: null, langCard: null,
       searchWrap: searchWrap, search: search, searchIcon: searchIcon, searchH: searchH,
       searchText: "", searchTimer: null, noResult: null, prevKey: null,
       placeholder: null, winW: w, winH: h + TITLE_H
@@ -3222,9 +3242,9 @@
       if (ra && st.favorites.indexOf(ra.bundle) < 0) recApps.push(ra);
     }
     var sections = [];
-    if (favApps.length) sections.push({ key: "favorites", title: "Yêu thích", apps: favApps, tagBase: 2000 });
-    if (recApps.length) sections.push({ key: "recent", title: "Gần đây", apps: recApps, tagBase: 3000 });
-    sections.push({ key: "all", title: "Tất cả ứng dụng", apps: apps, tagBase: 1000 });
+    if (favApps.length) sections.push({ key: "favorites", title: tr("favorites"), apps: favApps, tagBase: 2000 });
+    if (recApps.length) sections.push({ key: "recent", title: tr("recent"), apps: recApps, tagBase: 3000 });
+    sections.push({ key: "all", title: tr("allApps"), apps: apps, tagBase: 1000 });
     for (var si = 0; si < sections.length; si++) {
       var sec = sections[si];
       var header = call(cls("UILabel").alloc(), "initWithFrame:", [0, 0, w, 24]);
@@ -3242,7 +3262,7 @@
     }
 
     var noRes = call(cls("UILabel").alloc(), "initWithFrame:", [12, 40, w - 24, 40]);
-    noRes.setText_("Không tìm thấy ứng dụng");
+    noRes.setText_(tr("noResult"));
     noRes.setTextAlignment_(1);
     noRes.setTextColor_(rgb(0.55, 0.57, 0.62, 1));
     try { noRes.setFont_(cls("UIFont").systemFontOfSize_(14)); } catch (eNR) {}
@@ -3313,6 +3333,153 @@
     if (responds(f.holder, "setContentSize:")) call(f.holder, "setContentSize:", [f.w, Math.max(scrollH, contentH)]);
     if (f.noResult) { try { f.noResult.setHidden_(!(searching && totalVisible === 0)); } catch (eNR) {} }
   }
+  // ---------------- ngôn ngữ giao diện (vi / en) ----------------
+  var LANG_TABLE = {
+    vi: {
+      apps: "Ứng dụng",
+      searchPlaceholder: "Tìm ứng dụng...",
+      favorites: "Yêu thích",
+      recent: "Gần đây",
+      allApps: "Tất cả ứng dụng",
+      noResult: "Không tìm thấy ứng dụng",
+      opening: "đang mở…",
+      openFailed: "không hiện được - chạm để mở app",
+      langTitle: "Chọn ngôn ngữ",
+      langVi: "Tiếng Việt",
+      langEn: "English",
+      langHint: "Có thể đổi lại trong phần cài đặt."
+    },
+    en: {
+      apps: "Apps",
+      searchPlaceholder: "Search apps...",
+      favorites: "Favorites",
+      recent: "Recent",
+      allApps: "All apps",
+      noResult: "No apps found",
+      opening: "opening…",
+      openFailed: "could not open - tap to open app",
+      langTitle: "Choose language",
+      langVi: "Tiếng Việt",
+      langEn: "English",
+      langHint: "You can change it again in settings."
+    }
+  };
+  function tr(key) {
+    var t = LANG_TABLE[st.lang] || LANG_TABLE.vi;
+    if (t[key] !== undefined) return t[key];
+    return LANG_TABLE.vi[key] !== undefined ? LANG_TABLE.vi[key] : key;
+  }
+  function loadLang(force) {
+    if (st.langLoaded && !force) return;
+    st.langLoaded = true;
+    var p = pref("lang");
+    if (p === "English") { st.lang = "en"; st.langChosen = true; return; }
+    if (p === "Tiếng Việt") { st.lang = "vi"; st.langChosen = true; return; }
+    var v = storeRead("language");
+    st.langChosen = (v === "vi" || v === "en");
+    st.lang = (v === "en") ? "en" : "vi";
+  }
+  function setLang(lang) {
+    st.lang = (lang === "en") ? "en" : "vi";
+    st.langLoaded = true;
+    st.langChosen = true;
+    storeWrite("language", st.lang);
+    log("ChatHeads: language " + st.lang);
+  }
+  function refreshLauncherTexts() {
+    var f = st.launcher;
+    if (!f) return;
+    try { if (f.title) f.title.setText_(tr("apps")); } catch (e0) {}
+    try { if (f.search) f.search.setPlaceholder_(tr("searchPlaceholder")); } catch (e1) {}
+    try { if (f.noResult) f.noResult.setText_(tr("noResult")); } catch (e2) {}
+    for (var si = 0; si < (f.sections || []).length; si++) {
+      var sec = f.sections[si];
+      var t = sec.key === "favorites" ? tr("favorites") : sec.key === "recent" ? tr("recent") : tr("allApps");
+      try { sec.header.setText_(t); } catch (e3) {}
+    }
+    if (f.langPop) {
+      // đổi ngôn ngữ khi popup còn mở: dựng lại popup
+      try {
+        var old = f.langPop; f.langPop = null; f.langBtns = null; f.langCard = null;
+        old.removeFromSuperview();
+        buildLanguagePopup(f.win, f);
+      } catch (e4) {}
+    }
+  }
+  function buildLanguagePopup(win, f) {
+    var overlay = call(cls("UIView").alloc(), "initWithFrame:", [0, 0, f.w, f.h + TITLE_H]);
+    overlay.setBackgroundColor_(rgb(0, 0, 0, 0.45));
+    overlay.setUserInteractionEnabled_(true);
+    overlay.setTag_(9000);
+    var cw = Math.min(280, Math.max(220, f.w - 48));
+    var ch = 196;
+    var card = call(cls("UIView").alloc(), "initWithFrame:", [Math.round((f.w - cw) / 2), Math.round((f.h + TITLE_H - ch) / 2), cw, ch]);
+    card.setBackgroundColor_(rgb(1, 1, 1, 1));
+    card.setClipsToBounds_(true);
+    card.setUserInteractionEnabled_(true);
+    try { card.layer().setCornerRadius_(18); } catch (eC) {}
+    overlay.addSubview_(card);
+
+    var title = call(cls("UILabel").alloc(), "initWithFrame:", [16, 18, cw - 32, 24]);
+    title.setText_(tr("langTitle"));
+    title.setTextAlignment_(1);
+    title.setTextColor_(rgb(0.08, 0.09, 0.12, 1));
+    try { title.setFont_(cls("UIFont").boldSystemFontOfSize_(16)); } catch (eT) {}
+    card.addSubview_(title);
+
+    var hint = call(cls("UILabel").alloc(), "initWithFrame:", [16, 44, cw - 32, 18]);
+    hint.setText_(tr("langHint"));
+    hint.setTextAlignment_(1);
+    hint.setTextColor_(rgb(0.55, 0.57, 0.62, 1));
+    try { hint.setFont_(cls("UIFont").systemFontOfSize_(11)); } catch (eH) {}
+    if (responds(hint, "setNumberOfLines:")) call(hint, "setNumberOfLines:", 2);
+    card.addSubview_(hint);
+
+    var btns = [];
+    var codes = ["vi", "en"];
+    for (var i = 0; i < codes.length; i++) {
+      var code = codes[i];
+      var btn = call(cls("UIView").alloc(), "initWithFrame:", [16, 74 + i * 50, cw - 32, 42]);
+      btn.setBackgroundColor_(code === "vi" ? rgb(0.50, 0.34, 0.88, 1) : rgb(0.93, 0.94, 0.96, 1));
+      btn.setClipsToBounds_(true);
+      btn.setUserInteractionEnabled_(true);
+      try { btn.layer().setCornerRadius_(12); } catch (eB) {}
+      var blab = call(cls("UILabel").alloc(), "initWithFrame:", [0, 0, cw - 32, 42]);
+      blab.setText_(tr(code === "vi" ? "langVi" : "langEn"));
+      blab.setTextAlignment_(1);
+      blab.setTextColor_(code === "vi" ? rgb(1, 1, 1, 1) : rgb(0.08, 0.09, 0.12, 1));
+      try { blab.setFont_(cls("UIFont").boldSystemFontOfSize_(15)); } catch (eL2) {}
+      btn.addSubview_(blab);
+      var tap = cls("UITapGestureRecognizer").alloc().initWithTarget_action_(win, GESTURE_ACTION);
+      if (tap) {
+        btn.addGestureRecognizer_(tap);
+        btns.push({ g: tap, lang: code });
+      }
+      card.addSubview_(btn);
+    }
+    f.langPop = overlay;
+    f.langBtns = btns;
+    f.langCard = card;
+    panelAdd(f.panel, overlay);
+    layoutLanguagePopup(f);
+    return overlay;
+  }
+  function panelAdd(panel, v) { try { panel.addSubview_(v); } catch (e) {} }
+  function layoutLanguagePopup(f) {
+    if (!f || !f.langPop) return;
+    var W = f.w, H = f.h + TITLE_H;
+    try { f.langPop.setFrame_([0, 0, W, H]); } catch (e0) {}
+    var cw = Math.min(280, Math.max(220, W - 48)), ch = 196;
+    try { f.langCard.setFrame_([Math.round((W - cw) / 2), Math.round((H - ch) / 2), cw, ch]); } catch (e1) {}
+  }
+  function chooseLanguage(f, code) {
+    setLang(code);
+    var pop = f && f.langPop;
+    if (pop) { try { pop.removeFromSuperview(); } catch (e0) {} }
+    if (f) { f.langPop = null; f.langBtns = null; f.langCard = null; }
+    refreshLauncherTexts();
+  }
+
   function normSearch(s) {
     try { return String(s).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase(); }
     catch (e) { return String(s).toLowerCase(); }
@@ -3457,6 +3624,10 @@
         f.searchTimer = every(0.15, guard("launcherSearch", function () { pollLauncherSearch(f); }));
       } catch (eT) {}
     }
+    loadLang();
+    if (!st.langChosen) {
+      try { buildLanguagePopup(win, f); } catch (eLP) {}
+    }
     anim(f.root, "transform.scale", 0.82, 1, 0.22, "easeOut");
     anim(f.root, "opacity", 0, 1, 0.16, "easeOut");
   }
@@ -3475,6 +3646,9 @@
     f.taps = [];
     f.longs = [];
     f.sections = [];
+    f.langPop = null;
+    f.langBtns = null;
+    f.langCard = null;
   }
 
   function openAppFloat(bundle, name) {
@@ -3738,7 +3912,7 @@
                   st.floatFallback = true;
                   log("ChatHeads: no scene layer was drawn for " + st.float.def.bundle +
                       " after 2 wakes - keeping the window with a hint");
-                  updateFloatPlaceholder("không hiện được - chạm để mở app");
+                  updateFloatPlaceholder(tr("openFailed"));
                 }
               }
             } else if (st.float && floatHasContent(st.float) && st.float.placeholder) {
@@ -3764,6 +3938,8 @@
   function turnOn() {
     st.on = true;
     st.ready = true;
+    loadLang();
+    loadAppLists();
     st.locked = isLocked();
     cleanupOldWindows();
     st.synced = false;
@@ -3884,6 +4060,10 @@
   onPrefs(function () {
     if (!st.on || !st.ready) return;
     try {
+      var prevLang = st.lang;
+      loadLang(true);
+      refreshLauncherTexts();
+      if (prevLang !== st.lang) log("ChatHeads: language " + st.lang + " (settings)");
       if (ensureScene()) { st.synced = true; syncBubbles(); }
       applyLook();
     } catch (e) { logOnce("prefs", "ChatHeads: prefs: " + errText(e)); }
@@ -3897,7 +4077,7 @@
 
   // ---------------- bắt đầu ----------------
   try {
-    log("ChatHeads 1.8.19 on " + device.model + " (iOS " + device.system + ") floatPref=" + floatEnabled() +
+    log("ChatHeads 1.8.20 on " + device.model + " (iOS " + device.system + ") floatPref=" + floatEnabled() +
         " sceneManager=" + (sceneManager() ? "yes" : "none") +
         " hostContainer=" + (cls("_UISceneLayerHostContainerView") ? "yes" : "none") +
         " assertClass=" + (cls("RBSAssertion") ? "yes" : "none") +

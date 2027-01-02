@@ -1,7 +1,7 @@
 {
   "id": "com.tweakhay.chatheads",
   "name": "ChatHeads",
-  "version": "1.8.19",
+  "version": "1.8.20",
   "author": "Trần Hữu Long",
   "section": "Floating Windows",
   "description": "Một bong bóng Ứng dụng nổi trên mọi app. Chạm bong bóng để mở cửa sổ nổi liệt kê tất cả app trong máy; chọn app nào thì app đó mở trong cửa sổ nổi dạng chat head (bo tròn 4 góc, kéo góc đổi kích thước, xoay ngang, gõ được bằng bàn phím thật và tự né bàn phím).",
@@ -14,6 +14,7 @@
     { "key": "floatSize", "title": "Bề ngang cửa sổ nổi (% màn hình)", "kind": "slider", "default": 82, "min": 55, "max": 100, "step": 5 },
     { "key": "size",      "title": "Kích thước bong bóng (pt)",  "kind": "slider", "default": 52, "min": 44, "max": 72, "step": 4 },
     { "key": "opacity",   "title": "Độ đậm (%)",                 "kind": "slider", "default": 65, "min": 30, "max": 100, "step": 5 },
+    { "key": "lang",      "title": "Ngôn ngữ giao diện",         "kind": "choice", "default": "Tự động (hỏi lần đầu)", "options": ["Tự động (hỏi lần đầu)", "Tiếng Việt", "English"] },
     { "kind": "note",     "title": "Chỉ có một bong bóng Ứng dụng. Chạm bong bóng để mở cửa sổ nổi liệt kê tất cả app trong máy; chọn app nào thì app đó mở trong cửa sổ nổi (dạng chat head). Cửa sổ app kéo được, kéo góc ◢ để đổi kích thước, bấm ✕ để đóng. Tắt \"Chạm bong bóng thì mở cửa sổ nổi\" thì khi chọn app trong danh sách, app sẽ mở toàn màn hình." }
   ]
 }

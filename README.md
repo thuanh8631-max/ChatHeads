@@ -32,6 +32,9 @@ cần cài jinsb (iOS 27.0 – 27.2.1, arm64e) rồi thêm source này vào app.
   sao): cuộn, bấm, nhắn tin ngay trong cửa sổ nếu app nhận cảm ứng bình thường.
 - Cửa sổ chọn app có **thanh tìm kiếm**: gõ tên app (không phân biệt hoa/thường, có dấu hay không
   dấu) để lọc ngay danh sách; nếu không khớp sẽ hiện “Không tìm thấy ứng dụng”.
+- **Lần đầu mở cửa sổ chọn app** sẽ hiện popup **Chọn ngôn ngữ** (Tiếng Việt / English); chọn xong
+  toàn bộ chữ trong tweak dùng ngôn ngữ đó và được nhớ lại. Đổi lại bất cứ lúc nào ở tab Tweaks →
+  ChatHeads → **Ngôn ngữ giao diện** (Tự động / Tiếng Việt / English).
 - **Mục “Yêu thích” / “Gần đây”** ở đầu danh sách app:
   - nhấn giữ một app để ghim/bỏ ghim vào **Yêu thích**;
   - app mở gần đây tự vào mục **Gần đây**;
@@ -184,8 +187,8 @@ tự ẩn (`whenGone`).
 
 ## Gỡ rối
 
-- Xem **tab Log** của jinsb, tìm các dòng `[JS com.tweakhay.chatheads]` (ví dụ “ChatHeads 1.8.19 on
-  iPhone… floatPref=true…”). Nếu vẫn thấy bản cũ (1.0–1.8.18) thì máy **đang chạy bản cũ**: cài bản
+- Xem **tab Log** của jinsb, tìm các dòng `[JS com.tweakhay.chatheads]` (ví dụ “ChatHeads 1.8.20 on
+  iPhone… floatPref=true…”). Nếu vẫn thấy bản cũ (1.0–1.8.19) thì máy **đang chạy bản cũ**: cài bản
   mới xong phải **Respring** rồi Inject lại mới nạp script mới (jinsb không tự nạp lại script đang
   chạy khi cài bản cập nhật).
 - Chạm bong bóng mà **không thấy cửa sổ nổi nào**: xem Log. Nếu thiếu dòng `ChatHeads: tap …` thì
@@ -196,7 +199,7 @@ tự ẩn (`whenGone`).
     thức lại. Nếu vẫn `no scene layer was drawn`, chạm vào ô “không hiện được” để mở app.
   - `woke, going home=false`: SpringBoard không bấm được Home trên bản iOS này; cửa sổ nổi vẫn được
     dựng nhưng app vẫn ở foreground phía sau.
-- **Bản 1.8/1.8.1/1.8.2/1.8.3/1.8.4/1.8.5/1.8.6/1.8.7/1.8.8/1.8.9/1.8.10/1.8.11/1.8.12/1.8.13/1.8.14/1.8.15/1.8.16/1.8.17/1.8.18/1.8.19:** chỉ còn **một bong bóng Ứng dụng**, dùng logo Δ Delta Store (nhúng base64,
+- **Bản 1.8/1.8.1/1.8.2/1.8.3/1.8.4/1.8.5/1.8.6/1.8.7/1.8.8/1.8.9/1.8.10/1.8.11/1.8.12/1.8.13/1.8.14/1.8.15/1.8.16/1.8.17/1.8.18/1.8.19/1.8.20:** chỉ còn **một bong bóng Ứng dụng**, dùng logo Δ Delta Store (nhúng base64,
   giải mã theo từng khúc để qua giới hạn truyền chuỗi của jinsb). 1.8.2 sửa cửa sổ chọn ứng dụng bị
   lộn ngược khi xoay ngang; 1.8.3 bo tròn cả 4 góc cửa sổ nổi/cửa sổ chọn app và đổi tác giả thành
   Trần Hữu Long; 1.8.4 đổi mặc định bong bóng 52 pt, độ đậm 65% và sửa lỗi cửa sổ trống chặn cảm
@@ -244,11 +247,11 @@ tự ẩn (`whenGone`).
 - **Đóng cửa sổ rồi ra màn hình chính mà có vùng không chạm được:** 1.8.4 sửa lỗi cửa sổ chọn app
   (và cửa sổ bàn phím) bị hiện lại dạng rỗng khi khoá/mở máy. Nếu còn gặp, gửi Log các dòng
   `geometry …` và mô tả vùng không chạm được.
-- **Cửa sổ nổi bị đen sau khi cập nhật 1.8.19:** 1.6 chuyển sang view scene thật của SpringBoard để có
+- **Cửa sổ nổi bị đen sau khi cập nhật 1.8.20:** 1.6 chuyển sang view scene thật của SpringBoard để có
   bàn phím; nếu view đó không vẽ, Log sẽ có `view=sceneVC` và `float layers N in scene`. Tắt mục
   **“Dùng view thật của SpringBoard để bàn phím hoạt động”** để quay lại container cũ (bàn phím có
   thể không lên), hoặc gửi Log để mình thêm đường lùi.
-- **Không kéo được góc / không xoay ngang đúng:** kiểm tra đã cài 1.8.19 và Respring+Inject; gửi Log các
+- **Không kéo được góc / không xoay ngang đúng:** kiểm tra đã cài 1.8.20 và Respring+Inject; gửi Log các
   dòng `geometry … windowFollows=…`, `placed at …` và `keyboard … frame=…` để mình biết máy đang ở
   kiểu cửa sổ quay theo giao diện hay không.
 - Bong bóng không hiện: kiểm tra (1) jinsb đã Inject, (2) tweak đã bật ở tab Tweaks, (3) app đó
@@ -279,7 +282,7 @@ node tests/mock-jinsb.js       # ChatHeads
 ```
 
 Bộ giả lập nhỏ mô phỏng API jinsb (`cls`, `hook`, `pref`, `every`, wrapper) và các lớp UIKit/
-SpringBoard tối thiểu; chạy 58 kiểm tra: tạo bong bóng, tap mở cửa sổ nổi/app, đánh thức app 0
+SpringBoard tối thiểu; chạy 59 kiểm tra: tạo bong bóng, tap mở cửa sổ nổi/app, đánh thức app 0
 layer (đưa ra trước → dựng cửa sổ → về Home), đánh thức bằng SIGCONT, `layers` là NSOrderedSet bọc
 (giống jinsb 2.4), lớp phủ chờ, scene vào container host, dùng view scene thật + gắn bàn phím, kéo
 góc đổi kích thước, xoay ngang (cả khi cửa sổ quay theo giao diện lẫn không), tắt view thật thì lùi
@@ -288,8 +291,9 @@ trong danh sách mở cửa sổ nổi, chuyển sang app khác, bấm ✕ đón
 ứng dụng xoay ngang, cửa sổ app xoay đúng chiều, nút xoay thủ công, cửa sổ tự khớp tỉ lệ nội dung,
 kéo góc giữ tỉ lệ, kéo cửa sổ xoay ngang không bị giật về, kéo vật lý xuống-trái đúng hướng, đổi hướng
 nội dung sau khi kéo không nhảy chỗ, game ngang trên máy dọc tự xoay đúng và giữ cửa sổ ngang, game
-đổi landscapeLeft/Right bù 180, thanh tìm kiếm lọc app, mục Gần đây/Yêu thích và ghim app, app chỉ
-hỗ trợ dọc, logo nhúng sẵn, bo tròn 4 góc, đóng cửa sổ rồi khoá/mở không hiện lại
+đổi landscapeLeft/Right bù 180, thanh tìm kiếm lọc app, mục Gần đây/Yêu thích và ghim app, popup chọn
+ngôn ngữ và đổi ngôn ngữ giao diện, app chỉ hỗ trợ dọc, logo nhúng sẵn, bo tròn 4 góc, đóng cửa sổ rồi
+khoá/mở không hiện lại
 cửa sổ trống, kéo + bám
 mép, kéo thanh tiêu đề, nút
 đóng, khởi động app chờ scene, đổi cài đặt, app chưa cài, khoá/mở máy, huy hiệu, bật/tắt tweak,

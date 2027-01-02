@@ -1772,6 +1772,42 @@ if (require.main === module) {
     assert.ok(lab && /Zalo/.test(lab._text), "Zalo được ghim");
   });
 
+  test("lần đầu mở cửa sổ chọn app có popup chọn ngôn ngữ", () => {
+    load();
+    const lw = openLauncher();
+    const panel = panelOf(lw);
+    const overlay = panel.subviews.find(v => v._tag === 9000);
+    assert.ok(overlay, "có lớp phủ chọn ngôn ngữ");
+    const labels = [];
+    (function walk(v) { (v.subviews || []).forEach(c => { if (c._cls === "UILabel") labels.push(c._text); walk(c); }); })(overlay);
+    assert.ok(labels.includes("Chọn ngôn ngữ"), "có tiêu đề chọn ngôn ngữ");
+    assert.ok(labels.includes("Tiếng Việt"), "có nút Tiếng Việt");
+    assert.ok(labels.includes("English"), "có nút English");
+    const btns = [];
+    (function walk(v) { (v.subviews || []).forEach(c => { if (c._gestures && c._gestures.some(g => g._cls === "UITapGestureRecognizer")) btns.push(c); walk(c); }); })(overlay);
+    const enBtn = btns.find(b => b.subviews.some(s => s._cls === "UILabel" && s._text === "English"));
+    assert.ok(enBtn, "tìm được nút English");
+    const g = enBtn._gestures.find(x => x._cls === "UITapGestureRecognizer");
+    const h = rt.hooks.find(h => h.cls === "UIWindow" && h.sel === "addGestureRecognizer:");
+    g._state = 3;
+    h.fn(wrap(lw), () => {}, wrap(g));
+    advance(60);
+    assert.ok(!panel.subviews.some(v => v._tag === 9000), "popup đã đóng");
+    const title = panel.subviews[0].subviews.find(v => v._cls === "UILabel");
+    assert.strictEqual(title._text, "Apps", "tiêu đề đổi sang tiếng Anh");
+    const scroll = panel.subviews.find(v => v._cls === "UIScrollView");
+    const headers = scroll.subviews.filter(v => v._cls === "UILabel").map(v => v._text);
+    assert.ok(headers.includes("All apps"), "mục danh sách đổi sang tiếng Anh");
+    // mở lại không hiện popup nữa
+    const b = bubbles()[0];
+    gesture(b, "tap", 3, b._frame[0] + 26, b._frame[1] + 26);
+    advance(60);
+    gesture(b, "tap", 3, b._frame[0] + 26, b._frame[1] + 26);
+    advance(60);
+    const lw2 = launcherWindow();
+    assert.ok(!panelOf(lw2).subviews.some(v => v._tag === 9000), "không hỏi lại");
+  });
+
   test("bong bóng có animation khi dựng và khi chạm", () => {
     load();
     assert.ok(rt.animated.length > 0, "bong bóng có hiệu ứng vào");

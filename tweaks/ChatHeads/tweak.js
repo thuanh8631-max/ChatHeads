@@ -236,6 +236,7 @@
     kbWin: null,
     kbScene: null,
     floatSizes: {},            // key -> [w, h] người dùng đã kéo lại
+    floatBundle: null,         // app đang được host trong cửa sổ nổi (cho hook isMedusaCapable)
     floatResize: null,         // { key, w, h } lúc bắt đầu kéo góc
     kbHooksDone: false,        // đã cài hook giành bàn phím chưa
     launcher: null,            // cửa sổ chọn ứng dụng đang mở
@@ -1595,6 +1596,16 @@
     return [st.sw, st.sh];
   }
 
+  function rawSceneOrientation(scene) {
+    try {
+      var s = call(scene, "settings");
+      if (s && responds(s, "interfaceOrientation")) {
+        var o = Number(call(s, "interfaceOrientation"));
+        if (o >= 1 && o <= 4) return o;
+      }
+    } catch (e) {}
+    return 0;
+  }
   function interfaceSize() {
     return st.windowFollows ? [st.sw, st.sh] : [st.sh, st.sw];
   }
@@ -1923,6 +1934,126 @@
     if (df && st.orientation >= 3 && df[2] < df[3]) df = portraitRectToInterface(df, st.orientation);
     return df;
   }
+  // Cửa sổ đã được người dùng kéo góc (freeform): nội dung app phải dàn lại theo đúng khung
+  // thay vì thu/phóng đều giữ tỉ lệ như trước. Áp dụng cho mọi cửa sổ app, trừ launcher.
+  function freeformFloat(f) {
+    return !!(f && !f.launcher && f.userSized);
+  }
+  // Hướng scene nên có cho cửa sổ kéo tự do: app xoay theo khung (ngang ↔ dọc) để dàn lại bố
+  // cục như iPad, và ↻ xoay thêm 90° thì app cũng đổi hướng tương ứng để vẫn lấp đầy khung.
+  function freeformWantOrientation(f) {
+    var manualOdd = ((f.manualRotation || 0) % 180) !== 0;
+    // Vùng đệm 6% quanh hình vuông để khỏi lật hướng app liên tục khi khung vừa chạm mép.
+    var curLand = contentOrientationFor(f.scene) >= 3;
+    // Lúc bàn phím thu nhỏ cửa sổ tạm thời: xét theo khung thật người dùng đã kéo.
+    var kw = f.kbSaved ? f.kbSaved.w : f.w, kh = f.kbSaved ? f.kbSaved.h : f.h;
+    var winLand;
+    if (kw > kh * 1.06) winLand = true;
+    else if (kh > kw * 1.06) winLand = false;
+    else winLand = curLand !== manualOdd;
+    var land = winLand !== manualOdd;
+    if (land) return (st.orientation === 3 || st.orientation === 4) ? st.orientation : 3;
+    return (st.orientation === 1 || st.orientation === 2) ? st.orientation : 1;
+  }
+  // Gửi hướng mong muốn cho scene trong cửa sổ kéo tự do. Scene đổi hướng bất đồng bộ nên
+  // tick gọi lại thưa thớt; lúc đang kéo góc thì để yên, thả tay mới đổi (tránh giật qua lại).
+  function syncFreeformOrientation(f, force) {
+    if (!freeformFloat(f) || !f.scene) return false;
+    var want = freeformWantOrientation(f);
+    // Đang kéo góc thì chưa đổi hướng app (tránh đổi giữa lúc tay đang giữ); thả tay rồi đổi.
+    if (!force && st.floatResize && st.floatResize.key === f.key) return false;
+    // App không hỗ trợ hướng này: đừng gửi lại mỗi nhịp, cứ để khung tự khớp theo hướng app.
+    if (supportedOrientationFor(f.scene, want) !== want) return false;
+    if (contentOrientationFor(f.scene) === want) {
+      f.freeWantOrient = want; f.freeOrientTries = 0;
+      return false;
+    }
+    if (f.freeWantOrient !== want) {
+      f.freeWantOrient = want; f.freeOrientTries = 0;
+      f.lastApplyTick = st.ticks;
+      return applySceneOrientation(f.scene, want);
+    }
+    if (!force && (st.ticks - (f.lastApplyTick || 0)) <= 8) return false;
+    // App nhận hướng nhưng không đổi (từ chối) thì thôi sau vài lần, không gửi mãi.
+    if (!force && (f.freeOrientTries || 0) >= 3) return false;
+    f.lastApplyTick = st.ticks;
+    f.freeOrientTries = (f.freeOrientTries || 0) + 1;
+    return applySceneOrientation(f.scene, want);
+  }
+  // Đổi kích thước thật của scene (settings.frame) để app tự bố cục lại theo khung mới, giống
+  // MilkyWay (updateContentViewFrame:). Không có setFrame: thì thôi, vẫn dùng cách cũ.
+  function setSceneFrame(scene, w, h) {
+    if (!scene || !(w > 0) || !(h > 0)) return false;
+    try {
+      var stg = call(scene, "settings");
+      if (!stg) return false;
+      var mut = null;
+      try { mut = call(stg, "mutableCopy"); } catch (e0) {}
+      if (!mut) { try { if (responds(scene, "mutableSettings")) mut = call(scene, "mutableSettings"); } catch (eM) {} }
+      if (!mut || !responds(mut, "setFrame:")) return false;
+      call(mut, "setFrame:", [0, 0, Math.round(w), Math.round(h)]);
+      if (responds(scene, "updateSettings:withTransitionContext:")) {
+        call(scene, "updateSettings:withTransitionContext:", mut, null);
+        return true;
+      }
+      if (responds(scene, "updateSettings:withTransitionContext:completion:")) {
+        call(scene, "updateSettings:withTransitionContext:completion:", mut, null, null);
+        return true;
+      }
+    } catch (e) {}
+    return false;
+  }
+  // Kích thước scene (toạ độ màn hình) ứng với khung nội dung bw x bh: app vẽ theo hướng giao
+  // diện của nó, nên nếu hướng đó khác hướng màn hình thì khung scene bị đảo w/h.
+  function sceneFrameForBuffer(bw, bh) {
+    var bufLandscape = bw > bh, dispLandscape = st.sw > st.sh;
+    return (bufLandscape === dispLandscape) ? [Math.round(bw), Math.round(bh)] : [Math.round(bh), Math.round(bw)];
+  }
+  // Báo cho scene view + scene về kích thước nội dung mới: app nhận frame mới và tự dàn lại bố
+  // cục (không phải scale/letterbox như trước). Chỉ gửi khi kích thước/hướng đổi, hoặc khi hệ
+  // thống đã từng nhận rồi mà bị trả về khung màn hình (tick phát hiện).
+  function applyFreeformSceneSize(f, bw, bh) {
+    if (!f) return;
+    var w = Math.max(80, Math.round(bw)), h = Math.max(80, Math.round(bh));
+    var sf = sceneFrameForBuffer(w, h);
+    var sw = sf[0], sh = sf[1];
+    var dimsChanged = (f.freeW !== w || f.freeH !== h);
+    var sfChanged = (!f.freeScene || f.freeScene[0] !== sw || f.freeScene[1] !== sh);
+    var real = f.scene ? floatSceneFrame(f.scene) : null;
+    var drift = !!(f.freeSceneOk && real && (real[0] !== sw || real[1] !== sh));
+    if (drift) {
+      f.freeDriftTries = (f.freeDriftTries || 0) + 1;
+      f.freeDriftAt = st.ticks;
+      if (f.freeDriftTries > 5) {
+        f.freeSceneOk = false;
+        logOnce("sfd:" + f.key, "ChatHeads: scene keeps its own frame for " +
+                (f.def && f.def.name ? f.def.name : "app") + " - stop forcing");
+        return;
+      }
+    }
+    if (dimsChanged || sfChanged || drift) {
+      if (dimsChanged || sfChanged) f.freeDriftTries = 0;
+      f.freeW = w; f.freeH = h; f.freeScene = [sw, sh];
+      if (f.sceneVC) {
+        try { call(f.sceneVC, "setContentReferenceSize:withContentOrientation:andContainerOrientation:", [sw, sh], 1, 1); } catch (e0) {}
+        try {
+          if (f.inner && responds(f.inner, "_updateReferenceSize:andOrientation:"))
+            call(f.inner, "_updateReferenceSize:andOrientation:", [sw, sh], 1);
+        } catch (e1) {}
+      }
+      if (f.scene) {
+        var okSf = false;
+        try { okSf = setSceneFrame(f.scene, sw, sh); } catch (e2) {}
+        f.freeSceneOk = okSf;
+        if (!okSf) logOnce("sf:" + f.key, "ChatHeads: scene frame not supported for " +
+                           (f.def && f.def.name ? f.def.name : "app") + " (no setFrame:/updateSettings)");
+      }
+    }
+    try { if (f.usingSceneView && f.inner) f.inner.setFrame_([0, 0, w, h]); } catch (e3) {}
+    try {
+      for (var i = 0; i < f.hosts.length; i++) f.hosts[i].setFrame_([0, 0, w, h]);
+    } catch (e4) {}
+  }
   function layoutFloatContent(f) {
     if (!f || f.launcher || !f.container) return;
     var co = contentOrientationFor(f.scene);
@@ -1934,16 +2065,51 @@
     } else if (co === 2) autoAngle = Math.PI;
     var angle = autoAngle + ((f.manualRotation || 0) % 360) * Math.PI / 180;
     var c = Math.cos(angle), s = Math.sin(angle);
+    var free = freeformFloat(f);
     var boxW = Math.abs(c) > 0.5 ? baseW : baseH;
     var boxH = Math.abs(c) > 0.5 ? baseH : baseW;
     var scale = Math.min(f.w / boxW, f.h / boxH);
     try {
       var cl = f.container.layer();
-      cl.setCornerRadius_(24 / (scale || 1));
+      cl.setCornerRadius_(free ? 24 : 24 / (scale || 1));
       if (responds(cl, "setMaskedCorners:")) cl.setMaskedCorners_(15);
       cl.setMasksToBounds_(true);
     } catch (eC) {}
     try {
+      if (free) {
+        // Kéo tự do: nội dung app dàn lại theo khung, không scale đều giữ tỉ lệ như bản cũ.
+        // - Khung cùng hướng với app: app nhận đúng kích thước khung (tỉ lệ 1:1) và tự bố cục lại.
+        // - Khung ngược hướng (vd game ngang trong khung dọc, app không đổi hướng được): app vẫn
+        //   nhận khung theo tỉ lệ gốc của nó, nằm giữa (có viền) chứ không bị bóp méo.
+        co = contentOrientationFor(f.scene);
+        autoAngle = 0;
+        if (co >= 3) {
+          if (st.orientation >= 3 && co !== st.orientation) autoAngle = Math.PI;
+        } else if (co === 2) autoAngle = Math.PI;
+        angle = autoAngle + ((f.manualRotation || 0) % 360) * Math.PI / 180;
+        c = Math.cos(angle); s = Math.sin(angle);
+        var oddT = Math.abs(c) < 0.5;
+        var wl = f.w > f.h, col = co >= 3;
+        var bw, bh;
+        if (((wl ? 1 : 0) ^ (oddT ? 1 : 0)) === (col ? 1 : 0)) {
+          bw = oddT ? f.h : f.w;
+          bh = oddT ? f.w : f.h;
+        } else {
+          // Khung không cùng hướng app và app không đổi hướng được: giữ tỉ lệ gốc của app.
+          var iszN = interfaceSize();
+          var nat = ((col ? 1 : 0) === (iszN[0] > iszN[1] ? 1 : 0)) ? iszN : [iszN[1], iszN[0]];
+          var sc2 = oddT ? Math.min(f.w / nat[1], f.h / nat[0])
+                         : Math.min(f.w / nat[0], f.h / nat[1]);
+          bw = nat[0] * sc2; bh = nat[1] * sc2;
+        }
+        bw = Math.max(80, Math.round(bw)); bh = Math.max(80, Math.round(bh));
+        f.container.setTransform_([1, 0, 0, 1, 0, 0]);
+        f.container.setFrame_([0, 0, bw, bh]);
+        f.container.setTransform_([c, s, -s, c, 0, 0]);
+        f.container.setCenter_([f.w / 2, f.h / 2]);
+        applyFreeformSceneSize(f, bw, bh);
+        return;
+      }
       f.container.setTransform_([1, 0, 0, 1, 0, 0]);
       f.container.setFrame_([0, 0, baseW, baseH]);
       f.container.setTransform_([c * scale, s * scale, -s * scale, c * scale, 0, 0]);
@@ -1972,6 +2138,7 @@
   // trắng thừa trên/dưới hoặc trái/phải.
   function fitFloatToContent(f) {
     if (!f || f.launcher || !f.scene) return;
+    if (freeformFloat(f)) return;
     var aspect = contentAspectFor(f);
     if (!(aspect > 0)) return;
     var isz = interfaceSize();
@@ -1998,7 +2165,11 @@
   function rotateFloatContent(f) {
     if (!f || f.launcher) return;
     f.manualRotation = ((f.manualRotation || 0) + 90) % 360;
-    fitFloatToContent(f);
+    if (freeformFloat(f)) {
+      // Đổi hướng app tương ứng để vẫn lấp đầy khung, rồi xoay nội dung thêm 90° như cũ.
+      syncFreeformOrientation(f, true);
+      layoutFloat(f);
+    } else fitFloatToContent(f);
     log("ChatHeads: rotate " + (f.def && f.def.name ? f.def.name : "") + " " + f.manualRotation);
   }
   function contentAngleFor(o) {
@@ -2145,7 +2316,7 @@
       if (f.iy < 8) f.iy = 8;
       f.w = Math.min(f.w, isz[0] - 16);
     } else if (f.kbSaved) {
-      if (!f.userSized) { f.w = f.kbSaved.w; f.h = f.kbSaved.h; }
+      if (!f.userSized || freeformFloat(f)) { f.w = f.kbSaved.w; f.h = f.kbSaved.h; }
       f.ix = f.kbSaved.ix; f.iy = f.kbSaved.iy;
       f.kbSaved = null;
     }
@@ -2278,6 +2449,7 @@
     }
     try { win.setTag_(FTAG); win.setWindowLevel_(FLOAT_LEVEL); } catch (eR) {}
     var ref = floatSceneFrame(scene);
+    var origO = rawSceneOrientation(scene);
     try { applySceneOrientation(scene, st.orientation); } catch (eO) {}
     var co = contentOrientationFor(scene);
     var sz = st.floatSizes[b.key] ? st.floatSizes[b.key].slice() : floatSizeFor(ref, co);
@@ -2405,7 +2577,8 @@
       sceneVC: null, handle: null, manager: null, inner: null, keyboardPath: null,
       keyboardAttached: false, deferComponent: null, kbSaved: null, kbState: "",
       userSized: !!st.floatSizes[b.key], winW: w, winH: h + TITLE_H,
-      contentOrientation: contentOrientationFor(scene), lastOrientation: st.orientation
+      contentOrientation: contentOrientationFor(scene), lastOrientation: st.orientation,
+      origSceneRef: ref.slice(), origSceneOrient: origO, freeW: 0, freeH: 0
     };
 
     // Ưu tiên view thật của SpringBoard cho scene (có bàn phím); nếu không được thì lùi về
@@ -2425,11 +2598,12 @@
 
     attachFloatGestures(f);
     st.float = f;
-    applySceneOrientation(scene, st.orientation);
+    if (freeformFloat(f)) syncFreeformOrientation(f, true);
+    else applySceneOrientation(scene, st.orientation);
     f.lastOrientation = st.orientation;
     f.lastApplyTick = st.ticks;
     layoutFloat(f);
-    fitFloatToContent(f);
+    if (!f.userSized) fitFloatToContent(f);
     return f;
   }
 
@@ -2516,27 +2690,10 @@
         var isz = interfaceSize();
         var maxW = Math.max(120, isz[0] - 16);
         var maxH = Math.max(80, isz[1] - 16 - TITLE_H);
-        var nw = d.w + dx, nh = d.h + dy;
-        if (f.launcher) {
-          nw = clamp(nw, 140, maxW);
-          nh = clamp(nh, 100, maxH);
-        } else {
-          var aspect = contentAspectFor(f);
-          if (aspect > 0) {
-            // Kéo góc theo tỉ lệ: lấy hệ số phóng từ cả hai trục để không bị giật khi đổi trục trội.
-            var scale = ((d.w + dx) / Math.max(1, d.w) + (d.h + dy) / Math.max(1, d.h)) / 2;
-            if (!(scale > 0.05)) scale = 0.05;
-            var nw = d.w * scale, nh = d.h * scale;
-            var minW = 140, minH = 100;
-            if (nw < minW) { nw = Math.min(minW, maxW); nh = nw / aspect; }
-            if (nh < minH) { nh = Math.min(minH, maxH); nw = nh * aspect; }
-            if (nw > maxW) { nw = maxW; nh = nw / aspect; }
-            if (nh > maxH) { nh = maxH; nw = nh * aspect; }
-          } else {
-            nw = clamp(nw, 140, maxW);
-            nh = clamp(nh, 100, maxH);
-          }
-        }
+        // Kéo tự do: rộng/cao đổi độc lập, app bên trong dàn lại theo khung mới (như iPad
+        // split view) chứ không ép giữ tỉ lệ nội dung như bản cũ.
+        var nw = clamp(d.w + dx, 140, maxW);
+        var nh = clamp(d.h + dy, 100, maxH);
         f.w = Math.max(80, Math.round(nw)); f.h = Math.max(80, Math.round(nh));
         f.userSized = true;
         f.kbSaved = null;
@@ -2546,7 +2703,17 @@
         st.floatResize = null;
         f.userSized = true;
         if (state === 3) haptic();
-        if (!f.launcher) st.floatSizes[f.key] = [f.w, f.h];
+        if (!f.launcher) {
+          st.floatSizes[f.key] = [f.w, f.h];
+          if (freeformFloat(f)) {
+            syncFreeformOrientation(f, true);
+            layoutFloat(f);
+            log("ChatHeads: freeform " + (f.def && f.def.name ? f.def.name : "") +
+                " window=" + f.w + "x" + f.h + " content=" + (f.freeW || f.w) + "x" + (f.freeH || f.h) +
+                " scene=" + (f.freeScene ? f.freeScene[0] + "x" + f.freeScene[1] : "?") +
+                " orientation=" + contentOrientationFor(f.scene));
+          }
+        }
       }
     } catch (e2) {}
   }
@@ -2888,6 +3055,7 @@
   function showFloat(b, scene) {
     if (!st.on || !b || !scene) { log("ChatHeads: showFloat skipped (on=" + st.on + " bubble=" + !!b + " scene=" + !!scene + ")"); return; }
     log("ChatHeads: showFloat " + b.def.name + " scene " + (sceneId(scene) || "?"));
+    st.floatBundle = b.def.bundle;
     if (st.launcher) { try { closeLauncher(); } catch (eCL) {} }
     // Đóng cửa sổ cũ (nếu khác app) và nhả assertion của app cũ.
     if (st.float && st.float.key !== b.key) closeFloat(true);
@@ -2903,11 +3071,12 @@
     } else {
       // Dùng lại: cập nhật scene + kích thước (giữ kích thước người dùng đã kéo).
       f.scene = scene;
-      f.ref = floatSceneFrame(scene);
+      f.ref = freeformFloat(f) ? interfaceSize() : floatSceneFrame(scene);
       if (!f.userSized) {
         var sz = floatSizeFor(f.ref, contentOrientationFor(scene));
         f.w = sz[0]; f.h = sz[1];
       }
+      if (freeformFloat(f)) { f.freeScene = null; f.freeW = 0; f.freeH = 0; f.freeSceneOk = false; syncFreeformOrientation(f, true); }
       layoutFloat(f);
     }
     st.float = f;
@@ -2945,10 +3114,20 @@
     var f = st.float;
     if (!f) return;
     st.float = null;
+    st.floatBundle = null;
     st.floatDrag = null;
     st.floatResize = null;
     st.floatWait = null;
     detachKeyboard(f);
+    // Trả scene về khung + hướng ban đầu để app không bị kẹt kích thước nhỏ sau khi đóng.
+    if (f.userSized && f.scene) {
+      if (f.origSceneOrient >= 1 && f.origSceneOrient <= 4) {
+        try { applySceneOrientation(f.scene, f.origSceneOrient); } catch (eOrigO) {}
+      }
+      if (f.origSceneRef) {
+        try { setSceneFrame(f.scene, f.origSceneRef[0], f.origSceneRef[1]); } catch (eOrig) {}
+      }
+    }
     try { if (f.placeholder) f.placeholder.removeFromSuperview(); } catch (eP) {}
     f.placeholder = null; f.phSub = null; f.phTap = null; f.spinner = null;
     try { f.win.setHidden_(true); } catch (e) {}
@@ -3773,33 +3952,19 @@
             relCy = oldIp[1] / oldFIsz[1];
           }
           if (fo.scene) {
-            fo.ref = floatSceneFrame(fo.scene);
+            fo.ref = freeformFloat(fo) ? interfaceSize() : floatSceneFrame(fo.scene);
             fo.contentOrientation = contentOrientationFor(fo.scene);
             fo.kbSaved = null;
             if (!fo.userSized) {
               var fsz = floatSizeFor(fo.ref, contentOrientationFor(fo.scene));
               fo.w = fsz[0]; fo.h = fsz[1];
             } else {
+              // Kéo tự do: chỉ giữ cửa sổ trong màn hình, không ép lại theo tỉ lệ nội dung.
               var fizz = interfaceSize();
               var maxW = Math.max(MIN_FLOAT_W, fizz[0] - 16);
               var maxH = Math.max(MIN_FLOAT_H, fizz[1] - 16 - TITLE_H);
-              var asp = contentAspectFor(fo);
-              var nw = fo.w, nh = fo.h;
-              if (asp > 0) {
-                if (Math.abs(nw / Math.max(1, nh) - asp) > 0.02) {
-                  var area = nw * nh;
-                  nw = Math.sqrt(area * asp); nh = nw / asp;
-                }
-                if (nw > maxW) { nw = maxW; nh = nw / asp; }
-                if (nh > maxH) { nh = maxH; nw = nh * asp; }
-                if (nw < 140) { nw = Math.min(140, maxW); nh = nw / asp; }
-                if (nh < 100) { nh = Math.min(100, maxH); nw = nh * asp; }
-              } else {
-                nw = Math.min(nw, maxW);
-                nh = Math.min(nh, maxH);
-              }
-              fo.w = Math.max(80, Math.round(nw));
-              fo.h = Math.max(80, Math.round(nh));
+              fo.w = Math.round(clamp(fo.w, 140, maxW));
+              fo.h = Math.round(clamp(fo.h, 100, maxH));
             }
           }
           var newIp = [relCx * newFIsz[0], relCy * newFIsz[1]];
@@ -3808,7 +3973,8 @@
           try { fo.win.setHidden_(!!st.locked); } catch (e2) {}
           if (fo.scene && fo.lastOrientation !== st.orientation) {
             fo.lastOrientation = st.orientation;
-            applySceneOrientation(fo.scene, st.orientation);
+            if (freeformFloat(fo)) syncFreeformOrientation(fo, true);
+            else applySceneOrientation(fo.scene, st.orientation);
           }
           clampFloat(fo, true);
           updateKeyboardLayout(fo);
@@ -3855,8 +4021,10 @@
           if (st.float.scene) setSceneForeground(st.float.scene, true);
           if (st.float.scene) {
             var coNow = contentOrientationFor(st.float.scene);
-            var rfNow = floatSceneFrame(st.float.scene);
-            if (coNow !== st.orientation && (st.ticks - (st.float.lastApplyTick || 0)) > 8) {
+            var rfNow = freeformFloat(st.float) ? st.float.ref : floatSceneFrame(st.float.scene);
+            if (freeformFloat(st.float)) {
+              syncFreeformOrientation(st.float, false);
+            } else if (coNow !== st.orientation && (st.ticks - (st.float.lastApplyTick || 0)) > 8) {
               st.float.lastApplyTick = st.ticks;
               applySceneOrientation(st.float.scene, st.orientation);
             }
@@ -3877,7 +4045,18 @@
               setFloatScreenCenter(st.float, wcx, wcy);
               clampFloat(st.float, true);
             }
-            if (!st.floatDrag && !st.floatResize && !st.float.kbSaved && st.float.scene) {
+            if (freeformFloat(st.float) && st.float.scene && !st.floatDrag && !st.floatResize &&
+                st.float.freeSceneOk && st.float.freeW &&
+                (st.ticks - (st.float.freeDriftAt || -100)) > 8) {
+              // Nếu hệ thống trả scene về khung màn hình (hoặc app tự đổi), ép lại khung kéo tự do.
+              var sfNow = sceneFrameForBuffer(st.float.freeW, st.float.freeH);
+              var realSf = floatSceneFrame(st.float.scene);
+              if (realSf[0] !== sfNow[0] || realSf[1] !== sfNow[1]) {
+                layoutFloatContent(st.float);
+              }
+            }
+            if (!st.floatDrag && !st.floatResize && !st.float.kbSaved && st.float.scene &&
+                !freeformFloat(st.float)) {
               var curAspect = st.float.w / st.float.h;
               var wantAspect = contentAspectFor(st.float);
               if (wantAspect > 0 && Math.abs(curAspect - wantAspect) > 0.06) {
@@ -3994,6 +4173,18 @@
     return orig(g);
   });
 
+  // ---------------- hook quyền nổi/đổi kích thước ----------------
+  // Giống MilkyWay: app trong cửa sổ nổi phải được SpringBoard coi là Medusa-capable thì
+  // mới cho scene nhận frame/kích thước mới. Chỉ trả true cho đúng app đang được host.
+  hook("SBApplication", "isMedusaCapable", function (self, orig) {
+    try {
+      var b = "";
+      try { if (responds(self, "bundleIdentifier")) b = String(self.bundleIdentifier() || ""); } catch (e0) {}
+      if (b && st.floatBundle && b === st.floatBundle) return true;
+    } catch (e1) {}
+    return orig();
+  });
+
   // ---------------- hook giữ scene sống ----------------
   // Giống MilkyWay/SplitFloat: hệ thống sẽ hạ scene xuống background (và tháo layer) khi app
   // không còn là app chính. Với app đang mở trong cửa sổ nổi, ép foreground = YES và đặt
@@ -4077,7 +4268,7 @@
 
   // ---------------- bắt đầu ----------------
   try {
-    log("ChatHeads 1.8.20 on " + device.model + " (iOS " + device.system + ") floatPref=" + floatEnabled() +
+    log("ChatHeads 1.8.21 on " + device.model + " (iOS " + device.system + ") floatPref=" + floatEnabled() +
         " sceneManager=" + (sceneManager() ? "yes" : "none") +
         " hostContainer=" + (cls("_UISceneLayerHostContainerView") ? "yes" : "none") +
         " assertClass=" + (cls("RBSAssertion") ? "yes" : "none") +

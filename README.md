@@ -45,10 +45,15 @@ cần cài jinsb (iOS 27.0 – 27.2.1, arm64e) rồi thêm source này vào app.
   hình nên vẫn chạm được app bên dưới ở phần còn lại.
 - **Nút ↻ kế bên ✕** xoay nội dung app thủ công 90° mỗi lần bấm (0° → 90° → 180° → 270° → 0°);
   đầu thẻ và các nút vẫn đứng yên.
-- **Cửa sổ tự khớp tỉ lệ nội dung app**: khi xoay nội dung, khi app đổi hướng hoặc khi kéo góc,
-  kích thước cửa sổ luôn theo đúng tỉ lệ nội dung, không còn khoảng trắng thừa ở trên/dưới.
+- **Cửa sổ kéo tự do, app dàn lại theo khung:** kéo góc ◢ thì rộng/cao đổi độc lập, app bên trong
+  nhận đúng kích thước khung mới và tự dàn lại bố cục (như chia màn hình iPad: chữ xuống dòng theo
+  bề ngang mới, danh sách dài ra theo chiều cao), không còn thu/phóng đều giữ nguyên tỉ lệ cũ.
+  Khi khung ngang hơn rộng (hoặc dọc hơn cao) và app hỗ trợ, tweak cũng đổi hướng scene theo khung
+  để app dàn lại đúng chiều; app chỉ chạy một hướng (game ngang...) thì nội dung giữ đúng hướng
+  của app, nằm giữa khung, không bị bóp méo.
 - **Kéo tay nắm ◢ ở góc dưới-phải** để đổi kích thước cửa sổ; kích thước được nhớ cho từng app
-  trong phiên chạy. Nội dung app được thu/phóng đều theo khung, không bị méo.
+  trong phiên chạy.
+- **Bấm ↻ trên cửa sổ đã kéo tự do:** nội dung app và hướng app cùng xoay 90°, vẫn lấp đầy khung.
 - **Xoay ngang:** cửa sổ và bong bóng tự đổi bố cục, cửa sổ vẫn nằm gọn trong màn hình; bong bóng
   bám mép theo chiều ngang của giao diện.
 - **Bàn phím thật của app:** tweak dùng đúng view scene của SpringBoard (scene handle →
@@ -187,7 +192,7 @@ tự ẩn (`whenGone`).
 
 ## Gỡ rối
 
-- Xem **tab Log** của jinsb, tìm các dòng `[JS com.tweakhay.chatheads]` (ví dụ “ChatHeads 1.8.20 on
+- Xem **tab Log** của jinsb, tìm các dòng `[JS com.tweakhay.chatheads]` (ví dụ “ChatHeads 1.8.21 on
   iPhone… floatPref=true…”). Nếu vẫn thấy bản cũ (1.0–1.8.19) thì máy **đang chạy bản cũ**: cài bản
   mới xong phải **Respring** rồi Inject lại mới nạp script mới (jinsb không tự nạp lại script đang
   chạy khi cài bản cập nhật).
@@ -199,7 +204,7 @@ tự ẩn (`whenGone`).
     thức lại. Nếu vẫn `no scene layer was drawn`, chạm vào ô “không hiện được” để mở app.
   - `woke, going home=false`: SpringBoard không bấm được Home trên bản iOS này; cửa sổ nổi vẫn được
     dựng nhưng app vẫn ở foreground phía sau.
-- **Bản 1.8/1.8.1/1.8.2/1.8.3/1.8.4/1.8.5/1.8.6/1.8.7/1.8.8/1.8.9/1.8.10/1.8.11/1.8.12/1.8.13/1.8.14/1.8.15/1.8.16/1.8.17/1.8.18/1.8.19/1.8.20:** chỉ còn **một bong bóng Ứng dụng**, dùng logo Δ Delta Store (nhúng base64,
+- **Bản 1.8/1.8.1/1.8.2/1.8.3/1.8.4/1.8.5/1.8.6/1.8.7/1.8.8/1.8.9/1.8.10/1.8.11/1.8.12/1.8.13/1.8.14/1.8.15/1.8.16/1.8.17/1.8.18/1.8.19/1.8.20/1.8.21:** chỉ còn **một bong bóng Ứng dụng**, dùng logo Δ Delta Store (nhúng base64,
   giải mã theo từng khúc để qua giới hạn truyền chuỗi của jinsb). 1.8.2 sửa cửa sổ chọn ứng dụng bị
   lộn ngược khi xoay ngang; 1.8.3 bo tròn cả 4 góc cửa sổ nổi/cửa sổ chọn app và đổi tác giả thành
   Trần Hữu Long; 1.8.4 đổi mặc định bong bóng 52 pt, độ đậm 65% và sửa lỗi cửa sổ trống chặn cảm
@@ -220,7 +225,7 @@ tự ẩn (`whenGone`).
   khung nội dung, nên game ngang trên máy dọc không còn bị xoay thành dải dọc; 1.8.17 bỏ xoay ±90
   nội dung khi máy dọc (chỉ giữ bù 180° khi game đổi landscapeLeft/Right trên máy ngang), nên game
   ngang không còn bị nghiêng; 1.8.18 thêm thanh tìm kiếm trong cửa sổ chọn ứng dụng; 1.8.19 thêm mục
-  Gần đây/Yêu thích (nhấn giữ app để ghim). Chạm bong bóng mở cửa sổ nổi liệt kê tất cả app
+  Gần đây/Yêu thích (nhấn giữ app để ghim); 1.8.21 kéo góc cửa sổ thành kéo tự do: rộng/cao đổi độc lập, app nhận đúng khung mới và dàn lại bố cục (đổi cả hướng scene theo khung khi app hỗ trợ), không còn scale đều giữ tỉ lệ cũ. Chạm bong bóng mở cửa sổ nổi liệt kê tất cả app
   trong máy (icon + tên, cuộn được); chọn app nào thì mở cửa sổ nổi của app đó. Cửa sổ chọn app cũng
   kéo được, kéo góc ◢ để đổi kích thước, bấm ✕ hoặc chạm bong bóng lần nữa để đóng.
 - **Bản 1.7/1.7.1 sửa:** tên app trong đầu thẻ không còn đè lên icon; đường kẻ dưới đầu thẻ không
@@ -247,11 +252,11 @@ tự ẩn (`whenGone`).
 - **Đóng cửa sổ rồi ra màn hình chính mà có vùng không chạm được:** 1.8.4 sửa lỗi cửa sổ chọn app
   (và cửa sổ bàn phím) bị hiện lại dạng rỗng khi khoá/mở máy. Nếu còn gặp, gửi Log các dòng
   `geometry …` và mô tả vùng không chạm được.
-- **Cửa sổ nổi bị đen sau khi cập nhật 1.8.20:** 1.6 chuyển sang view scene thật của SpringBoard để có
+- **Cửa sổ nổi bị đen sau khi cập nhật 1.8.21:** 1.6 chuyển sang view scene thật của SpringBoard để có
   bàn phím; nếu view đó không vẽ, Log sẽ có `view=sceneVC` và `float layers N in scene`. Tắt mục
   **“Dùng view thật của SpringBoard để bàn phím hoạt động”** để quay lại container cũ (bàn phím có
   thể không lên), hoặc gửi Log để mình thêm đường lùi.
-- **Không kéo được góc / không xoay ngang đúng:** kiểm tra đã cài 1.8.20 và Respring+Inject; gửi Log các
+- **Không kéo được góc / không xoay ngang đúng:** kiểm tra đã cài 1.8.21 và Respring+Inject; gửi Log các
   dòng `geometry … windowFollows=…`, `placed at …` và `keyboard … frame=…` để mình biết máy đang ở
   kiểu cửa sổ quay theo giao diện hay không.
 - Bong bóng không hiện: kiểm tra (1) jinsb đã Inject, (2) tweak đã bật ở tab Tweaks, (3) app đó
@@ -282,14 +287,15 @@ node tests/mock-jinsb.js       # ChatHeads
 ```
 
 Bộ giả lập nhỏ mô phỏng API jinsb (`cls`, `hook`, `pref`, `every`, wrapper) và các lớp UIKit/
-SpringBoard tối thiểu; chạy 59 kiểm tra: tạo bong bóng, tap mở cửa sổ nổi/app, đánh thức app 0
+SpringBoard tối thiểu; chạy 66 kiểm tra: tạo bong bóng, tap mở cửa sổ nổi/app, đánh thức app 0
 layer (đưa ra trước → dựng cửa sổ → về Home), đánh thức bằng SIGCONT, `layers` là NSOrderedSet bọc
 (giống jinsb 2.4), lớp phủ chờ, scene vào container host, dùng view scene thật + gắn bàn phím, kéo
 góc đổi kích thước, xoay ngang (cả khi cửa sổ quay theo giao diện lẫn không), tắt view thật thì lùi
 về container, bàn phím hiện thì cửa sổ né, tên app không đè icon, kéo cửa sổ ra sát mép, chọn app
 trong danh sách mở cửa sổ nổi, chuyển sang app khác, bấm ✕ đóng cửa sổ chọn ứng dụng, cửa sổ chọn
-ứng dụng xoay ngang, cửa sổ app xoay đúng chiều, nút xoay thủ công, cửa sổ tự khớp tỉ lệ nội dung,
-kéo góc giữ tỉ lệ, kéo cửa sổ xoay ngang không bị giật về, kéo vật lý xuống-trái đúng hướng, đổi hướng
+ứng dụng xoay ngang, cửa sổ app xoay đúng chiều, nút xoay thủ công, kéo góc tự do (rộng/cao đổi độc lập, app nhận frame/reference size mới, khung
+ngang thì app đổi hướng theo, đóng cửa sổ trả scene về khung cũ, app chỉ hỗ trợ ngang thì giữ đúng
+hướng và không méo), kéo cửa sổ xoay ngang không bị giật về, kéo vật lý xuống-trái đúng hướng, đổi hướng
 nội dung sau khi kéo không nhảy chỗ, game ngang trên máy dọc tự xoay đúng và giữ cửa sổ ngang, game
 đổi landscapeLeft/Right bù 180, thanh tìm kiếm lọc app, mục Gần đây/Yêu thích và ghim app, popup chọn
 ngôn ngữ và đổi ngôn ngữ giao diện, app chỉ hỗ trợ dọc, logo nhúng sẵn, bo tròn 4 góc, đóng cửa sổ rồi

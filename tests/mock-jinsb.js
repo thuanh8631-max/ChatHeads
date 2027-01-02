@@ -361,8 +361,22 @@ class FBScene extends NSObject {
   layerManager() { return wrap(this._layerManager); }
   settings() { return wrap(this._settings); }
   clientSettings() { return wrap(this._clientSettings || (this._clientSettings = new FBSceneClientSettings())); }
-  ["updateSettings:withTransitionContext:"]() { this._foreground = !!arguments[0]._foreground; rt.foregroundCalls.push(this); }
-  ["updateSettings:withTransitionContext:completion:"]() { this._foreground = !!arguments[0]._foreground; rt.foregroundCalls.push(this); }
+  ["updateSettings:withTransitionContext:"]() {
+    const stg = arguments[0];
+    this._foreground = !!stg._foreground;
+    if (stg._frame) this._frame = stg._frame;
+    if (stg._o) this._o = stg._o;
+    this._settings = stg;
+    rt.foregroundCalls.push(this);
+  }
+  ["updateSettings:withTransitionContext:completion:"]() {
+    const stg = arguments[0];
+    this._foreground = !!stg._foreground;
+    if (stg._frame) this._frame = stg._frame;
+    if (stg._o) this._o = stg._o;
+    this._settings = stg;
+    rt.foregroundCalls.push(this);
+  }
   ["conformsToExtension:"]() { return false; }
   ["addExtension:"]() { this._extension = arguments[0]; }
   ["componentForExtension:ofClass:"]() { return wrap(this._component || (this._component = new MockDeferringComponent())); }
@@ -374,8 +388,9 @@ class FBSceneClientSettings extends NSObject {
 }
 class FBSceneSettings extends NSObject {
   constructor(scene) { super("FBSceneSettings"); this._scene = scene; this._foreground = false; this._frame = scene._frame; this._o = 1; }
-  mutableCopy() { const c = new FBSceneSettings(this._scene); c._foreground = this._foreground; c._frame = this._frame; return c; }
+  mutableCopy() { const c = new FBSceneSettings(this._scene); c._foreground = this._foreground; c._frame = this._frame; c._o = this._o; return c; }
   ["setForeground:"]() { this._foreground = !!arguments[0]; }
+  ["setFrame:"]() { this._frame = arguments[0]; }
   ["isForeground"]() { return this._foreground; }
   frame() { return this._frame; }
   interfaceOrientation() { return this._o || 1; }
@@ -525,7 +540,11 @@ class MockSceneViewController extends NSObject {
   }
   view() { return wrap(this._view); }
   ["_sceneView"]() { return wrap(this._view); }
-  ["setContentReferenceSize:withContentOrientation:andContainerOrientation:"]() {}
+  ["setContentReferenceSize:withContentOrientation:andContainerOrientation:"]() {
+    this._refSize = arguments[0]; this._refOrientation = arguments[1]; this._containerOrientation = arguments[2];
+    rt.sceneRefUpdates = rt.sceneRefUpdates || [];
+    rt.sceneRefUpdates.push({ scene: this._scene, size: arguments[0], orientation: arguments[1] });
+  }
   ["setSceneResizesHostedContext:"]() {}
   ["setDisplayMode:animationFactory:completion:"]() {}
   ["invalidate"]() { this._invalidated = true; }
@@ -635,7 +654,7 @@ function cls(name) {
     case "_UISceneLayerHostContainerView": case "SBFTouchPassThroughWindow":
     case "UIScrollView": case "UIKeyboard": case "UIViewController":
     case "_UISceneEventDeferringExtension": case "_UISceneEventDeferringHostComponent":
-    case "SBKeyboardFocusCoordinator": case "SpringBoard":
+    case "SBKeyboardFocusCoordinator": case "SpringBoard": case "SBApplication":
       break;
     default: return null;
   }
@@ -681,6 +700,7 @@ function clsProxy(name) {
     "CAKeyframeAnimation": { ["animationWithKeyPath:"]: (kp) => { const a = new CAKeyframeAnimation(); a._kp = kp; return a; } },
     "CAMediaTimingFunction": { ["functionWithName:"]: () => new CAMediaTimingFunction() },
     "NSNumber": { ["numberWithDouble:"]: (v) => { const n = new NSNumber(v); n._v = v; return n; } },
+    "SBApplication": { alloc: () => wrap(new SBApplication("")) },
     "_UISceneLayerHostContainerView": { alloc: () => wrap(new _UISceneLayerHostContainerView()) },
     "SBFTouchPassThroughWindow": { alloc: () => wrap(new SBFTouchPassThroughWindow()) },
     "FBScene": { alloc: () => wrap(new FBScene("")) },
@@ -836,7 +856,7 @@ function openApp(bundle) { openLauncher(); pickApp(bundle); }
 function setPrefs(o) { Object.assign(rt.prefs, o); prefsFns.forEach(f => f()); }
 function setSwitch(on) { switchFns.forEach(f => f(on)); }
 
-module.exports = { rt, load, bubbles, bubbleView, badgeOf, gesture, setPrefs, setSwitch, advance, views, wrap, newScene, FBScene, FBSceneLayer, ExternalHostView, HostView, SBSceneManager, launcherWindow, openLauncher, pickApp, openApp };
+module.exports = { rt, load, bubbles, bubbleView, badgeOf, gesture, setPrefs, setSwitch, advance, views, wrap, newScene, FBScene, FBSceneLayer, ExternalHostView, HostView, SBSceneManager, SBApplication, PanelOf: null, panelOf: (fw) => fw.subviews[0].subviews[0], launcherWindow, openLauncher, pickApp, openApp };
 
 // ------------------------------------------------------------------ kiểm tra
 if (require.main === module) {
@@ -1554,12 +1574,14 @@ if (require.main === module) {
     assert.ok(fw._frame[2] < fw._frame[3] - 40, "cửa sổ trở lại dọc");
   });
 
-  test("kéo góc giữ đúng tỉ lệ nội dung app, không tạo khoảng trắng", () => {
+  test("kéo góc tự do: cửa sổ đổi rộng/cao độc lập, app dàn lại theo khung mới", () => {
     load();
-    newScene("vn.com.vng.zingalo");
+    const sc = newScene("vn.com.vng.zingalo", { layers: [new FBSceneLayer(1)] });
+    const mgr = new SBSceneManager();
+    rt.sbSceneManager = mgr;
     openApp("vn.com.vng.zingalo");
     const fw = rt.windows.find(w => w._tag === 0x43484162);
-    const before = fw._frame[2] / (fw._frame[3] - 40);
+    const before = [fw._frame[2], fw._frame[3] - 40];
     const root = panelOf(fw);
     const panViews = root.subviews.filter(v => v._gestures && v._gestures.some(g => g._cls === "UIPanGestureRecognizer"));
     const resize = panViews.find(v => v._frame[1] > 50);
@@ -1570,8 +1592,192 @@ if (require.main === module) {
     fire(1, 0, 0);
     fire(2, 40, 0);
     fire(3, 40, 0);
-    const after = fw._frame[2] / (fw._frame[3] - 40);
-    assert.ok(Math.abs(after - before) < 0.03, "tỉ lệ cửa sổ vẫn khớp nội dung");
+    assert.strictEqual(fw._frame[2], before[0] + 40, "rộng đổi theo tay kéo");
+    assert.strictEqual(fw._frame[3] - 40, before[1], "cao giữ nguyên khi chỉ kéo ngang");
+    const holder = panelOf(fw).subviews[1];
+    const cont = holder.subviews.find(v => v._cls === "_UISceneLayerHostContainerView" || v._cls === "UIView");
+    assert.ok(cont, "có khung nội dung");
+    assert.strictEqual(cont._frame[2], fw._frame[2], "khung nội dung rộng đúng bằng cửa sổ");
+    assert.strictEqual(cont._frame[3], fw._frame[3] - 40, "khung nội dung cao đúng bằng cửa sổ");
+    assert.ok(Math.abs(cont._transform[0] - 1) < 1e-6 && Math.abs(cont._transform[1]) < 1e-6, "không còn scale thu nhỏ");
+    assert.deepEqual(Array.from(sc._settings._frame.slice(2)), [fw._frame[2], fw._frame[3] - 40], "scene nhận frame mới");
+  });
+
+  test("kéo góc tự do theo chiều dọc: app nhận kích thước mới, không bị ép lại tỉ lệ", () => {
+    load();
+    const sc = newScene("vn.com.vng.zingalo", { layers: [new FBSceneLayer(1)] });
+    const mgr = new SBSceneManager();
+    rt.sbSceneManager = mgr;
+    openApp("vn.com.vng.zingalo");
+    const fw = rt.windows.find(w => w._tag === 0x43484162);
+    const w0 = fw._frame[2], h0 = fw._frame[3] - 40;
+    const root = panelOf(fw);
+    const panViews = root.subviews.filter(v => v._gestures && v._gestures.some(g => g._cls === "UIPanGestureRecognizer"));
+    const resize = panViews.find(v => v._frame[1] > 50);
+    const g = resize._gestures.find(x => x._cls === "UIPanGestureRecognizer");
+    const h = rt.hooks.find(h => h.cls === "UIWindow" && h.sel === "addGestureRecognizer:");
+    const loc0 = [fw._frame[2] - 20, fw._frame[3] - 20];
+    const fire = (state, dx, dy) => { g._state = state; g._loc = [loc0[0] + dx, loc0[1] + dy]; h.fn(wrap(fw), () => {}, wrap(g)); };
+    fire(1, 0, 0);
+    fire(2, 0, 50);
+    fire(3, 0, 50);
+    assert.strictEqual(fw._frame[2], w0, "rộng giữ nguyên");
+    assert.strictEqual(fw._frame[3] - 40, h0 + 50, "cao tăng đúng tay kéo");
+    assert.ok(rt.sceneRefUpdates && rt.sceneRefUpdates.length > 0, "scene view nhận reference size mới");
+    const last = rt.sceneRefUpdates[rt.sceneRefUpdates.length - 1];
+    assert.deepEqual(Array.from(last.size.slice()), [w0, h0 + 50], "reference size = khung mới");
+    advance(1500);
+    assert.strictEqual(fw._frame[2], w0, "không bị ép lại tỉ lệ sau vài nhịp tick");
+    assert.strictEqual(fw._frame[3] - 40, h0 + 50, "cao cũng không bị ép lại");
+  });
+
+  test("kéo góc thành khung ngang: app đổi hướng theo khung và scene nhận frame khung", () => {
+    load();
+    const sc = newScene("vn.com.vng.zingalo", { layers: [new FBSceneLayer(1)] });
+    rt.sbSceneManager = new SBSceneManager();
+    openApp("vn.com.vng.zingalo");
+    const fw = rt.windows.find(w => w._tag === 0x43484162);
+    const root = panelOf(fw);
+    const resize = root.subviews.filter(v => v._gestures && v._gestures.some(g => g._cls === "UIPanGestureRecognizer")).find(v => v._frame[1] > 50);
+    const g = resize._gestures.find(x => x._cls === "UIPanGestureRecognizer");
+    const h = rt.hooks.find(h => h.cls === "UIWindow" && h.sel === "addGestureRecognizer:");
+    const loc0 = [fw._frame[2] - 20, fw._frame[3] - 20];
+    const fire = (state, dx, dy) => { g._state = state; g._loc = [loc0[0] + dx, loc0[1] + dy]; h.fn(wrap(fw), () => {}, wrap(g)); };
+    fire(1, 0, 0);
+    fire(2, 200, -400);
+    fire(3, 200, -400);
+    assert.ok(fw._frame[2] > fw._frame[3] - 40, "cửa sổ ngang hơn cao");
+    assert.strictEqual(sc._settings._o, 3, "app đổi sang hướng ngang theo khung");
+    const c = panelOf(fw).subviews[1].subviews[0];
+    assert.strictEqual(c._frame[2], fw._frame[2], "nội dung ngang bằng khung");
+    assert.strictEqual(c._frame[3], fw._frame[3] - 40, "nội dung cao bằng khung");
+    assert.deepEqual(Array.from(sc._settings._frame.slice(2)), [fw._frame[3] - 40, fw._frame[2]], "scene frame đảo theo hướng app");
+  });
+
+  test("kéo khung dọc lại: app trở về hướng dọc, nội dung khớp khung", () => {
+    load();
+    const sc = newScene("vn.com.vng.zingalo", { layers: [new FBSceneLayer(1)] });
+    rt.sbSceneManager = new SBSceneManager();
+    openApp("vn.com.vng.zingalo");
+    const fw = rt.windows.find(w => w._tag === 0x43484162);
+    const root = panelOf(fw);
+    const resize = root.subviews.filter(v => v._gestures && v._gestures.some(g => g._cls === "UIPanGestureRecognizer")).find(v => v._frame[1] > 50);
+    const g = resize._gestures.find(x => x._cls === "UIPanGestureRecognizer");
+    const h = rt.hooks.find(h => h.cls === "UIWindow" && h.sel === "addGestureRecognizer:");
+    const loc0 = [fw._frame[2] - 20, fw._frame[3] - 20];
+    const fire = (state, dx, dy) => { g._state = state; g._loc = [loc0[0] + dx, loc0[1] + dy]; h.fn(wrap(fw), () => {}, wrap(g)); };
+    fire(1, 0, 0);
+    fire(2, 200, -400);
+    fire(3, 200, -400);
+    assert.strictEqual(sc._settings._o, 3, "đang ngang");
+    const f2 = fw._frame.slice();
+    const locB = [f2[2] - 20, f2[3] - 20];
+    const fire2 = (state, dx, dy) => { g._state = state; g._loc = [locB[0] + dx, locB[1] + dy]; h.fn(wrap(fw), () => {}, wrap(g)); };
+    fire2(1, 0, 0);
+    fire2(2, -300, 500);
+    fire2(3, -300, 500);
+    assert.ok(fw._frame[2] < fw._frame[3] - 40, "cửa sổ dọc lại");
+    assert.strictEqual(sc._settings._o, 1, "app trở về hướng dọc");
+    const c = panelOf(fw).subviews[1].subviews[0];
+    assert.strictEqual(c._frame[2], fw._frame[2], "nội dung rộng bằng khung");
+    assert.strictEqual(c._frame[3], fw._frame[3] - 40, "nội dung cao bằng khung");
+    assert.deepEqual(Array.from(sc._settings._frame.slice(2)), [fw._frame[2], fw._frame[3] - 40], "scene frame khớp");
+  });
+
+  test("app chỉ hỗ trợ ngang: khung dọc thì nội dung giữ ngang và đứng giữa, không méo", () => {
+    load();
+    const sc = newScene("vn.com.vng.zingalo", { layers: [new FBSceneLayer(1)] });
+    sc._clientSettings._mask = (1 << 3) | (1 << 4); // chỉ ngang
+    sc._settings._o = 3;
+    rt.sbSceneManager = new SBSceneManager();
+    openApp("vn.com.vng.zingalo");
+    const fw = rt.windows.find(w => w._tag === 0x43484162);
+    const head = panelOf(fw).subviews[0];
+    const resize = panelOf(fw).subviews.filter(v => v._gestures && v._gestures.some(g => g._cls === "UIPanGestureRecognizer")).find(v => v._frame[1] > 50);
+    const g = resize._gestures.find(x => x._cls === "UIPanGestureRecognizer");
+    const h = rt.hooks.find(h => h.cls === "UIWindow" && h.sel === "addGestureRecognizer:");
+    const loc0 = [fw._frame[2] - 20, fw._frame[3] - 20];
+    const fire = (state, dx, dy) => { g._state = state; g._loc = [loc0[0] + dx, loc0[1] + dy]; h.fn(wrap(fw), () => {}, wrap(g)); };
+    fire(1, 0, 0);
+    fire(2, -60, 500);
+    fire(3, -60, 500);
+    assert.ok(fw._frame[3] - 40 > fw._frame[2], "cửa sổ cao hơn rộng");
+    assert.strictEqual(sc._settings._o, 3, "app vẫn hướng ngang vì không hỗ trợ dọc");
+    const c = panelOf(fw).subviews[1].subviews[0];
+    assert.ok(c._frame[2] > c._frame[3], "nội dung vẫn dạng ngang");
+    assert.ok(c._frame[2] <= fw._frame[2] + 1 && c._frame[3] <= fw._frame[3] - 40 + 1, "nội dung nằm trong khung");
+    assert.ok(Math.abs(c._frame[0] + c._frame[2] / 2 - fw._frame[2] / 2) < 2, "căn giữa");
+  });
+
+  test("đóng cửa sổ nổi trả scene về khung màn hình ban đầu", () => {
+    load();
+    const sc = newScene("vn.com.vng.zingalo", { layers: [new FBSceneLayer(1)] });
+    rt.sbSceneManager = new SBSceneManager();
+    openApp("vn.com.vng.zingalo");
+    const fw = rt.windows.find(w => w._tag === 0x43484162);
+    const root = panelOf(fw);
+    const panViews = root.subviews.filter(v => v._gestures && v._gestures.some(g => g._cls === "UIPanGestureRecognizer"));
+    const resize = panViews.find(v => v._frame[1] > 50);
+    const g = resize._gestures.find(x => x._cls === "UIPanGestureRecognizer");
+    const h = rt.hooks.find(h => h.cls === "UIWindow" && h.sel === "addGestureRecognizer:");
+    const loc0 = [fw._frame[2] - 20, fw._frame[3] - 20];
+    const fire = (state, dx, dy) => { g._state = state; g._loc = [loc0[0] + dx, loc0[1] + dy]; h.fn(wrap(fw), () => {}, wrap(g)); };
+    fire(1, 0, 0);
+    fire(2, 40, 40);
+    fire(3, 40, 40);
+    const changed = sc._settings._frame.slice(2);
+    assert.notDeepStrictEqual(Array.from(changed), [393, 852], "scene đã đổi kích thước");
+    const close = headOf(fw).subviews.find(v => v._gestures && v._gestures.length);
+    const cg = close._gestures.find(x => x._cls === "UITapGestureRecognizer");
+    cg._state = 3;
+    h.fn(wrap(fw), () => {}, wrap(cg));
+    advance(60);
+    assert.deepEqual(Array.from(sc._settings._frame.slice(2)), [393, 852], "scene trở lại khung màn hình");
+  });
+
+  test("app đang mở trong cửa sổ nổi được coi là Medusa-capable để đổi kích thước scene", () => {
+    load();
+    const sc = newScene("vn.com.vng.zingalo", { layers: [new FBSceneLayer(1)] });
+    rt.sbSceneManager = new SBSceneManager();
+    openApp("vn.com.vng.zingalo");
+    const hook = rt.hooks.find(h => h.cls === "SBApplication" && h.sel === "isMedusaCapable");
+    assert.ok(hook, "có hook isMedusaCapable");
+    const app = new SBApplication("vn.com.vng.zingalo");
+    const res = hook.fn(wrap(app), () => false);
+    assert.strictEqual(res, true, "app trong cửa sổ nổi được phép resize");
+    const other = new SBApplication("com.apple.MobileSMS");
+    assert.strictEqual(hook.fn(wrap(other), () => false), false, "app khác không bị đổi");
+  });
+
+  test("nút xoay thủ công trên cửa sổ kéo tự do: xoay 90° và app đổi hướng theo", () => {
+    load();
+    const sc = newScene("vn.com.vng.zingalo", { layers: [new FBSceneLayer(1)] });
+    rt.sbSceneManager = new SBSceneManager();
+    openApp("vn.com.vng.zingalo");
+    const fw = rt.windows.find(w => w._tag === 0x43484162);
+    const root = panelOf(fw);
+    const resize = root.subviews.filter(v => v._gestures && v._gestures.some(g => g._cls === "UIPanGestureRecognizer")).find(v => v._frame[1] > 50);
+    const rg = resize._gestures.find(x => x._cls === "UIPanGestureRecognizer");
+    const h = rt.hooks.find(h => h.cls === "UIWindow" && h.sel === "addGestureRecognizer:");
+    const loc0 = [fw._frame[2] - 20, fw._frame[3] - 20];
+    const fire = (state, dx, dy) => { rg._state = state; rg._loc = [loc0[0] + dx, loc0[1] + dy]; h.fn(wrap(fw), () => {}, wrap(rg)); };
+    fire(1, 0, 0);
+    fire(2, 40, 80);
+    fire(3, 40, 80);
+    const beforeW = fw._frame[2], beforeH = fw._frame[3] - 40;
+    const head = root.subviews[0];
+    const rotateBtn = head.subviews.find(v => v._gestures && v._gestures.length &&
+      v.subviews.some(s => s.subviews && s.subviews.some(x => x._cls === "UILabel" && x._text === "↻")));
+    const g = rotateBtn._gestures.find(x => x._cls === "UITapGestureRecognizer");
+    g._state = 3;
+    h.fn(wrap(fw), () => {}, wrap(g));
+    advance(300);
+    assert.strictEqual(fw._frame[2], beforeW, "khung giữ nguyên khi xoay");
+    assert.strictEqual(fw._frame[3] - 40, beforeH, "cao giữ nguyên khi xoay");
+    assert.strictEqual(sc._settings._o, 3, "app đổi sang hướng ngang");
+    const cont = panelOf(fw).subviews[1].subviews[0];
+    assert.ok(Math.abs(cont._transform[0]) < 1e-6 && Math.abs(cont._transform[1]) > 0.9, "nội dung xoay 90°");
+    assert.ok(cont._frame[2] > cont._frame[3], "nội dung ngang lấp khung dọc");
   });
 
   test("kéo cửa sổ app đang xoay ngang đi chỗ khác thì không bị giật về", () => {

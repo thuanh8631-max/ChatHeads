@@ -856,7 +856,7 @@ function openApp(bundle) { openLauncher(); pickApp(bundle); }
 function setPrefs(o) { Object.assign(rt.prefs, o); prefsFns.forEach(f => f()); }
 function setSwitch(on) { switchFns.forEach(f => f(on)); }
 
-module.exports = { rt, load, bubbles, bubbleView, badgeOf, gesture, setPrefs, setSwitch, advance, views, wrap, newScene, FBScene, FBSceneLayer, ExternalHostView, HostView, SBSceneManager, SBApplication, PanelOf: null, panelOf: (fw) => fw.subviews[0].subviews[0], launcherWindow, openLauncher, pickApp, openApp };
+module.exports = { rt, load, bubbles, bubbleView, badgeOf, gesture, setPrefs, setSwitch, advance, views, wrap, newScene, FBScene, FBSceneLayer, ExternalHostView, HostView, SBSceneManager, SBApplication, panelOf, headOf, launcherWindow, openLauncher, pickApp, openApp };
 
 // ------------------------------------------------------------------ kiểm tra
 if (require.main === module) {

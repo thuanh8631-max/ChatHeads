@@ -2021,6 +2021,20 @@
     var sfChanged = (!f.freeScene || f.freeScene[0] !== sw || f.freeScene[1] !== sh);
     var real = f.scene ? floatSceneFrame(f.scene) : null;
     var drift = !!(f.freeSceneOk && real && (real[0] !== sw || real[1] !== sh));
+    // Đang kéo góc: gửi frame sang app thưa thớt (~60ms) để đỡ nặng; thả tay sẽ gửi đúng
+    // kích thước cuối. (Khung hiển thị vẫn đi theo tay ngay lập tức.)
+    var dragging = !!(st.floatResize && f.key && st.floatResize.key === f.key);
+    if (dragging && !drift && !sfChanged) {
+      var nowT = Date.now();
+      if (f.freeSentAt && (nowT - f.freeSentAt) < 60) {
+        try { if (f.usingSceneView && f.inner) f.inner.setFrame_([0, 0, w, h]); } catch (eT0) {}
+        try {
+          for (var hi = 0; hi < f.hosts.length; hi++) f.hosts[hi].setFrame_([0, 0, w, h]);
+        } catch (eT1) {}
+        return;
+      }
+      f.freeSentAt = nowT;
+    }
     if (drift) {
       f.freeDriftTries = (f.freeDriftTries || 0) + 1;
       f.freeDriftAt = st.ticks;

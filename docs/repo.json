@@ -10,7 +10,7 @@
    "description": "Một bong bóng Ứng dụng nổi trên mọi app. Chạm bong bóng để mở cửa sổ nổi liệt kê tất cả app trong máy; chọn app nào thì app đó mở trong cửa sổ nổi dạng chat head (bo tròn 4 góc, kéo góc đổi kích thước tự do (app dàn lại bố cục theo khung), xoay ngang, gõ được bằng bàn phím thật và tự né bàn phím).",
    "section": "Floating Windows",
    "file": "packages/com.tweakhay.chatheads-1.8.21.json",
-   "sha256": "9f4132857b1d77f0bb30491306edff05a7e7c858d0a8f3d9a8ac5b46be434b19",
+   "sha256": "d67371a2e01aa961e18e4130bde08598bb17ac82eccbd13ca772b5bdd809528c",
    "icon": "icons/com.tweakhay.chatheads.png"
   }
  ],

@@ -225,7 +225,7 @@ tự ẩn (`whenGone`).
   khung nội dung, nên game ngang trên máy dọc không còn bị xoay thành dải dọc; 1.8.17 bỏ xoay ±90
   nội dung khi máy dọc (chỉ giữ bù 180° khi game đổi landscapeLeft/Right trên máy ngang), nên game
   ngang không còn bị nghiêng; 1.8.18 thêm thanh tìm kiếm trong cửa sổ chọn ứng dụng; 1.8.19 thêm mục
-  Gần đây/Yêu thích (nhấn giữ app để ghim); 1.8.21 kéo góc cửa sổ thành kéo tự do: rộng/cao đổi độc lập, app nhận đúng khung mới và dàn lại bố cục (đổi cả hướng scene theo khung khi app hỗ trợ), không còn scale đều giữ tỉ lệ cũ. Chạm bong bóng mở cửa sổ nổi liệt kê tất cả app
+  Gần đây/Yêu thích (nhấn giữ app để ghim); 1.8.20 thêm popup chọn ngôn ngữ lần đầu (Tiếng Việt / English); 1.8.21 kéo góc cửa sổ thành kéo tự do: rộng/cao đổi độc lập, app nhận đúng khung mới và dàn lại bố cục (đổi cả hướng scene theo khung khi app hỗ trợ), không còn scale đều giữ tỉ lệ cũ. Chạm bong bóng mở cửa sổ nổi liệt kê tất cả app
   trong máy (icon + tên, cuộn được); chọn app nào thì mở cửa sổ nổi của app đó. Cửa sổ chọn app cũng
   kéo được, kéo góc ◢ để đổi kích thước, bấm ✕ hoặc chạm bong bóng lần nữa để đóng.
 - **Bản 1.7/1.7.1 sửa:** tên app trong đầu thẻ không còn đè lên icon; đường kẻ dưới đầu thẻ không

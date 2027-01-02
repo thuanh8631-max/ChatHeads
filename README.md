@@ -192,7 +192,7 @@ tự ẩn (`whenGone`).
 
 ## Gỡ rối
 
-- Xem **tab Log** của jinsb, tìm các dòng `[JS com.tweakhay.chatheads]` (ví dụ “ChatHeads 1.8.21 on
+- Xem **tab Log** của jinsb, tìm các dòng `[JS com.tweakhay.chatheads]` (ví dụ “ChatHeads 1.8.22 on
   iPhone… floatPref=true…”). Nếu vẫn thấy bản cũ (1.0–1.8.19) thì máy **đang chạy bản cũ**: cài bản
   mới xong phải **Respring** rồi Inject lại mới nạp script mới (jinsb không tự nạp lại script đang
   chạy khi cài bản cập nhật).
@@ -204,7 +204,7 @@ tự ẩn (`whenGone`).
     thức lại. Nếu vẫn `no scene layer was drawn`, chạm vào ô “không hiện được” để mở app.
   - `woke, going home=false`: SpringBoard không bấm được Home trên bản iOS này; cửa sổ nổi vẫn được
     dựng nhưng app vẫn ở foreground phía sau.
-- **Bản 1.8/1.8.1/1.8.2/1.8.3/1.8.4/1.8.5/1.8.6/1.8.7/1.8.8/1.8.9/1.8.10/1.8.11/1.8.12/1.8.13/1.8.14/1.8.15/1.8.16/1.8.17/1.8.18/1.8.19/1.8.20/1.8.21:** chỉ còn **một bong bóng Ứng dụng**, dùng logo Δ Delta Store (nhúng base64,
+- **Bản 1.8/1.8.1/1.8.2/1.8.3/1.8.4/1.8.5/1.8.6/1.8.7/1.8.8/1.8.9/1.8.10/1.8.11/1.8.12/1.8.13/1.8.14/1.8.15/1.8.16/1.8.17/1.8.18/1.8.19/1.8.20/1.8.21/1.8.22:** chỉ còn **một bong bóng Ứng dụng**, dùng logo Δ Delta Store (nhúng base64,
   giải mã theo từng khúc để qua giới hạn truyền chuỗi của jinsb). 1.8.2 sửa cửa sổ chọn ứng dụng bị
   lộn ngược khi xoay ngang; 1.8.3 bo tròn cả 4 góc cửa sổ nổi/cửa sổ chọn app và đổi tác giả thành
   Trần Hữu Long; 1.8.4 đổi mặc định bong bóng 52 pt, độ đậm 65% và sửa lỗi cửa sổ trống chặn cảm
@@ -225,7 +225,7 @@ tự ẩn (`whenGone`).
   khung nội dung, nên game ngang trên máy dọc không còn bị xoay thành dải dọc; 1.8.17 bỏ xoay ±90
   nội dung khi máy dọc (chỉ giữ bù 180° khi game đổi landscapeLeft/Right trên máy ngang), nên game
   ngang không còn bị nghiêng; 1.8.18 thêm thanh tìm kiếm trong cửa sổ chọn ứng dụng; 1.8.19 thêm mục
-  Gần đây/Yêu thích (nhấn giữ app để ghim); 1.8.20 thêm popup chọn ngôn ngữ lần đầu (Tiếng Việt / English); 1.8.21 kéo góc cửa sổ thành kéo tự do: rộng/cao đổi độc lập, app nhận đúng khung mới và dàn lại bố cục (đổi cả hướng scene theo khung khi app hỗ trợ), không còn scale đều giữ tỉ lệ cũ. Chạm bong bóng mở cửa sổ nổi liệt kê tất cả app
+  Gần đây/Yêu thích (nhấn giữ app để ghim); 1.8.20 thêm popup chọn ngôn ngữ lần đầu (Tiếng Việt / English); 1.8.21 kéo góc cửa sổ thành kéo tự do: rộng/cao đổi độc lập, app nhận đúng khung mới và dàn lại bố cục (đổi cả hướng scene theo khung khi app hỗ trợ), không còn scale đều giữ tỉ lệ cũ; 1.8.22 bỏ hook `SBApplication isMedusaCapable` (bản 1.8.21 thêm hook này, chạy mỗi lần SpringBoard kiểm tra app nên làm SpringBoard crash khi bật tweak), giữ nguyên phần kéo góc tự do. Chạm bong bóng mở cửa sổ nổi liệt kê tất cả app
   trong máy (icon + tên, cuộn được); chọn app nào thì mở cửa sổ nổi của app đó. Cửa sổ chọn app cũng
   kéo được, kéo góc ◢ để đổi kích thước, bấm ✕ hoặc chạm bong bóng lần nữa để đóng.
 - **Bản 1.7/1.7.1 sửa:** tên app trong đầu thẻ không còn đè lên icon; đường kẻ dưới đầu thẻ không
@@ -252,11 +252,12 @@ tự ẩn (`whenGone`).
 - **Đóng cửa sổ rồi ra màn hình chính mà có vùng không chạm được:** 1.8.4 sửa lỗi cửa sổ chọn app
   (và cửa sổ bàn phím) bị hiện lại dạng rỗng khi khoá/mở máy. Nếu còn gặp, gửi Log các dòng
   `geometry …` và mô tả vùng không chạm được.
-- **Cửa sổ nổi bị đen sau khi cập nhật 1.8.21:** 1.6 chuyển sang view scene thật của SpringBoard để có
+- **Bản 1.8.21 bật lên là SpringBoard crash:** 1.8.21 thêm hook `SBApplication isMedusaCapable` để cho app trong cửa sổ nổi nhận kích thước mới; hook này bị SpringBoard gọi ở nhiều đường (app switcher, kiểm tra năng lực app) nên làm SpringBoard crash. 1.8.22 đã bỏ hook này; kéo góc tự do vẫn dùng `FBScene settings.frame`.
+- **Cửa sổ nổi bị đen sau khi cập nhật 1.8.22:** 1.6 chuyển sang view scene thật của SpringBoard để có
   bàn phím; nếu view đó không vẽ, Log sẽ có `view=sceneVC` và `float layers N in scene`. Tắt mục
   **“Dùng view thật của SpringBoard để bàn phím hoạt động”** để quay lại container cũ (bàn phím có
   thể không lên), hoặc gửi Log để mình thêm đường lùi.
-- **Không kéo được góc / không xoay ngang đúng:** kiểm tra đã cài 1.8.21 và Respring+Inject; gửi Log các
+- **Không kéo được góc / không xoay ngang đúng:** kiểm tra đã cài 1.8.22 và Respring+Inject; gửi Log các
   dòng `geometry … windowFollows=…`, `placed at …` và `keyboard … frame=…` để mình biết máy đang ở
   kiểu cửa sổ quay theo giao diện hay không.
 - Bong bóng không hiện: kiểm tra (1) jinsb đã Inject, (2) tweak đã bật ở tab Tweaks, (3) app đó

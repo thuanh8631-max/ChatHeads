@@ -236,7 +236,6 @@
     kbWin: null,
     kbScene: null,
     floatSizes: {},            // key -> [w, h] người dùng đã kéo lại
-    floatBundle: null,         // app đang được host trong cửa sổ nổi (cho hook isMedusaCapable)
     floatResize: null,         // { key, w, h } lúc bắt đầu kéo góc
     kbHooksDone: false,        // đã cài hook giành bàn phím chưa
     launcher: null,            // cửa sổ chọn ứng dụng đang mở
@@ -3069,7 +3068,6 @@
   function showFloat(b, scene) {
     if (!st.on || !b || !scene) { log("ChatHeads: showFloat skipped (on=" + st.on + " bubble=" + !!b + " scene=" + !!scene + ")"); return; }
     log("ChatHeads: showFloat " + b.def.name + " scene " + (sceneId(scene) || "?"));
-    st.floatBundle = b.def.bundle;
     if (st.launcher) { try { closeLauncher(); } catch (eCL) {} }
     // Đóng cửa sổ cũ (nếu khác app) và nhả assertion của app cũ.
     if (st.float && st.float.key !== b.key) closeFloat(true);
@@ -3128,7 +3126,6 @@
     var f = st.float;
     if (!f) return;
     st.float = null;
-    st.floatBundle = null;
     st.floatDrag = null;
     st.floatResize = null;
     st.floatWait = null;
@@ -4187,18 +4184,6 @@
     return orig(g);
   });
 
-  // ---------------- hook quyền nổi/đổi kích thước ----------------
-  // Giống MilkyWay: app trong cửa sổ nổi phải được SpringBoard coi là Medusa-capable thì
-  // mới cho scene nhận frame/kích thước mới. Chỉ trả true cho đúng app đang được host.
-  hook("SBApplication", "isMedusaCapable", function (self, orig) {
-    try {
-      var b = "";
-      try { if (responds(self, "bundleIdentifier")) b = String(self.bundleIdentifier() || ""); } catch (e0) {}
-      if (b && st.floatBundle && b === st.floatBundle) return true;
-    } catch (e1) {}
-    return orig();
-  });
-
   // ---------------- hook giữ scene sống ----------------
   // Giống MilkyWay/SplitFloat: hệ thống sẽ hạ scene xuống background (và tháo layer) khi app
   // không còn là app chính. Với app đang mở trong cửa sổ nổi, ép foreground = YES và đặt
@@ -4282,7 +4267,7 @@
 
   // ---------------- bắt đầu ----------------
   try {
-    log("ChatHeads 1.8.21 on " + device.model + " (iOS " + device.system + ") floatPref=" + floatEnabled() +
+    log("ChatHeads 1.8.22 on " + device.model + " (iOS " + device.system + ") floatPref=" + floatEnabled() +
         " sceneManager=" + (sceneManager() ? "yes" : "none") +
         " hostContainer=" + (cls("_UISceneLayerHostContainerView") ? "yes" : "none") +
         " assertClass=" + (cls("RBSAssertion") ? "yes" : "none") +

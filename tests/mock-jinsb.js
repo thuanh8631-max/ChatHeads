@@ -1735,18 +1735,11 @@ if (require.main === module) {
     assert.deepEqual(Array.from(sc._settings._frame.slice(2)), [393, 852], "scene trở lại khung màn hình");
   });
 
-  test("app đang mở trong cửa sổ nổi được coi là Medusa-capable để đổi kích thước scene", () => {
+  test("bật tweak không hook isMedusaCapable (bản 1.8.21 crash SpringBoard)", () => {
     load();
-    const sc = newScene("vn.com.vng.zingalo", { layers: [new FBSceneLayer(1)] });
-    rt.sbSceneManager = new SBSceneManager();
-    openApp("vn.com.vng.zingalo");
-    const hook = rt.hooks.find(h => h.cls === "SBApplication" && h.sel === "isMedusaCapable");
-    assert.ok(hook, "có hook isMedusaCapable");
-    const app = new SBApplication("vn.com.vng.zingalo");
-    const res = hook.fn(wrap(app), () => false);
-    assert.strictEqual(res, true, "app trong cửa sổ nổi được phép resize");
-    const other = new SBApplication("com.apple.MobileSMS");
-    assert.strictEqual(hook.fn(wrap(other), () => false), false, "app khác không bị đổi");
+    assert.ok(rt.logs.some(l => /ChatHeads 1\.8\.22 on /.test(l)), "log phiên bản 1.8.22");
+    assert.ok(!rt.hooks.some(h => h.cls === "SBApplication" && h.sel === "isMedusaCapable"), "không còn hook isMedusaCapable");
+    assert.ok(!rt.logs.some(l => /no class SBApplication/.test(l)), "không đụng tới SBApplication");
   });
 
   test("nút xoay thủ công trên cửa sổ kéo tự do: xoay 90° và app đổi hướng theo", () => {
